@@ -11,7 +11,7 @@ from accounts.roles import (
     can_upload_payslips,
 )
 from .models import Employee, Payslip
-from .forms import EmployeeForm, EmployeeDocumentFormSet
+from .forms import EmployeeForm, EmployeeDocumentFormSet, EmployeeFamilyFormSet
 from .models import AbsenceCertificate, AbsenceCertificateDocument
 from .forms import (
     AbsenceCertificateForm,
@@ -125,19 +125,24 @@ def employee_create_view(request):
     if request.method == 'POST':
         form = EmployeeForm(request.POST, request.FILES)
         formset = EmployeeDocumentFormSet(request.POST, request.FILES)
+        family_formset = EmployeeFamilyFormSet(request.POST)
         
         if form.is_valid() and formset.is_valid():
             employee = form.save()          # Guardamos primero el empleado principal
             formset.instance = employee     # Vinculamos el formset con el empleado recién creado
             formset.save()                  # Guardamos los documentos adjuntos
+            family_formset.instance = employee
+            family_formset.save()
             return redirect('employee_detail', pk=employee.pk)
     else:
         form = EmployeeForm()
         formset = EmployeeDocumentFormSet()
+        family_formset = EmployeeFamilyFormSet()
         
     return render(request, 'employees/employee_form.html', {
         'form': form, 
         'formset': formset, 
+        'family_formset': family_formset,
         'action': 'Crear'
     })
 
@@ -156,18 +161,22 @@ def employee_update_view(request, pk):
     if request.method == 'POST':
         form = EmployeeForm(request.POST, request.FILES, instance=employee)
         formset = EmployeeDocumentFormSet(request.POST, request.FILES, instance=employee)
+        family_formset = EmployeeFamilyFormSet(request.POST, instance=employee)
         
-        if form.is_valid() and formset.is_valid():
+        if form.is_valid() and formset.is_valid() and family_formset.is_valid():
             form.save()
             formset.save()
+            family_formset.save()
             return redirect('employee_detail', pk=employee.pk)
     else:
         form = EmployeeForm(instance=employee)
         formset = EmployeeDocumentFormSet(instance=employee)
+        family_formset = EmployeeFamilyFormSet(instance=employee)
         
     return render(request, 'employees/employee_form.html', {
         'form': form, 
         'formset': formset,
+        'family_formset': family_formset,
         'action': 'Editar', 
         'employee': employee
     })

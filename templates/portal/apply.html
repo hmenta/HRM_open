@@ -1,11 +1,54 @@
 ﻿{% extends "portal/base.html" %}
+{% load static %}
 
 {% block title %}Postulate · {{ company.company_name|default:"Portal de empleo" }}{% endblock %}
 
 {% block content %}
 <section class="portal-hero">
+    <div class="portal-welcome-body">
     <h1>Sumate a nuestro equipo</h1>
-    <p>Cargá tu CV en un minuto. Si hay una búsqueda abierta que te interese, podés elegirla; si no, dejalo en nuestra base de datos para futuras vacantes que coincidan con tu perfil.</p>
+        <p>Cargá tu CV en un minuto. Si hay una búsqueda abierta que te interese, podés elegirla; si no, dejalo en nuestra base de datos para futuras vacantes que coincidan con tu perfil.</p>
+    </div>
+</section>
+
+<section class="portal-welcome-strip" aria-label="Cómo funciona la postulación">
+    <div class="portal-welcome-grid">
+        <article class="portal-welcome-card">
+            <!-- <div class="portal-welcome-media">
+                <img src="{% static 'portal/step-1.jpg' %}" alt="Por qué trabajar con nosotros" style="width:100%;height:100%;object-fit:cover;">
+                <i class="bi bi-briefcase"></i>
+            </div> -->
+            <div class="portal-welcome-body">
+                <h3>¿Por qué trabajar con nosotros?</h3>
+                <p>Somos elegidos por las marcas líderes de equipos informáticos del entorno corporativo para realizar procesos de garantía y otros servicios.Nos enfocamos en satisfacer 
+                    las necesidades reales de los clientes con procesos eficaces y relaciones basadas en el respeto y la integridad.</p>
+            </div>
+        </article>
+
+        <article class="portal-welcome-card">
+            <!-- <div class="portal-welcome-media">
+                <img src="{% static 'portal/step-2.jpg' %}" alt="Aprendizaje en campo" style="width:100%;height:100%;object-fit:cover;">
+            </div> -->
+            <div class="portal-welcome-body">
+                <h3>Aprendizaje en campo</h3>
+                <p>Nuestros técnicos aprenden relacionando su base teórica con la experiencia y la observación.
+                    No solo reparamos hardware o software; reparamos la continuidad del negocio del cliente y su tranquilidad.
+                    En consecuencia, nuestro equipo técnico se mantiene actualizado de forma permanente.</p>
+            </div>
+        </article>
+
+        <article class="portal-welcome-card">
+            <!-- <div class="portal-welcome-media">
+                <img src="{% static 'portal/step-3.jpg' %}" alt="Nuestra cultura" style="width:100%;height:100%;object-fit:cover;">
+            </div> -->
+            <div class="portal-welcome-body">
+                <h3>Nuestra cultura</h3>
+                <p>Trabajamos con la premisa de que el cliente no solo recuerda al técnico que le resolvió problemas, 
+                    sino también al que le ayudó a prevenirlos. Por este motivo, los integrantes de nuestro equipo trabajan en un entorno profesional
+                    y colaborativo entendiendo primero el problema para luego resolver o escalar el mismo con una solución personalizada.</p>
+            </div>
+        </article>
+    </div>
 </section>
 
 {% if open_positions %}

@@ -5,6 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ action }} Legajo - HRM Open</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .flex-field {
+            flex: 1 1 240px;
+            min-width: 0;
+        }
+        .flex-field-sm {
+            flex: 1 1 140px;
+            min-width: 0;
+        }
+        .flex-field-lg {
+            flex: 2 1 320px;
+            min-width: 0;
+        }
+    </style>
 </head>
 <body class="bg-light">
     <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
@@ -13,78 +27,461 @@
         </div>
     </nav>
 
-    <div class="container my-5" style="max-width: 800px;">
+    <div class="container my-5" style="max-width: 960px;">
         <div class="card shadow-sm p-4">
             <h2 class="mb-4 text-center">{{ action }} Legajo</h2>
-            
+
             <form method="post" enctype="multipart/form-data" class="needs-validation" novalidate>
                 {% csrf_token %}
-                {{ form.non_field_errors }}
-                
-                <!-- Renderizado de los campos del formulario principal -->
-                {% for field in form %}
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">{{ field.label }}</label>
-                        {{ field }}
 
-                        <!-- Previsualización de la Foto actual -->
-                        {% if field.name == 'photo' and employee and employee.photo %}
-                            <div class="mt-2 p-2 border rounded bg-white d-inline-block">
-                                <p class="small text-muted mb-1">Foto actual:</p>
-                                <img src="{{ employee.photo.url }}" alt="Foto de perfil" class="rounded" style="max-height: 100px; object-fit: cover;">
+                {% if form.non_field_errors %}
+                    <div class="alert alert-danger">
+                        {{ form.non_field_errors }}
+                    </div>
+                {% endif %}
+
+                <!-- ======================================================= -->
+                <!-- 1. DATOS PERSONALES (incluye Formación Académica y Foto) -->
+                <!-- ======================================================= -->
+                <section class="mb-5">
+                    <div class="border-bottom pb-2 mb-3">
+                        <h4 class="mb-0">Datos Personales</h4>
+                        <p class="text-muted small mb-0">Información personal, contacto, domicilio, formación académica y fotografía.</p>
+                    </div>
+
+                    <!-- Identificación y Nombre -->
+                    <div class="d-flex flex-wrap gap-3 mb-3">
+                        {% if form.dni %}
+                        <div class="flex-field">
+                            <label class="form-label fw-bold">{{ form.dni.label }}</label>
+                            {{ form.dni }}
+                            {% if form.dni.help_text %}<div class="form-text">{{ form.dni.help_text }}</div>{% endif %}
+                            {% for error in form.dni.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endif %}
+
+                        {% if form.cuil %}
+                        <div class="flex-field">
+                            <label class="form-label fw-bold">{{ form.cuil.label }}</label>
+                            {{ form.cuil }}
+                            {% if form.cuil.help_text %}<div class="form-text">{{ form.cuil.help_text }}</div>{% endif %}
+                            {% for error in form.cuil.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-3 mb-3">
+                        {% if form.first_name %}
+                        <div class="flex-field">
+                            <label class="form-label fw-bold">{{ form.first_name.label }}</label>
+                            {{ form.first_name }}
+                            {% if form.first_name.help_text %}<div class="form-text">{{ form.first_name.help_text }}</div>{% endif %}
+                            {% for error in form.first_name.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endif %}
+
+                        {% if form.last_name %}
+                        <div class="flex-field">
+                            <label class="form-label fw-bold">{{ form.last_name.label }}</label>
+                            {{ form.last_name }}
+                            {% if form.last_name.help_text %}<div class="form-text">{{ form.last_name.help_text }}</div>{% endif %}
+                            {% for error in form.last_name.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <!-- Contacto -->
+                    <div class="d-flex flex-wrap gap-3 mb-3">
+                        {% if form.email %}
+                        <div class="flex-field">
+                            <label class="form-label fw-bold">{{ form.email.label }}</label>
+                            {{ form.email }}
+                            {% if form.email.help_text %}<div class="form-text">{{ form.email.help_text }}</div>{% endif %}
+                            {% for error in form.email.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endif %}
+
+                        {% if form.phone %}
+                        <div class="flex-field">
+                            <label class="form-label fw-bold">{{ form.phone.label }}</label>
+                            {{ form.phone }}
+                            {% if form.phone.help_text %}<div class="form-text">{{ form.phone.help_text }}</div>{% endif %}
+                            {% for error in form.phone.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <!-- Domicilio -->
+                    <div class="p-3 mb-3 rounded border bg-light">
+                        <div class="fw-semibold mb-2">Domicilio</div>
+                        <div class="d-flex flex-wrap gap-3 mb-3">
+                            {% if form.street %}
+                            <div class="flex-field-lg">
+                                <label class="form-label fw-semibold small">{{ form.street.label }}</label>
+                                {{ form.street }}
+                                {% for error in form.street.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
                             </div>
-                        {% endif %}
+                            {% endif %}
 
-                        {% if field.help_text %}
-                            <div class="form-text">{{ field.help_text }}</div>
-                        {% endif %}
-                        {% for error in field.errors %}
-                            <div class="text-danger small mt-1">{{ error }}</div>
+                            {% if form.street_number %}
+                            <div class="flex-field-sm">
+                                <label class="form-label fw-semibold small">{{ form.street_number.label }}</label>
+                                {{ form.street_number }}
+                                {% for error in form.street_number.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                            </div>
+                            {% endif %}
+
+                            {% if form.floor %}
+                            <div class="flex-field-sm">
+                                <label class="form-label fw-semibold small">{{ form.floor.label }}</label>
+                                {{ form.floor }}
+                                {% for error in form.floor.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                            </div>
+                            {% endif %}
+
+                            {% if form.apartment %}
+                            <div class="flex-field-sm">
+                                <label class="form-label fw-semibold small">{{ form.apartment.label }}</label>
+                                {{ form.apartment }}
+                                {% for error in form.apartment.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                            </div>
+                            {% endif %}
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-3">
+                            {% if form.postal_code %}
+                            <div class="flex-field-sm">
+                                <label class="form-label fw-semibold small">{{ form.postal_code.label }}</label>
+                                {{ form.postal_code }}
+                                {% for error in form.postal_code.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                            </div>
+                            {% endif %}
+
+                            {% if form.city %}
+                            <div class="flex-field">
+                                <label class="form-label fw-semibold small">{{ form.city.label }}</label>
+                                {{ form.city }}
+                                {% for error in form.city.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                            </div>
+                            {% endif %}
+
+                            {% if form.state %}
+                            <div class="flex-field">
+                                <label class="form-label fw-semibold small">{{ form.state.label }}</label>
+                                {{ form.state }}
+                                {% for error in form.state.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <!-- Formación Académica -->
+                    <div class="p-3 mb-3 rounded border bg-light">
+                        <div class="fw-semibold mb-2">Formación Académica</div>
+                        <div class="d-flex flex-wrap gap-3">
+                            {% if form.education_level %}
+                            <div class="flex-field">
+                                <label class="form-label fw-semibold small">{{ form.education_level.label }}</label>
+                                {{ form.education_level }}
+                                {% if form.education_level.help_text %}<div class="form-text">{{ form.education_level.help_text }}</div>{% endif %}
+                                {% for error in form.education_level.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                            </div>
+                            {% endif %}
+
+                            {% if form.career_or_specialization %}
+                            <div class="flex-field-lg">
+                                <label class="form-label fw-semibold small">{{ form.career_or_specialization.label }}</label>
+                                {{ form.career_or_specialization }}
+                                {% if form.career_or_specialization.help_text %}<div class="form-text">{{ form.career_or_specialization.help_text }}</div>{% endif %}
+                                {% for error in form.career_or_specialization.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <!-- Foto de Perfil -->
+                    {% if form.photo %}
+                    <div class="p-3 rounded border bg-light">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+                            <div class="flex-field-lg">
+                                <label class="form-label fw-bold">{{ form.photo.label }}</label>
+                                {{ form.photo }}
+                                {% if form.photo.help_text %}<div class="form-text">{{ form.photo.help_text }}</div>{% endif %}
+                                {% for error in form.photo.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                            </div>
+
+                            {% if employee and employee.photo %}
+                            <div class="p-2 border rounded bg-white text-center">
+                                <p class="small text-muted mb-1">Foto actual:</p>
+                                <img src="{{ employee.photo.url }}" alt="Foto de perfil" class="rounded" style="max-height: 90px; object-fit: cover;">
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
+                </section>
+
+                <!-- ======================================================= -->
+                <!-- 2. DATOS FAMILIARES                                     -->
+                <!-- ======================================================= -->
+                <section class="mb-5">
+                    <div class="border-bottom pb-2 mb-3">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <h4 class="mb-0">Datos Familiares</h4>
+                            <button type="button" id="add-family-btn" class="btn btn-outline-primary btn-sm">
+                                Agregar familiar
+                            </button>
+                        </div>
+                        <p class="text-muted small mb-0">
+                            Puedes cargar datos de familiares (cónyuge/conviviente e hijos) haciendo clic en el botón.
+                        </p>
+                    </div>
+
+                    {{ family_formset.management_form }}
+
+                    <div id="family-forms-container" class="d-flex flex-column gap-3">
+                        {% for f_form in family_formset %}
+                            <div class="p-3 rounded border bg-light family-form-row">
+                                {{ f_form.id }}
+                                <div class="d-flex flex-wrap align-items-center gap-3">
+                                    <div class="flex-field-sm">
+                                        <label class="form-label fw-semibold small">Vínculo</label>
+                                        {{ f_form.relationship }}
+                                        {% for error in f_form.relationship.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                                    </div>
+                                    <div class="flex-field">
+                                        <label class="form-label fw-semibold small">Nombre</label>
+                                        {{ f_form.first_name }}
+                                        {% for error in f_form.first_name.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                                    </div>
+                                    <div class="flex-field">
+                                        <label class="form-label fw-semibold small">Apellido</label>
+                                        {{ f_form.last_name }}
+                                        {% for error in f_form.last_name.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                                    </div>
+                                    <div class="flex-field-sm">
+                                        <label class="form-label fw-semibold small">Fecha Nac.</label>
+                                        {{ f_form.birth_date }}
+                                        {% for error in f_form.birth_date.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                                    </div>
+                                    <div class="flex-field-sm">
+                                        <label class="form-label fw-semibold small">DNI</label>
+                                        {{ f_form.dni }}
+                                        {% for error in f_form.dni.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                                    </div>
+                                    {% if family_formset.can_delete %}
+                                        <div class="text-center" style="min-width: 70px;">
+                                            <label class="form-label fw-semibold small text-danger d-block">Eliminar</label>
+                                            {{ f_form.DELETE }}
+                                        </div>
+                                    {% endif %}
+                                </div>
+                            </div>
                         {% endfor %}
                     </div>
-                {% endfor %}
 
-                <hr class="my-4">
-
-                <!-- ======================================================= -->
-                <!-- SECCIÓN DEL FORMSET PARA CARGAR MÚLTIPLES DOCUMENTOS    -->
-                <!-- ======================================================= -->
-                <h4 class="mb-3">Documentación Adjunta</h4>
-                <p class="text-muted small">Puedes cargar múltiples documentos indicando su título descriptivo y seleccionando el archivo correspondiente.</p>
-                
-                <!-- Management form obligatorio para que Django procese el formset correctamente -->
-                {{ formset.management_form }}
-                
-                <div class="row">
-                    {% for dict_form in formset %}
-                        <div class="card mb-3 p-3 bg-light border">
-                            {{ dict_form.id }}
-                            <div class="row align-items-center">
-                                <div class="col-md-5">
-                                    <label class="form-label small fw-bold">Título / Tipo de Documento</label>
-                                    {{ dict_form.title }}
+                    <template id="empty-family-form-template">
+                        <div class="p-3 rounded border bg-light family-form-row">
+                            <div class="d-flex flex-wrap align-items-center gap-3">
+                                <div class="flex-field-sm">
+                                    <label class="form-label fw-semibold small">Vínculo</label>
+                                    {{ family_formset.empty_form.relationship }}
                                 </div>
-                                <div class="col-md-5">
-                                    <label class="form-label small fw-bold">Archivo (PDF / Imagen)</label>
-                                    {{ dict_form.document }}
+                                <div class="flex-field">
+                                    <label class="form-label fw-semibold small">Nombre</label>
+                                    {{ family_formset.empty_form.first_name }}
                                 </div>
-                                {% if formset.can_delete %}
-                                    <div class="col-md-2 text-center">
-                                        <label class="form-label small d-block text-danger fw-bold">Eliminar</label>
-                                        {{ dict_form.DELETE }}
+                                <div class="flex-field">
+                                    <label class="form-label fw-semibold small">Apellido</label>
+                                    {{ family_formset.empty_form.last_name }}
+                                </div>
+                                <div class="flex-field-sm">
+                                    <label class="form-label fw-semibold small">Fecha Nac.</label>
+                                    {{ family_formset.empty_form.birth_date }}
+                                </div>
+                                <div class="flex-field-sm">
+                                    <label class="form-label fw-semibold small">DNI</label>
+                                    {{ family_formset.empty_form.dni }}
+                                </div>
+                                {% if family_formset.can_delete %}
+                                    <div class="text-center" style="min-width: 70px;">
+                                        <label class="form-label fw-semibold small text-danger d-block">Eliminar</label>
+                                        {{ family_formset.empty_form.DELETE }}
                                     </div>
                                 {% endif %}
                             </div>
                         </div>
-                    {% endfor %}
-                </div>
+                    </template>
+                </section>
 
-                <div class="d-flex justify-content-between mt-4">
+                <!-- ======================================================= -->
+                <!-- 3. DATOS LABORALES                                      -->
+                <!-- ======================================================= -->
+                <section class="mb-5">
+                    <div class="border-bottom pb-2 mb-3">
+                        <h4 class="mb-0">Datos Laborales</h4>
+                        <p class="text-muted small mb-0">Legajo, ingreso, estructura organizacional, convenio, obra social y egreso.</p>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-3 mb-3">
+                        {% if form.employee_leg %}
+                        <div class="flex-field">
+                            <label class="form-label fw-bold">{{ form.employee_leg.label }}</label>
+                            {{ form.employee_leg }}
+                            {% for error in form.employee_leg.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endif %}
+
+                        {% if form.hire_date %}
+                        <div class="flex-field">
+                            <label class="form-label fw-bold">{{ form.hire_date.label }}</label>
+                            {{ form.hire_date }}
+                            {% for error in form.hire_date.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endif %}
+
+                        {% if form.is_active %}
+                        <div class="flex-field-sm d-flex align-items-end pb-2">
+                            <div class="form-check">
+                                {{ form.is_active }}
+                                <label class="form-check-label fw-bold">{{ form.is_active.label }}</label>
+                                {% for error in form.is_active.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                            </div>
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-3 mb-3">
+                        {% if form.area_rel %}
+                        <div class="flex-field">
+                            <label class="form-label fw-bold">{{ form.area_rel.label }}</label>
+                            {{ form.area_rel }}
+                            {% for error in form.area_rel.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endif %}
+
+                        {% if form.sector_rel %}
+                        <div class="flex-field">
+                            <label class="form-label fw-bold">{{ form.sector_rel.label }}</label>
+                            {{ form.sector_rel }}
+                            {% for error in form.sector_rel.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endif %}
+
+                        {% if form.position %}
+                        <div class="flex-field">
+                            <label class="form-label fw-bold">{{ form.position.label }}</label>
+                            {{ form.position }}
+                            {% for error in form.position.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-3 mb-3">
+                        {% if form.social_work_rel %}
+                        <div class="flex-field">
+                            <label class="form-label fw-bold">{{ form.social_work_rel.label }}</label>
+                            {{ form.social_work_rel }}
+                            {% for error in form.social_work_rel.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endif %}
+
+                        {% if form.agreement_rel %}
+                        <div class="flex-field">
+                            <label class="form-label fw-bold">{{ form.agreement_rel.label }}</label>
+                            {{ form.agreement_rel }}
+                            {% for error in form.agreement_rel.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <div class="p-3 rounded border bg-light">
+                        <div class="fw-semibold mb-2">Egreso (si corresponde)</div>
+                        <div class="d-flex flex-wrap gap-3">
+                            {% if form.termination_date %}
+                            <div class="flex-field">
+                                <label class="form-label fw-semibold small">{{ form.termination_date.label }}</label>
+                                {{ form.termination_date }}
+                                {% for error in form.termination_date.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                            </div>
+                            {% endif %}
+
+                            {% if form.termination_reason_rel %}
+                            <div class="flex-field-lg">
+                                <label class="form-label fw-semibold small">{{ form.termination_reason_rel.label }}</label>
+                                {{ form.termination_reason_rel }}
+                                {% for error in form.termination_reason_rel.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ======================================================= -->
+                <!-- 4. DOCUMENTACIÓN ADJUNTA                                -->
+                <!-- ======================================================= -->
+                <section class="mb-4">
+                    <div class="border-bottom pb-2 mb-3">
+                        <h4 class="mb-0">Documentación Adjunta</h4>
+                        <p class="text-muted small mb-0">Puedes cargar múltiples documentos indicando su título descriptivo y seleccionando el archivo correspondiente.</p>
+                    </div>
+
+                    {{ formset.management_form }}
+
+                    <div id="documents-container" class="d-flex flex-column gap-3">
+                        {% for dict_form in formset %}
+                            <div class="p-3 rounded border bg-light">
+                                {{ dict_form.id }}
+                                <div class="d-flex flex-wrap align-items-center gap-3">
+                                    <div class="flex-field">
+                                        <label class="form-label small fw-bold">Título / Tipo de Documento</label>
+                                        {{ dict_form.title }}
+                                        {% for error in dict_form.title.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                                    </div>
+                                    <div class="flex-field">
+                                        <label class="form-label small fw-bold">Archivo (PDF / Imagen)</label>
+                                        {{ dict_form.document }}
+                                        {% for error in dict_form.document.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                                    </div>
+                                    {% if formset.can_delete %}
+                                        <div class="text-center" style="min-width: 70px;">
+                                            <label class="form-label small d-block text-danger fw-bold">Eliminar</label>
+                                            {{ dict_form.DELETE }}
+                                        </div>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        {% endfor %}
+                    </div>
+                </section>
+
+                <!-- Acciones del formulario -->
+                <div class="d-flex flex-wrap justify-content-between gap-3 pt-3 border-top">
                     <button type="submit" class="btn btn-success px-4 py-2">Guardar Legajo</button>
                     <a href="{% url 'employee_list' %}" class="btn btn-secondary px-4 py-2">Cancelar</a>
                 </div>
             </form>
         </div>
     </div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const addBtn = document.getElementById('add-family-btn');
+        const container = document.getElementById('family-forms-container');
+        const template = document.getElementById('empty-family-form-template');
+        const totalFormsInput = document.getElementById('id_{{ family_formset.prefix }}-TOTAL_FORMS');
+
+        if (addBtn && container && template && totalFormsInput) {
+            addBtn.addEventListener('click', function () {
+                const formIndex = parseInt(totalFormsInput.value, 10);
+                const html = template.innerHTML.replace(/__prefix__/g, formIndex);
+                const wrapper = document.createElement('div');
+                wrapper.innerHTML = html.trim();
+                container.appendChild(wrapper.firstElementChild);
+                totalFormsInput.value = formIndex + 1;
+            });
+        }
+    });
+    </script>
 </body>
 </html>

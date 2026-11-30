@@ -2,16 +2,53 @@
 
 {% block content %}
 
+<style>
+    .flex-filter-search {
+        flex: 3 1 280px;
+        min-width: 0;
+    }
+    .flex-filter-item {
+        flex: 1 1 160px;
+        min-width: 0;
+    }
+    .flex-filter-actions {
+        flex: 1 1 180px;
+        min-width: 0;
+    }
+    .mobile-cards-container {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1rem;
+        width: 100%;
+    }
+    .emp-card-item {
+        flex: 1 1 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+    @media (min-width: 576px) {
+        .emp-card-item {
+            flex: 1 1 calc(50% - 0.5rem);
+            max-width: calc(50% - 0.5rem);
+        }
+    }
+    @media (min-width: 992px) {
+        .mobile-cards-container {
+            display: none !important;
+        }
+    }
+</style>
+
 <div class="container my-4">
-    <!-- Título a la izquierda y Botón a la derecha alineados perfectamente -->
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <!-- Encabezado con Flexbox adaptable -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
         <h2 class="mb-0">Legajos del Personal</h2>
         <a href="{% url 'employee_create' %}" class="btn btn-success px-4 py-2">+ Nuevo</a>
     </div>
 
-    <!-- Bloque exclusivo para Administradores: Botones CSV debajo de Nuevo Legajo -->
+    <!-- Bloque exclusivo para Administradores: Botones CSV con flex-wrap -->
     {% if can_import_export_employees %}
-    <div class="mb-4 d-flex gap-2">
+    <div class="mb-4 d-flex flex-wrap gap-2">
         <a href="{% url 'export_employees_csv' %}" class="btn btn-outline-success btn-sm">
             <i class="bi bi-download"></i> Exportar Registros CSV
         </a>
@@ -26,11 +63,11 @@
     </div>
     {% endif %}
 
-    <!-- Buscador, filtro y ordenamiento -->
+    <!-- Buscador, filtro y ordenamiento con Flexbox -->
     <form method="get" class="card shadow-sm p-3 mb-4">
-        <div class="row g-2 align-items-end">
-            <div class="col-12 col-md-5">
-                <label for="id_q" class="form-label small mb-1">Buscar</label>
+        <div class="d-flex flex-wrap align-items-end gap-3">
+            <div class="flex-filter-search">
+                <label for="id_q" class="form-label small mb-1 fw-semibold">Buscar</label>
                 <input
                     id="id_q"
                     type="text"
@@ -41,8 +78,8 @@
                 >
             </div>
 
-            <div class="col-6 col-md-2">
-                <label for="id_status" class="form-label small mb-1">Estado</label>
+            <div class="flex-filter-item">
+                <label for="id_status" class="form-label small mb-1 fw-semibold">Estado</label>
                 <select id="id_status" name="status" class="form-select">
                     <option value="">Todos</option>
                     <option value="active" {% if status_filter == "active" %}selected{% endif %}>Activos</option>
@@ -50,8 +87,8 @@
                 </select>
             </div>
 
-            <div class="col-6 col-md-3">
-                <label for="id_sort" class="form-label small mb-1">Ordenar por</label>
+            <div class="flex-filter-item">
+                <label for="id_sort" class="form-label small mb-1 fw-semibold">Ordenar por</label>
                 <select id="id_sort" name="sort" class="form-select">
                     {% for sort_key, sort_label in sort_options %}
                         <option value="{{ sort_key }}" {% if current_sort == sort_key %}selected{% endif %}>{{ sort_label }}</option>
@@ -59,16 +96,16 @@
                 </select>
             </div>
 
-            <div class="col-12 col-md-2 d-flex gap-2">
-                <button type="submit" class="btn btn-secondary w-100">Buscar</button>
-                    <a href="{% url 'employee_list' %}" class="btn btn-outline-secondary" title="Limpiar filtros">Limpiar</a>
+            <div class="flex-filter-actions d-flex gap-2">
+                <button type="submit" class="btn btn-secondary flex-fill">Buscar</button>
+                <a href="{% url 'employee_list' %}" class="btn btn-outline-secondary" title="Limpiar filtros">Limpiar</a>
             </div>
         </div>
     </form>
 
-    <!-- Tabla de Legajos -->
-    <div class="card shadow-sm">
-        <div class="card-body p-0">
+    <!-- VISTA ESCRITORIO (lg+): Tabla de Legajos -->
+    <div class="card shadow-sm d-none d-lg-block">
+        <div class="table-responsive">
             <table class="table table-striped align-middle mb-0">
                 <thead class="table-dark">
                     <tr>
@@ -131,8 +168,10 @@
                             {% endif %}
                         </td>
                         <td class="text-end">
-                            <a href="{% url 'employee_detail' emp.pk %}" class="btn btn-sm btn-info text-white">Ver</a>
-                            <a href="{% url 'employee_update' emp.id %}" class="btn btn-sm btn-outline-primary">Editar</a>
+                            <div class="d-inline-flex gap-1">
+                                <a href="{% url 'employee_detail' emp.pk %}" class="btn btn-sm btn-info text-white">Ver</a>
+                                <a href="{% url 'employee_update' emp.id %}" class="btn btn-sm btn-outline-primary">Editar</a>
+                            </div>
                         </td>
                     </tr>
                     {% empty %}
@@ -143,6 +182,69 @@
                 </tbody>
             </table>
         </div>
+    </div>
+
+    <!-- VISTA MÓVIL Y TABLET (< 992px): Tarjetas con Flexbox -->
+    <div class="mobile-cards-container">
+        {% for emp in employees %}
+            <div class="card shadow-sm emp-card-item">
+                <div class="card-body d-flex flex-column justify-content-between gap-3">
+                    <div>
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <div>
+                                <h5 class="card-title mb-0">{{ emp.last_name }}, {{ emp.first_name }}</h5>
+                                <small class="text-muted">Legajo: <strong>{{ emp.employee_leg|default:"-" }}</strong> · DNI: {{ emp.dni|default:"-" }}</small>
+                            </div>
+                            {% if emp.is_active %}
+                                <span class="badge bg-success">Activo</span>
+                            {% else %}
+                                <span class="badge bg-danger">Inactivo</span>
+                            {% endif %}
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2 small mb-2">
+                            <div class="p-2 rounded bg-light border flex-fill">
+                                <span class="text-muted d-block">Cargo / Depto.</span>
+                                <span class="fw-semibold">{{ emp.position|default:"-" }}</span>
+                                {% if emp.department %}<span class="text-muted"> ({{ emp.department }})</span>{% endif %}
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2 small">
+                            <div class="p-2 rounded bg-light border flex-fill">
+                                <span class="text-muted d-block">Ingreso</span>
+                                <span class="text-success fw-bold">{{ emp.hire_date|default:"-" }}</span>
+                            </div>
+                            <div class="p-2 rounded bg-light border flex-fill">
+                                <span class="text-muted d-block">Egreso</span>
+                                {% if emp.termination_date %}
+                                    <span class="text-danger fw-bold">{{ emp.termination_date }}</span>
+                                {% else %}
+                                    <span class="text-muted">-</span>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        {% if not emp.is_active and emp.termination_reason %}
+                            <div class="mt-2 small text-muted">
+                                <strong>Motivo baja:</strong> {{ emp.termination_reason }}
+                            </div>
+                        {% endif %}
+                    </div>
+
+                    <div class="d-flex gap-2 pt-2 border-top">
+                        <a href="{% url 'employee_detail' emp.pk %}" class="btn btn-sm btn-info text-white flex-fill">Ver</a>
+                        <a href="{% url 'employee_update' emp.id %}" class="btn btn-sm btn-outline-primary flex-fill">Editar</a>
+                    </div>
+                </div>
+            </div>
+        {% empty %}
+            <div class="card shadow-sm w-100">
+                <div class="card-body text-center py-4 text-muted">
+                    No se encontraron legajos registrados.
+                </div>
+            </div>
+        {% endfor %}
     </div>
 </div>
 

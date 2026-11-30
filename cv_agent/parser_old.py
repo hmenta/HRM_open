@@ -2,7 +2,7 @@
 
 def parse_cv(file_path):
     """
-    Función provisional (stub) para parsear CVs.
+    Función provisional (stub) para parsear CVs sin integrar una IA.
     Más adelante aquí integraremos la lógica real de lectura.
     """
     return {

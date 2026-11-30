@@ -85,6 +85,14 @@ class TerminationReasonCatalog(models.Model):
 #  --- MODELO PRINCIPAL DE LEGAJO EMPLEADO ---
 
 class Employee(models.Model):
+    EDUCATION_LEVEL_CHOICES = [
+        ('primario', 'Primario'),
+        ('secundario', 'Secundario'),
+        ('terciario', 'Terciario'),
+        ('universitario', 'Universitario'),
+        ('posgrado', 'Posgrado / Maestría / Doctorado'),
+    ]
+
     # Identificación
     employee_leg = models.CharField(max_length=50, unique=True, verbose_name="Nro. Legajo", blank=True, null=True)
     dni = models.CharField(max_length=20, unique=True, verbose_name="DNI", blank=True, null=True)
@@ -118,6 +126,19 @@ class Employee(models.Model):
     #    blank=True, 
     #    verbose_name="Departamento")
     
+    # Estudios del empleado
+    education_level = models.CharField(max_length=30,
+        choices=EDUCATION_LEVEL_CHOICES,
+        blank=True,
+        null=True,
+        verbose_name="Nivel de estudios alcanzado"
+    )
+    career_or_specialization = models.CharField(max_length=150,
+        blank=True,
+        null=True,
+        verbose_name="Carrera o especialización"
+    )
+
     hire_date = models.DateField(verbose_name="Fecha de Ingreso")
     is_active = models.BooleanField(default=True, verbose_name="Activo")
     
@@ -157,7 +178,39 @@ class Employee(models.Model):
         verbose_name_plural = "Legajos"
         ordering = ['last_name', 'first_name']
 
+# FICHA LEGAJO DE FAMILIARES
+class EmployeeFamilyMember(models.Model):
+    RELATIONSHIP_CHOICES = [
+        ('spouse', 'Cónyuge / Conviviente'),
+        ('child', 'Hijo/a'),
+        ('dependent', 'Familiar a Cargo'),
+    ]
 
+    employee = models.ForeignKey(
+        Employee,
+        on_delete=models.CASCADE,
+        related_name='family_members',
+        verbose_name="Empleado"
+    )
+    relationship = models.CharField(
+        max_length=20,
+        choices=RELATIONSHIP_CHOICES,
+        verbose_name="Vínculo"
+    )
+    first_name = models.CharField(max_length=100, verbose_name="Nombre")
+    last_name = models.CharField(max_length=100, verbose_name="Apellido")
+    birth_date = models.DateField(verbose_name="Fecha de nacimiento")
+    dni = models.CharField(max_length=20, verbose_name="DNI")
+
+    class Meta:
+        verbose_name = "Familiar"
+        verbose_name_plural = "Familiares"
+        ordering = ['relationship', 'birth_date']
+
+    def __str__(self):
+        return f"{self.get_relationship_display()}: {self.last_name}, {self.first_name} (DNI {self.dni})"
+
+# RECIBOS DE SUELDO / HABERES
 def payslip_upload_path(instance, filename):
     return f'payslips/{instance.year}/{instance.month:02d}/{filename}'
 

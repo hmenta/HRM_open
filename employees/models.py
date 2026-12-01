@@ -354,46 +354,13 @@ class AbsenceCertificateDocument(models.Model):
     def __str__(self):
         return self.filename
 
-''' OLD
-class AbsenceCertificateDocument(models.Model):
-    """Modelo adjunto para soportar múltiples archivos (PDF, JPG, PNG) por certificado"""
-    certificate = models.ForeignKey(
-        AbsenceCertificate, 
-        on_delete=models.CASCADE, 
-        related_name='documents', 
-        verbose_name="Certificado"
-    )
-    file = models.FileField(upload_to=absence_document_path, verbose_name="Archivo (PDF / Imagen)")
-    uploaded_at = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Subida")
+################################################################
+## MODELO PARA DÍAS FERIADOS EN COMPUTO DE KPI DE AUSENTISMO  ##
+################################################################
 
-    class Meta:
-        verbose_name = "Documento Adjunto de Ausencia"
-        verbose_name_plural = "Documentos Adjuntos de Ausencia"
-
-    def filename(self):
-        return os.path.basename(self.file.name)
-'''
-
-#class AbsenceCertificate(models.Model):
-#    employee = models.ForeignKey('Employee', on_delete=models.CASCADE, verbose_name="Empleado")
-#    reason = models.CharField(max_length=50, verbose_name="Motivo")
-#    start_date = models.DateField(verbose_name="Fecha de Inicio")
-#    end_date = models.DateField(verbose_name="Fecha de Fin")
-#    observations = models.TextField(blank=True, null=True, verbose_name="Observaciones")
-#    created_at = models.DateTimeField(auto_now_add=True)
-#
-#    def __str__(self):
-#        return f"Ausencia de {self.employee} ({self.start_date} al {self.end_date})"
-
-''' OLD CODE
-class AbsenceDocument(models.Model):
-    absence_certificate = models.ForeignKey(AbsenceCertificate, on_delete=models.CASCADE, related_name='documents')
-    file = models.FileField(upload_to='absences/', verbose_name="Archivo Adjunto")
-    
-    @property
-    def filename(self):
-        return os.path.basename(self.file.name)
+class Holiday(models.Model):
+    date = models.DateField(unique=True)
+    name = models.CharField(max_length=120, blank=True)
 
     def __str__(self):
-        return self.filename
-'''
+        return f"{self.date} - {self.name}" if self.name else str(self.date)

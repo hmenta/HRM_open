@@ -10,7 +10,7 @@ from accounts.roles import (
     can_view_payslips,
     can_upload_payslips,
 )
-from .models import Employee, Payslip
+from .models import Employee, Holiday, Payslip
 from .forms import EmployeeForm, EmployeeDocumentFormSet, EmployeeFamilyFormSet
 from .models import AbsenceCertificate, AbsenceCertificateDocument
 from .forms import (
@@ -20,6 +20,7 @@ from .forms import (
     PayslipBulkUploadForm,
 )
 from .payslip_matching import build_employee_lookup, iter_pdf_uploads, match_employee_for_filename
+from datetime import date, timedelta
 
 # ESPECIFICOS PARA EXPORTACION E IMPORTACION DE DATOS #
 import csv
@@ -579,7 +580,15 @@ def reports_view(request):
                     hire_days.append(delta)
     avg_time_to_hire = round(sum(hire_days) / len(hire_days), 1) if hire_days else None
 
-    # Ausentismo: días de ausencia YTD / (activos * días corridos del año) * 100
+    
+    # Ausentismo: días de ausencia YTD / (activos * días hábiles del año) * 100
+    # Cuenta días hábiles (lun-vie) transcurridos en el año hasta hoy (today).
+    
+    holidays = set(
+    Holiday.objects.filter(
+        date__gte=year_start,
+        date__lte=today,).values_list("date", flat=True)
+    )
     absences = AbsenceCertificate.objects.filter(
         start_date__lte=today,
         end_date__gte=year_start,
@@ -590,9 +599,19 @@ def reports_view(request):
         end = min(abs_cert.end_date, today)
         if end >= start:
             absence_days += (end - start).days + 1
-    days_elapsed = (today - year_start).days + 1
-    possible_days = max(active_count, 1) * days_elapsed
-    absenteeism_rate = round((absence_days / possible_days) * 100, 2)
+
+    business_days_elapsed = 0
+    current_day = year_start
+    while current_day <= today:
+        if current_day.weekday() < 5:  # 0=lunes ... 4=viernes
+            business_days_elapsed += 1
+        current_day += timedelta(days=1)
+
+    if active_count > 0 and business_days_elapsed > 0:
+        possible_days = active_count * business_days_elapsed
+        absenteeism_rate = round((absence_days / possible_days) * 100, 2)
+    else:
+        absenteeism_rate = 0.0
 
     # --- Serie mensual: activos vs inactivos (últimos 12 meses) ---
     month_names_es = [

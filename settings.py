@@ -124,6 +124,28 @@ OLLAMA_CV_MODEL = config('OLLAMA_CV_MODEL', default='qwen2.5:3b')
 # Tiempo máximo de espera por inferencia en segundos (ajustable según CPU/GPU del equipo)
 OLLAMA_TIMEOUT_SECONDS = config('OLLAMA_TIMEOUT_SECONDS', default=90, cast=int)
 
-
+# ============================================
 # 6. PORTAL EXTERNO DE EMPLEOS Y POSTULACIONES
+# ============================================
 PORTAL_ENABLED = True  # Ponelo en False cuando quieras ocultarlo.
+
+
+# =======================================================
+# 7. CONFIGURACIÓN DE RECUPERO DE CONTRASEÑA / EMAIL
+# =======================================================
+# En desarrollo local (imprime el mail y el enlace en la consola de Django):
+EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+DEFAULT_FROM_EMAIL = 'soporte@hrmopen.local'
+
+# Tiempo de validez del enlace de recupero (ej: 1 hora = 3600 segundos)
+PASSWORD_RESET_TIMEOUT = 3600
+
+# --- Cuando quieras usar SMTP real (ejemplo Gmail / servidor corporativo): ---
+# EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+# EMAIL_HOST = 'smtp.gmail.com'
+# EMAIL_PORT = 587
+# EMAIL_USE_TLS = True
+# EMAIL_HOST_USER = 'tu_correo@dominio.com'
+# EMAIL_HOST_PASSWORD = 'tu_app_password_o_clave'
+# DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
+

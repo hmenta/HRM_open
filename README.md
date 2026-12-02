@@ -10,6 +10,7 @@ Human Resourses Management for Small and Medium Businesses
     whitenoise>=6.5.0  pip install dj_database_url whitenoise
     pip install pypdf pdfplumber python-docx requests
     ollama= qwen2.5:3b  ollama pull qwen2.5:3b
+    pip install openpyxl
 
     Package            Version
     
@@ -39,7 +40,7 @@ Human Resourses Management for Small and Medium Businesses
     tzdata             2026.5
     urllib3            2.8.0
     whitenoise         6.12.0
-
+    openpyxl           3.1.5
     
 
 **How to install on local virtual enviroment for programming:**

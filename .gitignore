@@ -1,27 +1,37 @@
+
+# Entornos virtuales
 venv/
-__pycache__/
-db.sqlite3
-.env
-staticfiles/
-*.pyc
-
-# Entorno y secretos
-.env
-.env.*
-!.env.example
-
-# Base de datos local
-db.sqlite3
-
-# Archivos de usuarios
-media/
+.venv/
 
 # Python
 __pycache__/
 *.py[cod]
-venv/
-.venv/
+*.pyo
 
-# Archivos locales
+# Variables de entorno y secretos
+.env
+.env.*
+!.env.example
+
+# Bases de datos locales
+db.sqlite3
+*.sqlite3
+*.sqlite3-journal
+
+# Archivos de usuarios
+media/
+
+# Archivos estáticos generados
+staticfiles/
+
+# Sistema operativo
 .DS_Store
 Thumbs.db
+
+# Editores
+.vscode/
+.idea/
+
+# Copias de seguridad Git
+*.bundle
+/..HRM_open_backup_bundle

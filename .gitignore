@@ -34,3 +34,4 @@ Thumbs.db
 
 # Copias de seguridad Git
 *.bundle
+/..HRM_open_backup_bundle

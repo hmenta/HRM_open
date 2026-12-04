@@ -1,0 +1,46 @@
+services:
+
+  web:
+    ports: !reset []
+
+    environment:
+      DEBUG: "False"
+      ALLOWED_HOSTS: ${HRM_DOMAIN}
+      CSRF_TRUSTED_ORIGINS: https://${HRM_DOMAIN}
+      SESSION_COOKIE_SECURE: "True"
+      CSRF_COOKIE_SECURE: "True"
+      SECURE_SSL_REDIRECT: "True"
+      USE_HTTPS_PROXY: "True"
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  caddy:
+    image: caddy:2
+    container_name: hrm_caddy
+    restart: unless-stopped
+
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+
+    environment:
+      HRM_DOMAIN: ${HRM_DOMAIN}
+
+    volumes:
+      - ./deploy/caddy/${CADDYFILE:-Caddyfile.internal}:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+    depends_on:
+      - web
+
+    networks:
+      - hrm_network
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+

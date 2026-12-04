@@ -114,6 +114,7 @@ TEMPLATES = [
                 'core.context_processors.company_settings',
                 'employees.context_processors.company_context',
                 'accounts.context_processors.role_context',
+                'core.context_processors.portal_settings',
             ],
         },
     },
@@ -279,3 +280,17 @@ OLLAMA_TIMEOUT_SECONDS = config(
     default=90,
     cast=int
 )
+
+# =====================================================
+# PORTAL EXTERNO DE EMPLEOS
+# =====================================================
+
+PORTAL_ENABLED = config(
+    'PORTAL_ENABLED',
+    default=True,
+    cast=bool
+)
+
+# HTTPS detras de un proxy inverso (Caddy en despliegues Linux)
+if config('USE_HTTPS_PROXY', default=False, cast=bool):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')

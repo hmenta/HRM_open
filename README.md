@@ -39,7 +39,7 @@ El sistema se desarrolla bajo una arquitectura modular. Entre sus principales co
 | Accesos y usuarios | Administración de usuarios y permisos |
 | Legajos | Gestión de información de empleados |
 | Ausentismo | Administración y seguimiento de novedades |
-| Permisos y licencias | Registro y gestión de solicitudes |
+| Permisos y licencias | Registro y gestión de certificados de ausencias |
 | Reclutamiento | Gestión de candidatos y procesos de selección |
 | Recibos de sueldo | Administración de documentación salarial |
 | Inteligencia artificial | Integración de herramientas de IA para procesos de RR. HH. |

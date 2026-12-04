@@ -6,6 +6,20 @@ HRM Open es un sistema de gestión de Recursos Humanos desarrollado con Django y
 
 El proyecto busca ofrecer una solución flexible, con un núcleo funcional de acceso libre y la posibilidad de incorporar módulos adicionales según las necesidades de cada empresa.
 
+> [!IMPORTANT]
+> **Política de desarrollo y distribución**
+>
+> HRM Open mantiene un flujo de desarrollo separado de sus modalidades
+> de instalación:
+>
+> `develop` → `main` → ramas de distribución (Linux / Windows).
+>
+> `main` contiene la versión estable del producto. Las ramas de
+> distribución reciben sus actualizaciones, pero mantienen sus propias
+> configuraciones e instaladores.
+>
+> Antes de contribuir, consultar [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Objetivos del proyecto
 
 - Digitalizar y centralizar los procesos de Recursos Humanos.

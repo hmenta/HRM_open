@@ -77,6 +77,78 @@
             <hr class="my-4">
 
             <!-- ======================================================= -->
+            <!-- FORMACIÓN ACADÉMICA (FLEXBOX)                          -->
+            <!-- ======================================================= -->
+            <div class="card shadow-sm mb-4">
+                <div class="card-body">
+                    <div class="border-bottom pb-2 mb-3">
+                        <h5 class="mb-0">Formación Académica</h5>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-3">
+                        <div class="p-3 rounded border bg-light flex-fill" style="min-width: 240px;">
+                            <div class="text-muted small fw-semibold">Nivel máximo de estudios</div>
+                            <div class="fs-6 fw-bold mt-1">
+                                {% if employee.education_level %}
+                                    {{ employee.get_education_level_display }}
+                                {% else %}
+                                    <span class="text-muted fw-normal">No especificado</span>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        <div class="p-3 rounded border bg-light flex-fill" style="min-width: 280px;">
+                            <div class="text-muted small fw-semibold">Carrera o especialización</div>
+                            <div class="fs-6 fw-bold mt-1">
+                                {% if employee.career_or_specialization %}
+                                    {{ employee.career_or_specialization }}
+                                {% else %}
+                                    <span class="text-muted fw-normal">No especificada</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ======================================================= -->
+            <!-- GRUPO FAMILIAR (FLEXBOX)                                -->
+            <!-- ======================================================= -->
+            <div class="card shadow-sm mb-4">
+                <div class="card-body">
+                    <div class="border-bottom pb-2 mb-3">
+                        <h5 class="mb-0">Grupo Familiar</h5>
+                    </div>
+
+                    {% if employee.family_members.all %}
+                        <div class="d-flex flex-wrap gap-3">
+                            {% for member in employee.family_members.all %}
+                                <div class="p-3 rounded border bg-light flex-fill" style="min-width: 260px; max-width: 420px;">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <span class="fw-bold">{{ member.last_name }}, {{ member.first_name }}</span>
+                                        <span class="badge bg-primary">{{ member.get_relationship_display }}</span>
+                                    </div>
+
+                                    <div class="d-flex flex-wrap gap-3 small">
+                                        <div class="flex-fill" style="min-width: 110px;">
+                                            <span class="text-muted d-block">DNI</span>
+                                            <span class="fw-semibold">{{ member.dni }}</span>
+                                        </div>
+                                        <div class="flex-fill" style="min-width: 120px;">
+                                            <span class="text-muted d-block">Fecha de nacimiento</span>
+                                            <span class="fw-semibold">{{ member.birth_date|date:"d/m/Y" }}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <p class="text-muted mb-0">No hay familiares registrados para este legajo.</p>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- ======================================================= -->
             <!-- LISTADO DINÁMICO DE MÚLTIPLES DOCUMENTOS ADJUNTOS       -->
             <!-- ======================================================= -->
             <h5>Documentación Adjunta</h5>

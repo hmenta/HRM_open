@@ -1,4 +1,5 @@
 ﻿<!DOCTYPE html>
+{% load static %}
 <html lang="es">
 <head>
     <meta charset="UTF-8">
@@ -6,6 +7,7 @@
     <title>{% block title %}Inicio - HRM Open{% endblock %}</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
+
     <style>
         :root {
             --sidebar-width: 250px;
@@ -87,7 +89,7 @@
             object-fit: contain;
             background: #fff;
             border-radius: 4px;
-            padding: 2px;
+            /* padding: 2px; */
             flex-shrink: 0;
         }
 
@@ -260,14 +262,33 @@
 <body class="app-shell">
     <header class="app-topbar">
         <div class="d-flex align-items-center gap-2">
+            <!-- Toggle boton superior para menú lateral colapsable -->
             <button type="button" class="btn btn-outline-light btn-sm" id="sidebarToggleBtn" aria-label="Abrir o cerrar menú" title="Menú">
                 <i class="bi bi-list"></i>
             </button>
-            <a class="brand-text d-none d-sm-inline" href="{% url 'dashboard' %}">
-                {{ company.company_name|default:"HRM Open" }}
+            
+            
+            <!-- Opcional para agregar el LOGO de la empresa en la barra superior del menú lateral -->
+            <!--
+            <div class="sidebar-brand d-flex flex-column align-items-center justify-content-center text-center">
+                {% if company_config.logo %}
+                <img src="{{ company_config.logo.url }}" alt="{{ company_config.name }}" class="sidebar-logo">
+                {% else %}
+                <div class="sidebar-logo-fallback">
+                <i class="bi bi-building"></i>
+                </div>
+                {% endif %}
+            </div>         
+            -->    
+
+            <a class="brand-text d-flex align-items-center gap-2 text-decoration-none" href="{% url 'dashboard' %}">
+                <!-- OPCION: Logo fijo en JPG de la "Marca" o el fork del implementador para la barra superior -->
+                <!-- <img src="{% static 'hrm_open/media/hrm_open_logo.png' %}" alt="HRM Open" style="height: 32px; width: auto; object-fit: contain; background: #fff; border-radius: 4px; padding: 2px;"> -->
+                <span class="text-white fw-bold d-none d-sm-inline">HRM Open</span>
+            
             </a>
         </div>
-
+    
         <div class="d-flex align-items-center">
             {% if request.user.is_authenticated %}
                 <span class="text-light me-3 d-none d-md-inline">
@@ -360,6 +381,15 @@
                         <a href="{% url 'settings_hub' %}" class="home-card">
                             <h3><i class="bi bi-sliders me-1"></i> Configuraciones</h3>
                             <p>Correo, plantilla HTML, API de recibos y reglas de notificaciones.</p>
+                        </a>
+                    </div>
+                    {% endif %}
+
+                    {% if can_manage_recruitment %}
+                    <div class="col-md-6">
+                        <a href="{% url 'recruitment:portal_apply' %}" class="home-card">
+                            <h3><i class="bi bi-building me-1"></i> Portal de empleos</h3>
+                            <p>Acceso al portal externo de postulaciones.</p>
                         </a>
                     </div>
                     {% endif %}

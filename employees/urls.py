@@ -1,5 +1,4 @@
-﻿from django.contrib import admin
-from django.urls import path
+﻿from django.urls import path
 from django.contrib.auth import views as auth_views
 from . import views
 
@@ -23,7 +22,7 @@ from employees.views import (
 )
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
+
     path('', dashboard_view, name='dashboard'),
     path('employees/', employee_list_view, name='employee_list'),
     path('employees/nuevo/', employee_create_view, name='employee_create'),

@@ -52,6 +52,8 @@ TEMPLATES = [
                 'employees.context_processors.company_context',
                 # Context Processors para los niveles de usuario en el módulo de recruiting
                 'recruitment.context_processors.recruitment_roles',
+                # Context Processors para el portal externo de empleos.
+                "core.context_processors.portal_settings", 
             ],
         },
     },
@@ -99,7 +101,7 @@ MEDIA_ROOT = BASE_DIR / 'media'
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 
 # 2. Tiempo de vida de la sesión en segundos (ejemplo: 1800 segundos = 30 minutos de inactividad)
-SESSION_COOKIE_AGE = 600
+SESSION_COOKIE_AGE = 1800
 
 # 3. Hace que el contador de inactividad (SESSION_COOKIE_AGE) se reinicie con cada clic/request del usuario
 SESSION_SAVE_EVERY_REQUEST = True
@@ -108,3 +110,42 @@ SESSION_SAVE_EVERY_REQUEST = True
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SECURE = not DEBUG
 SESSION_COOKIE_SAMESITE = 'Lax'
+
+# ==========================================
+# 5. CONFIGURACIÓN AGENTE LOCAL DE IA (CV PARSER)
+# ==========================================
+
+# Endpoint HTTP local de Ollama (100% self-hosted, sin servicios externos)
+OLLAMA_BASE_URL = config('OLLAMA_BASE_URL', default='http://localhost:11434/api/generate')
+
+# Modelo local recomendado para extracción JSON en español/inglés (ej. qwen2.5:7b, llama3.1:8b, qwen2.5:3b)
+OLLAMA_CV_MODEL = config('OLLAMA_CV_MODEL', default='qwen2.5:3b')
+
+# Tiempo máximo de espera por inferencia en segundos (ajustable según CPU/GPU del equipo)
+OLLAMA_TIMEOUT_SECONDS = config('OLLAMA_TIMEOUT_SECONDS', default=90, cast=int)
+
+# ============================================
+# 6. PORTAL EXTERNO DE EMPLEOS Y POSTULACIONES
+# ============================================
+PORTAL_ENABLED = True  # Ponelo en False cuando quieras ocultarlo.
+
+
+# =======================================================
+# 7. CONFIGURACIÓN DE RECUPERO DE CONTRASEÑA / EMAIL
+# =======================================================
+# En desarrollo local (imprime el mail y el enlace en la consola de Django):
+EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+DEFAULT_FROM_EMAIL = 'soporte@hrmopen.local'
+
+# Tiempo de validez del enlace de recupero (ej: 1 hora = 3600 segundos)
+PASSWORD_RESET_TIMEOUT = 3600
+
+# --- Cuando quieras usar SMTP real (ejemplo Gmail / servidor corporativo): ---
+# EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+# EMAIL_HOST = 'smtp.gmail.com'
+# EMAIL_PORT = 587
+# EMAIL_USE_TLS = True
+# EMAIL_HOST_USER = 'tu_correo@dominio.com'
+# EMAIL_HOST_PASSWORD = 'tu_app_password_o_clave'
+# DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
+

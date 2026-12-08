@@ -4,7 +4,15 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.db.models import Q
 from django.forms import inlineformset_factory, TextInput, ClearableFileInput
-from .models import AbsenceCertificate, AbsenceCertificateDocument, Employee, EmployeeDocument, Payslip
+from .models import (
+    AbsenceCertificate, 
+    AbsenceCertificateDocument, 
+    Employee, 
+    EmployeeDocument, 
+    Payslip,
+    EmployeeDocument,
+    EmployeeFamilyMember
+)
 
 User = get_user_model()
 
@@ -17,7 +25,8 @@ class EmployeeForm(forms.ModelForm):
         fields = [
             'employee_leg', 'dni', 'cuil', 'first_name', 'last_name', 
             'email', 'phone', 'street', 'street_number', 'floor', 
-            'apartment', 'postal_code', 'city', 'state', 'is_active', 'hire_date',
+            'apartment', 'postal_code', 'city', 'state', 
+            'education_level', 'career_or_specialization', 'is_active', 'hire_date',
             'area_rel', 'sector_rel', 'position', 'social_work_rel', 'agreement_rel',
             'termination_date', 'termination_reason_rel', 'photo', 'user',
         ]
@@ -35,6 +44,8 @@ class EmployeeForm(forms.ModelForm):
             'postal_code': forms.TextInput(attrs={'class': 'form-control'}),
             'city': forms.TextInput(attrs={'class': 'form-control'}),
             'state': forms.TextInput(attrs={'class': 'form-control'}),
+            'education_level': forms.Select(attrs={'class': 'form-select'}),
+            'career_or_specialization': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: Lic. en Administración, Tecn. en Informática, etc.'}),
             'position': forms.TextInput(attrs={'class': 'form-control'}),
             'area_rel': forms.Select(attrs={'class': 'form-select'}),
             'sector_rel': forms.Select(attrs={'class': 'form-select'}),
@@ -47,6 +58,7 @@ class EmployeeForm(forms.ModelForm):
             'is_active': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'photo': forms.ClearableFileInput(attrs={'class': 'form-control'}),
             'user': forms.Select(attrs={'class': 'form-select'}),
+            
         }
 
     def __init__(self, *args, **kwargs):
@@ -76,6 +88,20 @@ EmployeeDocumentFormSet = inlineformset_factory(
     }
 )
 
+EmployeeFamilyFormSet = inlineformset_factory(
+    Employee,
+    EmployeeFamilyMember,
+    fields=['relationship', 'first_name', 'last_name', 'birth_date', 'dni'],
+    extra=0,
+    can_delete=True,
+    widgets={
+        'relationship': forms.Select(attrs={'class': 'form-select'}),
+        'first_name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Nombre'}),
+        'last_name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Apellido'}),
+        'birth_date': forms.DateInput(format='%Y-%m-%d', attrs={'class': 'form-control', 'type': 'date'}),
+        'dni': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Sin puntos o con formato estándar'}),
+    }
+)
 
 # --- FORMULARIO Y FORMSETS PARA LOS CERTIFICADOS DE AUSENCIA ---
 

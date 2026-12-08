@@ -1,5 +1,16 @@
 ﻿from django.contrib import admin
-from .models import Employee, TerminationReasonCatalog, Area, Sector, SocialWork, CollectiveAgreement, AbsenceCertificate, AbsenceCertificateDocument, Payslip
+from .models import (
+    Employee, 
+    TerminationReasonCatalog, 
+    Area, 
+    Sector, 
+    SocialWork, 
+    CollectiveAgreement, 
+    AbsenceCertificate, 
+    AbsenceCertificateDocument, 
+    Payslip,
+    Holiday
+    )
 
 # Registramos los modelos / campos en el admin de Django
 
@@ -28,6 +39,13 @@ class CollectiveAgreementAdmin(admin.ModelAdmin):
 @admin.register(TerminationReasonCatalog)
 class TerminationReasonAdmin(admin.ModelAdmin):
     list_display = ('id', 'name')
+
+@admin.register(Holiday)
+class HolidayAdmin(admin.ModelAdmin):
+    list_display = ("date", "name")
+    list_filter = ("date",)
+    search_fields = ("name",)
+    ordering = ("date",)
 
 
 # --- ADMINISTRACION DE LA COMPAÑÍA ---

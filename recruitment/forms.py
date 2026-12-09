@@ -1,4 +1,4 @@
-from django import forms
+﻿from django import forms
 
 from .models import Application, Candidate, Position
 
@@ -6,11 +6,31 @@ ALLOWED_CV_EXT = (".pdf", ".docx")
 MAX_CV_MB = 5
 
 
+def _read_file_header(uploaded, nbytes=8) -> bytes:
+    pos = uploaded.tell() if hasattr(uploaded, 'tell') else 0
+    try:
+        header = uploaded.read(nbytes) or b''
+    finally:
+        if hasattr(uploaded, 'seek'):
+            try:
+                uploaded.seek(pos)
+            except Exception:
+                pass
+    return header
+
+
 def validate_cv(uploaded):
-    if not uploaded.name.lower().endswith(ALLOWED_CV_EXT):
+    name = (uploaded.name or '').lower()
+    if not name.endswith(ALLOWED_CV_EXT):
         raise forms.ValidationError("El CV debe ser PDF o DOCX.")
     if uploaded.size > MAX_CV_MB * 1024 * 1024:
         raise forms.ValidationError(f"El archivo supera {MAX_CV_MB} MB.")
+
+    header = _read_file_header(uploaded, 8)
+    if name.endswith('.pdf') and not header.startswith(b'%PDF'):
+        raise forms.ValidationError('El archivo no parece un PDF válido.')
+    if name.endswith('.docx') and not header.startswith(b'PK'):
+        raise forms.ValidationError('El archivo no parece un DOCX válido.')
 
 
 class BootstrapMixin:

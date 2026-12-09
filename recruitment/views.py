@@ -490,31 +490,6 @@ def application_move(request, pk):
     return redirect("recruitment:candidate_detail", pk=application.candidate.pk)
 
 
-def portal_apply(request):
-    """Frontend público de empleo: sin login ni menú del HRM interno."""
-    form = PortalApplyForm(request.POST or None, request.FILES or None)
-    if request.method == "POST" and form.is_valid():
-        save_portal_candidate({
-            "first_name": form.cleaned_data["first_name"],
-            "last_name": form.cleaned_data["last_name"],
-            "email": form.cleaned_data["email"],
-            "phone": form.cleaned_data.get("phone", ""),
-            "cv_file": form.cleaned_data["cv_file"],
-            "position": form.cleaned_data.get("position"),
-        })
-        return redirect("empleo_thanks")
-
-    open_positions = Position.objects.filter(status=Position.Status.OPEN).order_by("-created_at")[:8]
-    return render(request, "portal/apply.html", {
-        "form": form,
-        "open_positions": open_positions,
-    })
-
-
-def portal_thanks(request):
-    return render(request, "portal/thanks.html")
-
-
 ## RELATIVO AL AGENTE DE IA PARA LECTURA DE CVS / Vista candidate_parse_cv
 @role_required(*EDIT_ROLES)
 @require_POST
@@ -563,23 +538,37 @@ def application_save_stage_note(request, pk):
     return redirect("recruitment:candidate_detail", pk=application.candidate.pk)
 
 
-### """Frontend público de empleo: sin login ni menú del HRM interno.""" ###
+### Portal público de empleo ###
 
 def portal_apply(request):
+    """Frontend público: sin login. Rate limit por IP/email."""
     if not getattr(settings, "PORTAL_ENABLED", True):
         raise Http404("Portal de empleo desactivado.")
 
+    from .rate_limit import portal_hit, portal_is_rate_limited
+
     form = PortalApplyForm(request.POST or None, request.FILES or None)
-    if request.method == "POST" and form.is_valid():
-        save_portal_candidate({
-            "first_name": form.cleaned_data["first_name"],
-            "last_name": form.cleaned_data["last_name"],
-            "email": form.cleaned_data["email"],
-            "phone": form.cleaned_data.get("phone", ""),
-            "cv_file": form.cleaned_data["cv_file"],
-            "position": form.cleaned_data.get("position"),
-        })
-        return redirect("recruitment:portal_thanks")
+    if request.method == "POST":
+        email_guess = (request.POST.get("email") or "").strip()
+        limited, limit_msg = portal_is_rate_limited(request, email_guess)
+        if limited:
+            messages.error(request, limit_msg)
+        elif form.is_valid():
+            portal_hit(request, form.cleaned_data["email"])
+            save_portal_candidate({
+                "first_name": form.cleaned_data["first_name"],
+                "last_name": form.cleaned_data["last_name"],
+                "email": form.cleaned_data["email"],
+                "phone": form.cleaned_data.get("phone", ""),
+                "cv_file": form.cleaned_data["cv_file"],
+                "position": form.cleaned_data.get("position"),
+            })
+            # Compatible con /empleo/gracias/ y /recruitment/portal/thanks/
+            from django.urls import NoReverseMatch
+            try:
+                return redirect("empleo_thanks")
+            except NoReverseMatch:
+                return redirect("recruitment:portal_thanks")
 
     open_positions = Position.objects.filter(status=Position.Status.OPEN).order_by("-created_at")[:8]
     return render(request, "portal/apply.html", {

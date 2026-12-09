@@ -16,11 +16,39 @@ class EmailSettingsForm(forms.ModelForm):
             'host': forms.TextInput(attrs={'class': 'form-control'}),
             'port': forms.NumberInput(attrs={'class': 'form-control'}),
             'username': forms.TextInput(attrs={'class': 'form-control'}),
-            'password': forms.PasswordInput(attrs={'class': 'form-control', 'autocomplete': 'new-password'}, render_value=True),
+            'password': forms.PasswordInput(
+                attrs={
+                    'class': 'form-control',
+                    'autocomplete': 'new-password',
+                    'placeholder': 'Dejar en blanco para no cambiar',
+                },
+                render_value=False,
+            ),
             'use_tls': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'use_ssl': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'html_template': forms.Textarea(attrs={'class': 'form-control font-monospace', 'rows': 16}),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['password'].required = False
+        self.fields['password'].help_text = 'Por seguridad no se muestra. Dejá vacío para conservar la actual.'
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        new_password = self.cleaned_data.get('password')
+        if new_password:
+            instance.set_smtp_password(new_password, save=False)
+        else:
+            # Conservar password cifrada previa si el campo viene vacío
+            if self.instance and self.instance.pk:
+                instance.password = EmailSettings.objects.filter(pk=self.instance.pk).values_list(
+                    'password', flat=True
+                ).first() or ''
+            instance.ensure_password_encrypted(save=False)
+        if commit:
+            instance.save()
+        return instance
 
 
 class ApiCredentialCreateForm(forms.Form):

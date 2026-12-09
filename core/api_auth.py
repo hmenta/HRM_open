@@ -6,19 +6,14 @@ from .models import ApiCredential
 
 
 def _extract_credentials(request):
+    """Solo headers: evita fuga de secretos en logs/proxies/historial por query string."""
     api_key = request.headers.get('X-API-Key') or request.META.get('HTTP_X_API_KEY')
     api_token = request.headers.get('X-API-Token') or request.META.get('HTTP_X_API_TOKEN')
 
-    # También aceptar Authorization: Bearer <token> junto con X-API-Key
+    # Authorization: Bearer <token> junto con X-API-Key
     auth = request.headers.get('Authorization') or request.META.get('HTTP_AUTHORIZATION', '')
     if not api_token and auth.lower().startswith('bearer '):
         api_token = auth[7:].strip()
-
-    # Fallback query/form (útil en pruebas; preferir headers en producción)
-    if not api_key:
-        api_key = request.GET.get('api_key') or request.POST.get('api_key')
-    if not api_token:
-        api_token = request.GET.get('api_token') or request.POST.get('api_token')
 
     return (api_key or '').strip(), (api_token or '').strip()
 

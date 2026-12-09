@@ -4,14 +4,21 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.db.models import Q
 from django.forms import inlineformset_factory, TextInput, ClearableFileInput
+
+from accounts.roles import ROLE_ADMIN, ROLE_OPERATOR, user_has_role
+from core.validators import (
+    validate_document_file,
+    validate_image_file,
+    validate_pdf_file,
+    validate_zip_file,
+)
 from .models import (
-    AbsenceCertificate, 
-    AbsenceCertificateDocument, 
-    Employee, 
-    EmployeeDocument, 
-    Payslip,
+    AbsenceCertificate,
+    AbsenceCertificateDocument,
+    Employee,
     EmployeeDocument,
-    EmployeeFamilyMember
+    Payslip,
+    EmployeeFamilyMember,
 )
 
 User = get_user_model()
@@ -75,17 +82,38 @@ class EmployeeForm(forms.ModelForm):
         self.fields['user'].required = False
         self.fields['user'].help_text = 'Vinculá un usuario para que pueda ver sus recibos de sueldo.'
 
+    def clean_photo(self):
+        photo = self.cleaned_data.get('photo')
+        if photo:
+            validate_image_file(photo)
+        return photo
+
+
+class EmployeeDocumentForm(forms.ModelForm):
+    class Meta:
+        model = EmployeeDocument
+        fields = ['title', 'document']
+        widgets = {
+            'title': TextInput(
+                attrs={'class': 'form-control', 'placeholder': 'Ej: DNI, Título Secundario, Examen Médico'}
+            ),
+            'document': ClearableFileInput(attrs={'class': 'form-control', 'accept': '.pdf,.jpg,.jpeg,.png'}),
+        }
+
+    def clean_document(self):
+        document = self.cleaned_data.get('document')
+        if document:
+            validate_document_file(document)
+        return document
+
 
 EmployeeDocumentFormSet = inlineformset_factory(
     Employee,
     EmployeeDocument,
+    form=EmployeeDocumentForm,
     fields=['title', 'document'],
     extra=1,
     can_delete=True,
-    widgets={
-        'title': TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: DNI, Título Secundario, Examen Médico'}),
-        'document': ClearableFileInput(attrs={'class': 'form-control'}),
-    }
 )
 
 EmployeeFamilyFormSet = inlineformset_factory(
@@ -117,6 +145,29 @@ class AbsenceCertificateForm(forms.ModelForm):
             'observations': forms.Textarea(attrs={'class': 'form-control', 'rows': 3, 'placeholder': 'Detalles adicionales...'}),
         }
 
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        if user and not user_has_role(user, ROLE_ADMIN, ROLE_OPERATOR):
+            emp = getattr(user, 'employee_profile', None)
+            if emp:
+                self.fields['employee'].queryset = Employee.objects.filter(pk=emp.pk)
+                self.fields['employee'].initial = emp.pk
+                self.fields['employee'].widget = forms.HiddenInput()
+            else:
+                self.fields['employee'].queryset = Employee.objects.none()
+
+    def clean_employee(self):
+        employee = self.cleaned_data.get('employee')
+        if self.user and not user_has_role(self.user, ROLE_ADMIN, ROLE_OPERATOR):
+            emp = getattr(self.user, 'employee_profile', None)
+            if not emp:
+                raise forms.ValidationError(
+                    'Tu usuario no está vinculado a un legajo. Pedile a RR.HH. que lo asocie.'
+                )
+            return emp
+        return employee
+
 
 class AbsenceDocumentForm(forms.ModelForm):
     class Meta:
@@ -125,6 +176,12 @@ class AbsenceDocumentForm(forms.ModelForm):
         widgets = {
             'file': forms.FileInput(attrs={'class': 'form-control', 'accept': '.pdf,.jpg,.jpeg,.png'}),
         }
+
+    def clean_file(self):
+        uploaded = self.cleaned_data.get('file')
+        if uploaded:
+            validate_document_file(uploaded)
+        return uploaded
 
 
 AbsenceDocumentFormSet = inlineformset_factory(
@@ -187,6 +244,12 @@ class PayslipUploadForm(forms.ModelForm):
         self.fields['month'].initial = today.month
         self.fields['file'].help_text = 'Solo PDF.'
 
+    def clean_file(self):
+        uploaded = self.cleaned_data.get('file')
+        if uploaded:
+            validate_pdf_file(uploaded)
+        return uploaded
+
 
 class PayslipBulkUploadForm(forms.Form):
     year = forms.IntegerField(
@@ -227,6 +290,21 @@ class PayslipBulkUploadForm(forms.Form):
         today = date.today()
         self.fields['year'].initial = today.year
         self.fields['month'].initial = today.month
+
+    def clean_pdf_files(self):
+        files = self.cleaned_data.get('pdf_files') or []
+        if not isinstance(files, (list, tuple)):
+            files = [files] if files else []
+        for uploaded in files:
+            if uploaded:
+                validate_pdf_file(uploaded)
+        return files
+
+    def clean_zip_file(self):
+        zip_file = self.cleaned_data.get('zip_file')
+        if zip_file:
+            validate_zip_file(zip_file)
+        return zip_file
 
     def clean(self):
         cleaned = super().clean()

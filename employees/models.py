@@ -1,7 +1,30 @@
 ﻿import os
+import uuid
+
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+
+
+def _safe_upload_to(folder, filename):
+    """Evita path traversal: solo basename + nombre UUID + extensión corta."""
+    base = os.path.basename(filename or 'file')
+    _, ext = os.path.splitext(base)
+    ext = (ext or '').lower()[:10]
+    return f'{folder.strip("/")}/{uuid.uuid4().hex}{ext}'
+
+
+def employee_photo_upload_to(instance, filename):
+    return _safe_upload_to('employees/photos', filename)
+
+
+def company_logo_upload_to(instance, filename):
+    return _safe_upload_to('company', filename)
+
+
+def employee_document_upload_to(instance, filename):
+    return _safe_upload_to('employees/docs', filename)
+
 
 # --- MODELOS PARA CAMPOS MAESTROS PARAMETRIZABLES ---
 
@@ -153,7 +176,12 @@ class Employee(models.Model):
     )
 
     # Archivos multimedia (Se mantiene la foto del colaborador)
-    photo = models.ImageField(upload_to='employees/photos/', verbose_name="Fotografía", blank=True, null=True)
+    photo = models.ImageField(
+        upload_to=employee_photo_upload_to,
+        verbose_name="Fotografía",
+        blank=True,
+        null=True,
+    )
 
     # Vínculo opcional con usuario del sistema (para ver recibos propios, etc.)
     user = models.OneToOneField(
@@ -212,7 +240,7 @@ class EmployeeFamilyMember(models.Model):
 
 # RECIBOS DE SUELDO / HABERES
 def payslip_upload_path(instance, filename):
-    return f'payslips/{instance.year}/{instance.month:02d}/{filename}'
+    return _safe_upload_to(f'payslips/{instance.year}/{instance.month:02d}', filename)
 
 
 class Payslip(models.Model):
@@ -266,7 +294,12 @@ class Payslip(models.Model):
 # --- MODELO CONFIGURACIÓN EMPRESA ---
 class CompanySettings(models.Model):
     company_name = models.CharField(max_length=100, default="HRM Open", verbose_name="Nombre de la Empresa")
-    logo = models.ImageField(upload_to='company/', blank=True, null=True, verbose_name="Logo de la Empresa (JPG/PNG)")
+    logo = models.ImageField(
+        upload_to=company_logo_upload_to,
+        blank=True,
+        null=True,
+        verbose_name="Logo de la Empresa (JPG/PNG)",
+    )
 
     def save(self, *args, **kwargs):
         # Patrón Singleton: Forzamos el ID 1 para que sea un registro único
@@ -301,8 +334,8 @@ class EmployeeDocument(models.Model):
     )
     # Archivo físico en formato PDF o imagen
     document = models.FileField(
-        upload_to='employees/docs/', 
-        verbose_name="Archivo PDF / Imagen"
+        upload_to=employee_document_upload_to,
+        verbose_name="Archivo PDF / Imagen",
     )
     # Fecha y hora automática de carga
     uploaded_at = models.DateTimeField(
@@ -316,8 +349,13 @@ class EmployeeDocument(models.Model):
 # --- MODULO PARA GESTIONAR CERTIFICADOS DE AUSENCIAS ---
 
 def absence_document_path(instance, filename):
-    # Organiza las descargas en: media/absence_certificates/legajo_<id>/<filename>
-    return f'absence_certificates/legajo_{instance.certificate.employee.id}/{filename}'
+    # Organiza las descargas en: media/absence_certificates/legajo_<id>/<uuid.ext>
+    employee_id = getattr(instance, 'absence_certificate_id', None)
+    if employee_id and getattr(instance, 'absence_certificate', None):
+        employee_id = instance.absence_certificate.employee_id
+    else:
+        employee_id = 'tmp'
+    return _safe_upload_to(f'absence_certificates/legajo_{employee_id}', filename)
 
 # Modelo del certificado
 class AbsenceCertificate(models.Model):
@@ -345,7 +383,7 @@ class AbsenceCertificate(models.Model):
 # Modelo ÚNICO para los documentos adjuntos
 class AbsenceCertificateDocument(models.Model):
     absence_certificate = models.ForeignKey(AbsenceCertificate, on_delete=models.CASCADE, related_name='documents')
-    file = models.FileField(upload_to='absences/', verbose_name="Archivo Adjunto")
+    file = models.FileField(upload_to=absence_document_path, verbose_name="Archivo Adjunto")
     
     @property
     def filename(self):

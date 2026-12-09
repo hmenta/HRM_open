@@ -1,5 +1,17 @@
+﻿import os
+import uuid
+from datetime import date
+
 from django.conf import settings
 from django.db import models
+
+
+def cv_upload_to(instance, filename):
+    base = os.path.basename(filename or 'cv')
+    _, ext = os.path.splitext(base)
+    ext = (ext or '').lower()[:10]
+    today = date.today()
+    return f'cvs/{today.year}/{today.month:02d}/{uuid.uuid4().hex}{ext}'
 
 
 class Position(models.Model):
@@ -50,7 +62,7 @@ class Candidate(models.Model):
     skills = models.TextField("Habilidades", blank=True)
     education = models.TextField("Formación", blank=True)
     summary = models.TextField("Resumen profesional", blank=True)
-    cv_file = models.FileField("CV", upload_to="cvs/%Y/%m/", blank=True)
+    cv_file = models.FileField("CV", upload_to=cv_upload_to, blank=True)
     cv_text = models.TextField("Texto del CV (para búsquedas)", blank=True)
     source = models.CharField("Origen", max_length=10, choices=Source.choices, default=Source.MANUAL)
     consent_given = models.BooleanField("Consentimiento de datos", default=False)

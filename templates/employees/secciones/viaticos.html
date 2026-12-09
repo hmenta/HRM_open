@@ -1,0 +1,22 @@
+<div class="card">
+  <h2>Viáticos rendidos</h2>
+  {% if rendiciones %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Lote</th><th>Fecha del lote</th><th>Período rendido</th><th class="r">Monto</th><th>Detalle</th></tr></thead>
+      <tbody>
+      {% for r in rendiciones %}
+        <tr>
+          <td class="nowrap"><a href="{% url 'expense_list' %}?q={{ r.batch.number }}">Lote {{ r.batch.number }}</a>{% if r.batch.detail %}<small>{{ r.batch.detail }}</small>{% endif %}</td>
+          <td class="nowrap">{{ r.batch.date|date:"d/m/Y"|default:"—" }}</td>
+          <td class="nowrap">{% if r.date_from or r.date_to %}{{ r.date_from|date:"d/m/Y"|default:"—" }} al {{ r.date_to|date:"d/m/Y"|default:"—" }}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td class="r nowrap">$ {{ r.amount|floatformat:"2g" }}</td>
+          <td>{{ r.detail|default:"" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr><td colspan="3"><b>Total ({{ rendiciones|length }} rendicion{{ rendiciones|length|pluralize:"es" }})</b></td><td class="r nowrap"><b>$ {{ total|floatformat:"2g" }}</b></td><td></td></tr></tfoot>
+    </table>
+  </div>
+  {% else %}<p class="muted">No tiene viáticos rendidos.</p>{% endif %}
+</div>

@@ -1,0 +1,12 @@
+<div class="card">
+  <h2>Historial de puestos</h2>
+  <p class="muted small">Puesto actual: <b>{{ employee.position|default:"sin puesto cargado" }}</b></p>
+  {% if cambios %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Desde</th><th>Puesto</th></tr></thead>
+      <tbody>{% for c in cambios %}<tr><td class="nowrap">{{ c.since|date:"d/m/Y" }}</td><td>{{ c.position }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted sp">No hay cambios de puesto registrados.</p>{% endif %}
+</div>

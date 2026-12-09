@@ -1,0 +1,21 @@
+<div class="card">
+  <div class="row between"><h2 style="margin:0">Licencias y ausencias</h2><a class="btn ghost sm" href="{% url 'absence_create' %}?employee_id={{ employee.pk }}">{% include "partials/icon.html" with name="plus" %}Cargar certificado</a></div>
+  <p class="muted small" style="margin-top:8px">Certificados y justificativos cargados. Cada uno deja sus días en <a href="{% url 'employee_section' employee.pk 'asistencia' %}">Asistencia</a>, agrupados por período.</p>
+  {% if ausencias %}
+  <div class="table-wrap sp">
+    <table>
+      <thead><tr><th>Período</th><th>Tipo</th><th>Archivos</th><th></th></tr></thead>
+      <tbody>
+      {% for a in ausencias %}
+        <tr>
+          <td class="nowrap">{{ a.start_date|date:"d/m/Y" }}{% if a.end_date != a.start_date %} al {{ a.end_date|date:"d/m/Y" }}{% endif %}</td>
+          <td><span class="badge info">{% if a.leave_type %}{{ a.leave_type.name }}{% else %}{{ a.get_reason_display }}{% endif %}</span>{% if a.observations %}<small>{{ a.observations|truncatechars:120 }}</small>{% endif %}</td>
+          <td>{% for d in a.documents.all %}<a class="btn ghost sm" href="{{ d.file.url }}" target="_blank" rel="noopener">{{ d.filename|truncatechars:18 }}</a> {% empty %}<span class="muted small">Sin archivos</span>{% endfor %}</td>
+          <td class="nowrap"><a class="btn ghost sm" href="{% url 'absence_update' a.pk %}">{% include "partials/icon.html" with name="edit" %}Editar</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted sp">Todavía no tiene ausencias registradas.</p>{% endif %}
+</div>

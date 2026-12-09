@@ -1,11 +1,14 @@
-
-
 services:
-  web:
+  rrhh:
     build: .
-    command: python manage.py runserver 0.0.0.0:8000
-    volumes:
-      - .:/app
+    image: portal-rrhh:latest
+    container_name: portal-rrhh
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
     ports:
-      - "8000:8000"
-    restart: always
+      # Solo desde el propio servidor: lo publica el nginx del portal en /rrhh/
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - ./data:/data     # base de datos (db.sqlite3) y archivos subidos (media/)

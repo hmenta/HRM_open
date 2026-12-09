@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Carga rápida de novedades{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'attendance_list' %}">{% include "partials/icon.html" with name="left" %}Volver a Novedades</a>
+<div class="page-head">
+  <div>
+    <h1>Carga rápida de novedades</h1>
+    <p class="lead">Una fila por novedad o certificado. Escribí el legajo (o elegí a la persona), el tipo y la fecha, y arrastrá el escaneo a la fila. Cada fila se guarda sola y queda en el legajo.</p>
+  </div>
+  <a class="btn ghost" href="{% url 'absence_create' %}">{% include "partials/icon.html" with name="doc" %}Un certificado con más detalle</a>
+</div>
+
+<div class="card" id="carga"
+     data-url="{% url 'attendance_load_row' %}" data-max-mb="{{ max_mb }}" data-max-archivos="{{ max_archivos }}">
+  {% csrf_token %}
+  <datalist id="personas">{% for p in personas %}<option value="{{ p.valor }}">{% endfor %}</datalist>
+
+  <div class="ayuda-carga">
+    <span>{% include "partials/icon.html" with name="info" %}</span>
+    <div>
+      <b>Cómo se carga</b>
+      <ul class="lista">
+        <li><b>Licencias con certificado</b> (enfermedad, examen, familiar enfermo, fallecimiento...): ponés «desde» y «hasta» y adjuntás el escaneo. Se crea el certificado y el legajo muestra los días agrupados. Si es un solo día, dejá «hasta» vacío.</li>
+        <li><b>Llegadas tarde, citas médicas, vacaciones, remoto...</b>: una novedad por día (con «hasta» se cargan todos los días hábiles). El comprobante, si hay, queda adjunto.</li>
+        <li>Si la persona ya tiene otra novedad ese día, la fila avisa y te deja tildar «Reemplazar». Nada se pisa sin que lo decidas.</li>
+        <li>Máximo {{ max_archivos }} archivos por fila (PDF, JPG o PNG de hasta {{ max_mb }} MB cada uno).</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="table-wrap sp">
+    <table class="planilla" id="planilla">
+      <thead>
+        <tr><th class="n">#</th><th>Persona (legajo o nombre)</th><th>Tipo de novedad</th><th>Desde</th><th>Hasta <small>(opcional)</small></th><th>Comentario</th><th>Comprobantes</th><th>Estado</th><th></th></tr>
+      </thead>
+      <tbody id="filas"></tbody>
+    </table>
+  </div>
+
+  <template id="molde-fila">
+    <tr class="fila">
+      <td class="n"></td>
+      <td><input type="text" class="f-persona" list="personas" autocomplete="off" aria-label="Persona" placeholder="499 o apellido"></td>
+      <td>
+        <select class="f-tipo" aria-label="Tipo de novedad">
+          <option value="">Elegí el tipo…</option>
+          <optgroup label="Licencias con certificado">{% for t in licencias %}<option value="{{ t.pk }}" data-lic="1">{{ t.name }}</option>{% endfor %}</optgroup>
+          <optgroup label="Otras novedades">{% for t in otros %}<option value="{{ t.pk }}">{{ t.name }}</option>{% endfor %}</optgroup>
+        </select>
+      </td>
+      <td><input type="date" class="f-desde" aria-label="Fecha desde"></td>
+      <td><input type="date" class="f-hasta" aria-label="Fecha hasta (opcional)"></td>
+      <td><input type="text" class="f-comentario" maxlength="200" aria-label="Comentario" placeholder="Ej: 46 min"></td>
+      <td class="c-arch">
+        <label class="btn ghost sm adjuntar">{% include "partials/icon.html" with name="upload" %}<span class="t-arch">Adjuntar</span><input type="file" class="f-archivos sr" multiple accept=".pdf,.jpg,.jpeg,.png" aria-label="Comprobantes"></label>
+      </td>
+      <td class="estado" aria-live="polite"></td>
+      <td class="quitar"><button type="button" class="btn ghost sm b-quitar" title="Quitar esta fila" aria-label="Quitar esta fila">×</button></td>
+    </tr>
+  </template>
+
+  <div class="row sp" style="justify-content:space-between">
+    <div class="row">
+      <button type="button" class="btn ghost" id="b-agregar">{% include "partials/icon.html" with name="plus" %}Agregar fila</button>
+      <button type="button" class="btn ghost" id="b-agregar5">+ 5 filas</button>
+    </div>
+    <div class="row">
+      <span class="muted small" id="resumen" role="status"></span>
+      <button type="button" class="btn good" id="b-guardar">{% include "partials/icon.html" with name="check" %}Guardar las filas</button>
+    </div>
+  </div>
+
+  <details class="sp pegar">
+    <summary>Pegar desde Excel</summary>
+    <p class="muted small">Copiá las celdas de una planilla con las columnas <b>Legajo, Tipo, Desde, Hasta, Comentario</b> (en ese orden; «Hasta» y «Comentario» pueden quedar vacías) y pegalas acá. Después adjuntás los escaneos fila por fila.</p>
+    <textarea id="pegado" rows="4" placeholder="499&#9;Llegada Tarde&#9;27/08/2025&#9;&#9;46 min"></textarea>
+    <div class="row sp"><button type="button" class="btn ghost" id="b-pegar">Armar las filas</button><span class="muted small" id="aviso-pegado"></span></div>
+  </details>
+</div>
+<script src="{% static 'rrhh/js/carga.js' %}" defer></script>
+{% endblock %}

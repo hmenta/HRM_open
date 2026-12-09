@@ -1,0 +1,33 @@
+{# Esta sección solo se arma para quien tiene el permiso employees.view_sensitive (la vista devuelve 403 si no). #}
+<div class="alert warning">{% include "partials/icon.html" with name="lock" %}<div>Datos reservados: sueldo, banco, salud, prepaga y beneficiario. Solo los ve el personal autorizado.</div></div>
+
+<div class="card">
+  <h2>Remuneración y banco</h2>
+  <dl class="dl">
+    <div><dt>Sueldo bruto</dt><dd>{% if employee.gross_salary %}$ {{ employee.gross_salary|floatformat:"2g" }}{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+    {% include "partials/dato.html" with label="Banco" valor=employee.bank_name %}
+    {% include "partials/dato.html" with label="Tipo de cuenta" valor=employee.bank_account_type %}
+    {% include "partials/dato.html" with label="Número de cuenta" valor=employee.bank_account_number %}
+    {% include "partials/dato.html" with label="CBU" valor=employee.cbu %}
+  </dl>
+</div>
+
+<div class="card">
+  <h2>Salud</h2>
+  <dl class="dl">
+    {% include "partials/dato.html" with label="Grupo y factor sanguíneo" valor=employee.blood_type %}
+    {% include "partials/dato.html" with label="Apto médico (ART)" valor=employee.medical_fit_date|date:"d/m/Y" %}
+    {% include "partials/dato.html" with label="Prepaga" valor=employee.health_plan %}
+    {% include "partials/dato.html" with label="Plan de la prepaga" valor=employee.health_plan_tier %}
+  </dl>
+  {% if employee.medical_notes %}<h3 class="grupo">Observaciones médicas</h3><p>{{ employee.medical_notes|linebreaksbr }}</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>Beneficiario del seguro de vida</h2>
+  <dl class="dl">
+    {% include "partials/dato.html" with label="Nombre" valor=employee.beneficiary_name %}
+    {% include "partials/dato.html" with label="Fecha de nacimiento" valor=employee.beneficiary_birth_date|date:"d/m/Y" %}
+    {% include "partials/dato.html" with label="Documento" valor=employee.beneficiary_document %}
+  </dl>
+</div>

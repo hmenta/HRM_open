@@ -1,0 +1,26 @@
+<div class="card">
+  <div class="row between">
+    <h2 style="margin:0">Grupo familiar</h2>
+    <a class="btn ghost sm" href="{% url 'employee_update' employee.pk %}#familia">{% include "partials/icon.html" with name="edit" %}Editar grupo familiar</a>
+  </div>
+  {% if familiares %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Parentesco</th><th>Apellido y nombre</th><th>Nacimiento</th><th>Documento</th><th>Vive</th><th>ANSES</th>{% if perms.employees.view_sensitive %}<th>A cargo en la prepaga</th>{% endif %}</tr></thead>
+      <tbody>
+      {% for f in familiares %}
+        <tr>
+          <td>{{ f.relationship|default:"—" }}</td>
+          <td><b>{{ f.full_name }}</b></td>
+          <td class="nowrap">{% if f.birth_date %}{{ f.birth_date|date:"d/m/Y" }}{% if f.edad is not None %}<small>{{ f.edad }} años</small>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td class="nowrap">{% if f.document_number %}{{ f.document_type }} {{ f.document_number }}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>{{ f.alive|yesno:"Sí,No,—" }}</td>
+          <td>{{ f.anses|yesno:"Sí,No,—" }}</td>
+          {% if perms.employees.view_sensitive %}<td>{{ f.in_health_plan|yesno:"Sí,No,—" }}</td>{% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">No hay familiares cargados en este legajo.</p>{% endif %}
+</div>

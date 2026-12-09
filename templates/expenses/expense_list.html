@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Viáticos{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Viáticos</h1>
+    <p class="lead">Lotes de rendición y lo rendido por cada persona. Buscá por número de lote, detalle o persona.</p>
+  </div>
+</div>
+
+<form class="search card" method="get" role="search">
+  <div class="grow">
+    {% include "partials/icon.html" with name="search" %}
+    <label class="sr" for="q">Buscar</label>
+    <input id="q" type="search" name="q" value="{{ query }}" placeholder="Nº de lote, detalle, nombre, legajo, DNI o CUIL">
+  </div>
+  <label class="sr" for="desde">Desde</label><input id="desde" type="date" name="desde" value="{{ desde }}" style="width:auto" title="Lotes desde">
+  <label class="sr" for="hasta">Hasta</label><input id="hasta" type="date" name="hasta" value="{{ hasta }}" style="width:auto" title="Lotes hasta">
+  <button class="btn" type="submit">Buscar</button>
+  {% if query or desde or hasta %}<a class="btn ghost" href="{% url 'expense_list' %}">Limpiar</a>{% endif %}
+</form>
+
+<div class="tiles sp">
+  <div class="tile info"><b>{{ lotes }}</b><span>lote{{ lotes|pluralize }}</span></div>
+  <div class="tile"><b>{{ rendiciones }}</b><span>rendicion{{ rendiciones|pluralize:"es" }}</span></div>
+  <div class="tile ok"><b>$ {{ total|default:0|floatformat:"2g" }}</b><span>total rendido en esos lotes</span></div>
+</div>
+
+<div class="card flush">
+  {% for lote in page %}
+  <details class="lote"{% if query %} open{% endif %}>
+    <summary>
+      <span class="n">Lote {{ lote.number }}</span>
+      <span>{{ lote.date|date:"d/m/Y"|default:"sin fecha" }}</span>
+      <span class="muted">{{ lote.detail|default:"" }}</span>
+      <span class="grow"></span>
+      <span class="muted small">{{ lote.rendiciones|length }} rendicion{{ lote.rendiciones|length|pluralize:"es" }}</span>
+      <b class="nowrap">$ {% if lote.total is not None %}{{ lote.total|floatformat:"2g" }}{% else %}{{ lote.suma|floatformat:"2g" }}{% endif %}</b>
+    </summary>
+    {% if lote.diferencia %}<p class="muted small" style="padding:0 18px">El total del lote es $ {{ lote.total|floatformat:"2g" }} pero la suma de sus rendiciones es $ {{ lote.suma|floatformat:"2g" }}.</p>{% endif %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Legajo</th><th>Persona</th><th>Período rendido</th><th class="r">Monto</th><th>Detalle</th></tr></thead>
+        <tbody>
+        {% for r in lote.rendiciones %}
+          <tr{% if r.coincide %} class="hit"{% endif %}>
+            <td class="nowrap">{{ r.employee.employee_leg|default:"—" }}</td>
+            <td><a href="{% url 'employee_section' r.employee.pk 'viaticos' %}">{{ r.employee.last_name }}, {{ r.employee.first_name }}</a></td>
+            <td class="nowrap">{% if r.date_from or r.date_to %}{{ r.date_from|date:"d/m/Y"|default:"—" }} al {{ r.date_to|date:"d/m/Y"|default:"—" }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="r nowrap">$ {{ r.amount|floatformat:"2g" }}</td>
+            <td>{{ r.detail|default:"" }}</td>
+          </tr>
+        {% empty %}<tr><td colspan="5" class="muted">Este lote no tiene rendiciones cargadas.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% empty %}
+  <div class="empty"><b>No hay lotes para mostrar</b>{% if query or desde or hasta %}Probá con otra búsqueda.{% else %}Todavía no se cargaron viáticos.{% endif %}</div>
+  {% endfor %}
+  {% if page.paginator.count %}<div class="count">{{ page.paginator.count }} lote{{ page.paginator.count|pluralize }}</div>{% endif %}
+  {% include "partials/pager.html" %}
+</div>
+{% endblock %}

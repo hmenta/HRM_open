@@ -1,101 +1,51 @@
-﻿from django.contrib import messages
-from django.contrib.auth import get_user_model
-from django.db.models import Q
-from django.shortcuts import get_object_or_404, redirect, render
-
-from .decorators import capability_required
-from .forms import ManagedUserCreationForm, ManagedUserUpdateForm
-from .roles import can_manage_users, ensure_role_groups, get_user_role, set_user_role
-
-User = get_user_model()
+"""Inicio de sesión con freno a los intentos de adivinar la clave."""
+from django.conf import settings
+from django.contrib.auth.views import LoginView
+from django.core.cache import cache
 
 
-@capability_required(can_manage_users)
-def user_list_view(request):
-    ensure_role_groups()
-    query = request.GET.get('q', '').strip()
-    users = User.objects.all().order_by('username')
-    if query:
-        users = users.filter(
-            Q(username__icontains=query) |
-            Q(first_name__icontains=query) |
-            Q(last_name__icontains=query) |
-            Q(email__icontains=query)
-        )
-
-    rows = []
-    for user in users:
-        rows.append({
-            'user': user,
-            'role': get_user_role(user) or 'Sin rol',
-        })
-
-    return render(request, 'accounts/user_list.html', {
-        'rows': rows,
-        'query': query,
-    })
+def ip_cliente(request):
+    """IP real de quien consulta. El servidor web (nginx) agrega la IP que ve al final de X-Forwarded-For;
+    se toma esa última, no la primera, porque la primera la puede inventar el cliente."""
+    reenviada = request.META.get('HTTP_X_FORWARDED_FOR', '')
+    if reenviada:
+        return reenviada.split(',')[-1].strip()[:45]
+    return request.META.get('REMOTE_ADDR', '')[:45]
 
 
-@capability_required(can_manage_users)
-def user_create_view(request):
-    ensure_role_groups()
-    if request.method == 'POST':
-        form = ManagedUserCreationForm(request.POST)
-        if form.is_valid():
-            user = form.save(commit=False)
-            user.save()
-            set_user_role(user, form.cleaned_data['role'])
-            messages.success(request, f'Usuario “{user.username}” creado correctamente.')
-            return redirect('user_list')
-    else:
-        form = ManagedUserCreationForm()
-
-    return render(request, 'accounts/user_form.html', {
-        'form': form,
-        'action': 'Crear',
-        'title': 'Nuevo usuario',
-    })
+def _sumar(clave, segundos):
+    try:
+        cache.incr(clave)
+    except ValueError:
+        cache.set(clave, 1, segundos)
 
 
-@capability_required(can_manage_users)
-def user_update_view(request, pk):
-    ensure_role_groups()
-    user = get_object_or_404(User, pk=pk)
+class LoginSeguro(LoginView):
+    template_name = 'accounts/login.html'
+    # Sin "redirect_authenticated_user": una persona sin permisos de administración que entra a /admin/ volvería
+    # a esta pantalla con next=/admin/ y quedaría en un bucle de redirecciones.
+    redirect_authenticated_user = False
 
-    if request.method == 'POST':
-        form = ManagedUserUpdateForm(request.POST, instance=user)
-        if form.is_valid():
-            user = form.save(commit=False)
-            new_password = form.cleaned_data.get('new_password')
-            if new_password:
-                user.set_password(new_password)
-            user.save()
-            set_user_role(user, form.cleaned_data['role'])
-            messages.success(request, f'Usuario “{user.username}” actualizado.')
-            return redirect('user_list')
-    else:
-        form = ManagedUserUpdateForm(instance=user)
+    def _claves(self, request):
+        usuario = (request.POST.get('username') or '').strip().lower()[:150]
+        ip = ip_cliente(request)
+        return f'rrhh-login:{ip}:{usuario}', f'rrhh-login-ip:{ip}'
 
-    return render(request, 'accounts/user_form.html', {
-        'form': form,
-        'action': 'Guardar',
-        'title': f'Editar usuario: {user.username}',
-        'edited_user': user,
-    })
+    def post(self, request, *args, **kwargs):
+        por_usuario, por_ip = self._claves(request)
+        if (cache.get(por_usuario, 0) >= settings.LOGIN_MAX_INTENTOS
+                or cache.get(por_ip, 0) >= settings.LOGIN_MAX_INTENTOS * 4):
+            minutos = max(1, settings.LOGIN_BLOQUEO_SEG // 60)
+            contexto = self.get_context_data(form=self.get_form(), bloqueado=minutos)
+            return self.render_to_response(contexto, status=429)
+        return super().post(request, *args, **kwargs)
 
+    def form_invalid(self, form):
+        por_usuario, por_ip = self._claves(self.request)
+        _sumar(por_usuario, settings.LOGIN_BLOQUEO_SEG)
+        _sumar(por_ip, settings.LOGIN_BLOQUEO_SEG)
+        return super().form_invalid(form)
 
-@capability_required(can_manage_users)
-def user_toggle_active_view(request, pk):
-    if request.method != 'POST':
-        return redirect('user_list')
-
-    user = get_object_or_404(User, pk=pk)
-    if user == request.user:
-        messages.error(request, 'No podés desactivar tu propio usuario.')
-        return redirect('user_list')
-
-    user.is_active = not user.is_active
-    user.save(update_fields=['is_active'])
-    estado = 'activado' if user.is_active else 'desactivado'
-    messages.success(request, f'Usuario “{user.username}” {estado}.')
-    return redirect('user_list')
+    def form_valid(self, form):
+        cache.delete(self._claves(self.request)[0])
+        return super().form_valid(form)

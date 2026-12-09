@@ -1,36 +1,34 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Iniciar Sesión - HRM Open</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-</head>
-<body class="bg-light d-flex align-items-center py-4" style="height: 100vh;">
-    <main class="form-signin w-100 m-auto" style="max-width: 380px;">
-        <div class="card shadow-sm p-4">
-            <h1 class="h3 mb-3 fw-normal text-center">HRM Open</h1>
-            <form method="post">
-                {% csrf_token %}
-                {% if form.errors %}
-                    <div class="alert alert-danger py-2">Usuario o contraseña incorrectos.</div>
-                {% endif %}
-                <div class="form-floating mb-3">
-                    <input type="text" name="username" class="form-control" id="id_username" placeholder="Usuario" required autofocus>
-                    <label for="id_username">Usuario</label>
-                </div>
-                <div class="form-floating mb-3">
-                    <input type="password" name="password" class="form-control" id="id_password" placeholder="Contraseña" required>
-                    <label for="id_password">Contraseña</label>
-                </div>
-                <button class="w-100 btn btn-lg btn-primary" type="submit">Ingresar</button>
-            </form>
-            <div class="d-flex justify-content-end mt-2 mb-3">
-            <a href="{% url 'password_reset' %}" class="small text-decoration-none">
-                ¿Olvidaste tu contraseña?
-            </a>
-            </div>
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Ingresar{% endblock %}
+{% block topbar %}{% endblock %}
+{% block main %}
+<main id="main" class="login-shell">
+  <div class="login">
+    <img class="logo" src="{% static 'rrhh/img/logo.png' %}" alt="Cronon">
+    <h1>Recursos <b>Humanos</b></h1>
+    <p class="lead">Ingresá con tu usuario para ver los legajos.</p>
+    <div class="card">
+      {% if bloqueado %}
+        <div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>Hubo demasiados intentos fallidos. Esperá {{ bloqueado }} minutos y volvé a probar.</div></div>
+      {% elif form.errors %}
+        <div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>Usuario o contraseña incorrectos.</div></div>
+      {% endif %}
+      <form method="post" data-once>
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        <div class="field">
+          <label for="id_username">Usuario</label>
+          <input type="text" name="username" id="id_username" autocomplete="username" autocapitalize="none" required autofocus>
         </div>
-    </main>
-</body>
-</html>
+        <div class="field">
+          <label for="id_password">Contraseña</label>
+          <input type="password" name="password" id="id_password" autocomplete="current-password" required>
+        </div>
+        <button class="btn" type="submit">Ingresar</button>
+      </form>
+    </div>
+    <p class="muted small" style="text-align:center;margin-top:18px"><a href="{{ portal_url }}">← Volver al Portal de Servicio</a></p>
+  </div>
+</main>
+{% endblock %}

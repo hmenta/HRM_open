@@ -1,0 +1,199 @@
+/* Recursos Humanos · capa visual (se carga al final, solo pinta: no cambia estructura ni lógica).
+   Tarjetas de vidrio sobre el fondo vivo, botones con degradé, campos y tablas más cuidados. */
+
+:root{
+  --grad-pri:linear-gradient(135deg,#2a9bef 0%,#1675c0 55%,#3d4fd8 100%);
+  --grad-pri-h:linear-gradient(135deg,#43aaf5 0%,#1e88dc 55%,#5563e6 100%);
+  --vidrio:linear-gradient(180deg,rgba(24,20,86,.74),rgba(12,9,52,.78));
+  --borde-luz:rgba(140,170,255,.20);
+  --sombra-card:0 24px 48px -30px #000,0 1px 0 0 rgba(255,255,255,.06) inset;
+}
+
+::selection{background:#1c8bdc66;color:#fff}
+html{scrollbar-color:#2c3a9a #070322;scrollbar-width:thin}
+::-webkit-scrollbar{width:11px;height:11px}
+::-webkit-scrollbar-track{background:#070322}
+::-webkit-scrollbar-thumb{background:#2a2f86;border-radius:99px;border:3px solid #070322}
+::-webkit-scrollbar-thumb:hover{background:#3a46b8}
+
+/* ---------- Encabezado ---------- */
+.topbar{background:linear-gradient(90deg,rgba(3,1,26,.82),rgba(10,8,56,.78));border-bottom:1px solid rgba(120,150,255,.16);
+  box-shadow:0 12px 32px -22px #000}
+.nav{background:rgba(255,255,255,.05);border-color:rgba(120,150,255,.28);box-shadow:0 10px 30px -18px #000,inset 0 1px 0 rgba(255,255,255,.07)}
+.nav a{transition:background .18s,color .18s,box-shadow .18s}
+.nav a.act{background:linear-gradient(135deg,rgba(42,155,239,.38),rgba(93,76,232,.34));box-shadow:inset 0 0 0 1px rgba(99,184,255,.5),0 6px 18px -8px #1c8bdc}
+.who .name{padding:6px 14px;border-radius:99px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);color:var(--tx);font-weight:500}
+
+/* ---------- Títulos de página ---------- */
+.page-head h1{background:linear-gradient(90deg,#fff 30%,#a9d4ff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
+  position:relative;padding-bottom:12px}
+.page-head h1::after{content:"";position:absolute;left:0;bottom:0;width:54px;height:3px;border-radius:99px;background:var(--grad-pri)}
+
+/* ---------- Tarjetas de vidrio ---------- */
+.card,.sidenav{background:var(--vidrio);border:1px solid var(--borde-luz);box-shadow:var(--sombra-card);
+  -webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2)}
+.card{position:relative}
+.card::before{content:"";position:absolute;left:18px;right:18px;top:0;height:1px;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(120,190,255,.55),transparent)}
+.card.flush{overflow:hidden}
+.card h2{letter-spacing:-.005em}
+.section-t{border-bottom-color:rgba(120,150,255,.18)}
+.section-t svg{filter:drop-shadow(0 0 8px rgba(99,184,255,.55))}
+
+/* ---------- Botones ---------- */
+.btn{background:var(--grad-pri);border:1px solid rgba(255,255,255,.16);box-shadow:0 10px 22px -12px #1c8bdc,inset 0 1px 0 rgba(255,255,255,.22);
+  position:relative;overflow:hidden;letter-spacing:.01em}
+.btn::after{content:"";position:absolute;inset:0 auto 0 -60%;width:45%;transform:skewX(-20deg);pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.28),transparent);transition:left .6s}
+.btn:hover{background:var(--grad-pri-h);box-shadow:0 14px 28px -12px #2a9bef,inset 0 1px 0 rgba(255,255,255,.3);transform:translateY(-1px)}
+.btn:hover::after{left:120%}
+.btn:active{transform:translateY(1px);box-shadow:0 6px 14px -10px #1c8bdc}
+.btn:focus-visible{outline:3px solid #63b8ff88;outline-offset:2px}
+.btn.ghost{background:rgba(255,255,255,.04);border-color:rgba(130,150,255,.38);box-shadow:inset 0 1px 0 rgba(255,255,255,.06);color:var(--tx)}
+.btn.ghost:hover{background:rgba(99,184,255,.12);border-color:#63b8ffaa;box-shadow:0 10px 22px -16px #1c8bdc}
+.btn.good{background:linear-gradient(135deg,#22b07c,#127a54);box-shadow:0 10px 22px -12px #1c9a6b,inset 0 1px 0 rgba(255,255,255,.22)}
+.btn.good:hover{background:linear-gradient(135deg,#2cc790,#17936a)}
+.btn.danger{background:linear-gradient(135deg,#d6392c,#a11d14);box-shadow:0 10px 22px -12px #d6392c,inset 0 1px 0 rgba(255,255,255,.2)}
+
+/* ---------- Campos ---------- */
+.field label,.lbl,.filtros label{letter-spacing:.015em}
+.form-control,.form-select,input[type=text],input[type=email],input[type=search],input[type=date],input[type=password],
+input[type=number],input[type=tel],input[type=url],textarea,select{
+  background:linear-gradient(180deg,#050326,#09063a);border:1px solid #302d85;box-shadow:inset 0 2px 6px rgba(0,0,0,.35);
+  transition:border-color .18s,box-shadow .18s,background .18s}
+input:hover,textarea:hover,select:hover{border-color:#4a49b8}
+.form-control:focus,.form-select:focus,input:focus,textarea:focus,select:focus{border-color:#4fb0ff;
+  background:linear-gradient(180deg,#060430,#0b0842);box-shadow:inset 0 2px 6px rgba(0,0,0,.3),0 0 0 4px rgba(42,155,239,.28),0 0 22px -6px rgba(42,155,239,.6)}
+input[type=file]{background:#07052e;border-color:#3a3a9a}
+input[type=file]::file-selector-button{background:var(--grad-pri);box-shadow:inset 0 1px 0 rgba(255,255,255,.2)}
+input[type=checkbox],input[type=radio]{accent-color:#2a9bef}
+select option{background:#0a0838;color:var(--tx)}
+.search .grow svg,.filtros .grow svg{color:#7f9be0}
+.choice label,.drop{background:linear-gradient(180deg,#050326,#09063a);transition:border-color .18s,box-shadow .18s,background .18s,transform .18s}
+.choice label:hover{transform:translateY(-1px)}
+
+/* ---------- Tablas ---------- */
+th{background:linear-gradient(180deg,#1a1660,#13104d);border-bottom:1px solid #3a38a0;color:#b4bcf0;
+  text-transform:uppercase;font-size:11.5px;letter-spacing:.07em}
+td{border-bottom-color:rgba(70,70,170,.22)}
+tbody tr{transition:background .15s,box-shadow .15s}
+tbody tr:hover{background:linear-gradient(90deg,rgba(42,155,239,.14),rgba(93,76,232,.08));box-shadow:inset 3px 0 0 #2a9bef}
+.avatar{background:linear-gradient(135deg,#2a9bef,#5b3cf5);box-shadow:0 6px 16px -8px #2a9bef,inset 0 1px 0 rgba(255,255,255,.3);border:1px solid rgba(255,255,255,.18)}
+.leg{color:#8fd0ff}
+.count{background:rgba(255,255,255,.02)}
+tfoot td{background:#14114f}
+
+/* ---------- Etiquetas y avisos ---------- */
+.badge{border:1px solid rgba(255,255,255,.08);background:rgba(120,130,255,.16);color:#dfe3ff}
+.badge.ok{background:rgba(76,208,138,.14);border-color:rgba(76,208,138,.38);color:#6fe2a6}
+.badge.err{background:rgba(255,143,132,.13);border-color:rgba(255,143,132,.38);color:#ffa59b}
+.badge.warn{background:rgba(240,163,94,.14);border-color:rgba(240,163,94,.4);color:#f6b777}
+.badge.info{background:rgba(99,184,255,.14);border-color:rgba(99,184,255,.4);color:#8fcbff}
+.badge.mut{background:rgba(155,163,211,.1);border-color:rgba(155,163,211,.22);color:var(--mut)}
+.alert{border-radius:14px;backdrop-filter:blur(8px);box-shadow:0 14px 30px -22px #000}
+.chip{background:rgba(255,255,255,.04);border-color:rgba(130,150,255,.3);transition:background .18s,border-color .18s,transform .18s}
+.chip:hover{transform:translateY(-1px);background:rgba(99,184,255,.1)}
+.chip.on{background:linear-gradient(135deg,rgba(42,155,239,.4),rgba(93,76,232,.36));border-color:#63b8ffaa;box-shadow:0 6px 16px -8px #2a9bef}
+
+/* ---------- Números del inicio y tarjetas de módulos ---------- */
+.tile{position:relative;overflow:hidden;background:var(--vidrio);border:1px solid var(--borde-luz);box-shadow:var(--sombra-card);
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);transition:transform .18s,border-color .18s,box-shadow .18s}
+.tile::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,#63b8ff,#5b3cf5)}
+.tile.ok::before{background:linear-gradient(180deg,#6fe2a6,#127a54)}
+.tile.err::before{background:linear-gradient(180deg,#ffa59b,#b42318)}
+.tile.info::before{background:linear-gradient(180deg,#8fcbff,#1675c0)}
+.tile b{background:linear-gradient(180deg,#fff,#b9d9ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.tile.ok b{background:linear-gradient(180deg,#b8f5d3,#4cd08a);-webkit-background-clip:text;background-clip:text}
+.tile.err b{background:linear-gradient(180deg,#ffd0cb,#ff8f84);-webkit-background-clip:text;background-clip:text}
+.tile.info b{background:linear-gradient(180deg,#d6ecff,#63b8ff);-webkit-background-clip:text;background-clip:text}
+a.tile:hover{transform:translateY(-3px);border-color:#63b8ffaa;box-shadow:0 22px 38px -22px #1c8bdc}
+.mod{border:1px solid rgba(255,255,255,.16);box-shadow:0 26px 46px -28px #1c8bdc,inset 0 1px 0 rgba(255,255,255,.2)}
+.mod .go{background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(6px);transition:background .18s,transform .18s}
+.mod:hover .go{background:rgba(255,255,255,.32);transform:translateX(3px)}
+.mod .big{text-shadow:0 4px 22px rgba(0,0,0,.35)}
+
+/* ---------- Detalles ---------- */
+.file,.subform,details.anio,details.caso,.drop{border-color:rgba(100,110,230,.28)}
+.file{background:linear-gradient(180deg,rgba(8,6,48,.9),rgba(10,8,56,.9));transition:border-color .18s,transform .18s}
+.file:hover{border-color:#4fb0ff88}
+.sidenav a{transition:background .18s,color .18s}
+.sidenav a.act{background:linear-gradient(135deg,rgba(42,155,239,.38),rgba(93,76,232,.32));box-shadow:inset 0 0 0 1px rgba(99,184,255,.5)}
+.steps li.now{background:linear-gradient(135deg,rgba(42,155,239,.3),rgba(93,76,232,.26))}
+.steps li.now i{background:var(--grad-pri)}
+.pager .cur{background:var(--grad-pri);border-color:transparent;box-shadow:0 8px 18px -10px #1c8bdc}
+.barras .barra{background:rgba(120,130,255,.14)}
+.barras .barra i{background:linear-gradient(90deg,#2a9bef,#8c6eff);box-shadow:0 0 12px -2px rgba(42,155,239,.7)}
+
+
+/* ---------- Pulido de bordes, alineación y tablas anchas ---------- */
+/* Las tablas dentro de una tarjeta sin relleno nunca tocan el borde: aire a izquierda y derecha */
+table{table-layout:auto}
+th,td{padding:13px 14px;vertical-align:middle}
+th:first-child,td:first-child{padding-left:22px}
+th:last-child,td:last-child{padding-right:22px}
+th{vertical-align:middle}
+td.r,th.r{text-align:right}
+td small{overflow-wrap:break-word;line-height:1.35;margin-top:1px}
+.who-cell{min-width:0}
+.who-cell>div{min-width:0;max-width:250px}
+.who-cell small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+td:has(>.badge){min-width:118px}
+.who-cell b{display:block;line-height:1.3}
+td .badge+small{margin-top:5px}
+/* Acciones: los botones nunca se parten ni se salen de la celda */
+td.r.nowrap .btn{vertical-align:middle}
+td.r.nowrap .btn+.btn{margin-left:6px}
+.btn svg+.bl{margin-left:0}
+
+/* Si aun así la tabla no entra, se desplaza con una sombra que lo avisa (y el último dato queda a la vista) */
+.table-wrap{
+  background:
+    linear-gradient(90deg,#0d0a40 30%,rgba(13,10,64,0)) left center/44px 100% no-repeat local,
+    linear-gradient(270deg,#0d0a40 30%,rgba(13,10,64,0)) right center/44px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%,rgba(99,184,255,.30),rgba(99,184,255,0)) left center/16px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%,rgba(99,184,255,.30),rgba(99,184,255,0)) right center/16px 100% no-repeat scroll;
+  scrollbar-width:thin}
+.card.flush>.table-wrap:last-child{border-radius:0 0 var(--r) var(--r)}
+
+/* Pantallas medianas: los botones de acción quedan solo con ícono (el texto sigue en el tooltip) */
+@media (max-width:1260px){
+  th,td{padding:12px 11px}
+  th:first-child,td:first-child{padding-left:18px}
+  th:last-child,td:last-child{padding-right:18px}
+  td.r.nowrap .btn.sm{padding:8px 11px;gap:0}
+  td.r.nowrap .btn.sm .bl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+}
+@media (max-width:760px){
+  th,td{padding:11px 10px}
+  th:first-child,td:first-child{padding-left:14px}
+  th:last-child,td:last-child{padding-right:14px}
+}
+
+/* ---------- Entrada suave ---------- */
+@keyframes sube{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.wrap>.page-head,.wrap>.card,.wrap>.tiles,.wrap>.mods,.wrap>.alert,.wrap>.grid,.wrap>.ficha-cols{animation:sube .5s cubic-bezier(.2,.7,.2,1) both}
+.wrap>.tiles{animation-delay:.05s}.wrap>.mods{animation-delay:.12s}
+.tiles>*{animation:sube .5s cubic-bezier(.2,.7,.2,1) both}
+.tiles>*:nth-child(2){animation-delay:.04s}.tiles>*:nth-child(3){animation-delay:.08s}.tiles>*:nth-child(4){animation-delay:.12s}
+.tiles>*:nth-child(5){animation-delay:.16s}.tiles>*:nth-child(6){animation-delay:.2s}.tiles>*:nth-child(7){animation-delay:.24s}.tiles>*:nth-child(8){animation-delay:.28s}
+.mods>*{animation:sube .55s cubic-bezier(.2,.7,.2,1) both}
+.mods>*:nth-child(2){animation-delay:.06s}.mods>*:nth-child(3){animation-delay:.12s}.mods>*:nth-child(4){animation-delay:.18s}.mods>*:nth-child(5){animation-delay:.24s}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+@media (prefers-reduced-transparency:reduce){
+  .card,.sidenav,.tile{-webkit-backdrop-filter:none;backdrop-filter:none;background:linear-gradient(180deg,#120f47,#0e0b3c)}
+}
+@media print{
+  .card,.tile,.sidenav{background:#fff!important;color:#000!important;box-shadow:none!important;border-color:#ccc!important}
+}
+
+/* Menú superior en pantallas chicas: pasa a una fila propia y se desliza, nunca se sale de la ventana */
+@media (max-width:980px){
+  .topbar{padding:12px 16px;gap:12px}
+  .nav{order:3;flex:1 0 100%;margin:0;overflow-x:auto;scrollbar-width:none;border-radius:16px;justify-content:flex-start;-webkit-overflow-scrolling:touch}
+  .nav::-webkit-scrollbar{display:none}
+  .who{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+  .wrap{padding:22px 16px 56px}
+}

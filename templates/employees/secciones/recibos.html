@@ -1,0 +1,28 @@
+<div class="card">
+  <div class="row between">
+    <h2 style="margin:0">Recibos de sueldo{% if total %} <span class="muted small">· {{ total }}</span>{% endif %}</h2>
+    {% if perms.employees.add_payslip and perms.employees.view_payslips %}<a class="btn ghost sm" href="{% url 'payslip_load_home' %}">{% include "partials/icon.html" with name="upload" %}Cargar recibos</a>{% endif %}
+    {% if grupos|length > 1 %}<div class="row"><button type="button" class="btn ghost sm" data-abrir-todo="#recibos-anios">Abrir todos los años</button><button type="button" class="btn ghost sm" data-cerrar-todo="#recibos-anios">Cerrar todos</button></div>{% endif %}
+  </div>
+  <p class="muted small" style="margin-top:8px">Solo lo ve quien tiene permiso para recibos de sueldo. Los más nuevos van arriba.</p>
+  <div id="recibos-anios">
+  {% for g in grupos %}
+  <details class="anio"{% if forloop.first %} open{% endif %}>
+    <summary><b>{% if g.anio %}{{ g.anio }}{% else %}Sin fecha{% endif %}</b> <span class="badge mut">{{ g.items|length }} recibo{{ g.items|length|pluralize }}</span></summary>
+    <div class="files">
+      {% for r in g.items %}
+      <div class="file">
+        <div>{% include "partials/icon.html" with name="receipt" %} <b>{{ r.label }}</b>{% if r.period %}<small>{{ r.period|date:"F \d\e Y" }}{% if r.ext %} · {{ r.ext }}{% endif %}</small>{% elif r.ext %}<small>{{ r.ext }}</small>{% endif %}</div>
+        <div class="row">
+          {% include "partials/archivo.html" with url=r.file.url en_pantalla=r.en_pantalla %}
+          {% if r.en_pantalla %}<a class="btn ghost sm" href="{{ r.file.url }}" download>{% include "partials/icon.html" with name="download" %}Descargar</a>{% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </details>
+  {% empty %}
+  <p class="muted sp">Este legajo no tiene recibos cargados.</p>
+  {% endfor %}
+  </div>
+</div>

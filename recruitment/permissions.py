@@ -1,28 +1,67 @@
-﻿"""Compatibilidad de roles de reclutamiento con el módulo accounts."""
+"""Roles de Reclutamiento, derivados de los permisos de Django (se asignan desde /rrhh/admin/).
 
-from accounts.decorators import role_required
-from accounts.roles import (
-    ROLE_ADMIN as ADMIN,
-    ROLE_OPERATOR as RECRUITER,
-    ROLE_ADMIN,
-    ROLE_OPERATOR,
-    ALL_ROLES as _ALL,
-    get_user_role,
-)
+- Administrador: superusuario. Todo.
+- Reclutador: tiene el permiso «Can add candidato/postulante» (recruitment.add_candidate). Crea búsquedas,
+  carga postulantes y mueve las etapas.
+- Consulta: tiene «Can view postulante» (recruitment.view_candidate). Solo lectura.
+- Cualquier otro usuario del sistema de RRHH NO ve nada de Reclutamiento (son datos personales de postulantes).
+"""
+from functools import wraps
 
-# Roles con acceso de lectura/escritura al módulo de reclutamiento
-ALL_ROLES = (ROLE_ADMIN, ROLE_OPERATOR)
-EDIT_ROLES = (ROLE_ADMIN, ROLE_OPERATOR)
+from django.contrib.auth.views import redirect_to_login
+from django.core.exceptions import PermissionDenied
 
-# Alias legacy usados en plantillas antiguas
-VIEWER = 'Colaborador'
+ADMIN = "RRHH Administrador"
+RECRUITER = "Reclutador"
+VIEWER = "Consulta"
 
-__all__ = [
-    'ADMIN',
-    'RECRUITER',
-    'VIEWER',
-    'ALL_ROLES',
-    'EDIT_ROLES',
-    'get_user_role',
-    'role_required',
-]
+ALL_ROLES = (ADMIN, RECRUITER, VIEWER)
+EDIT_ROLES = (ADMIN, RECRUITER)
+
+PERM_VER = "recruitment.view_candidate"
+PERM_EDITAR = "recruitment.add_candidate"
+PERM_BORRAR = "recruitment.delete_candidate"      # eliminar postulantes (permiso aparte del de reclutador)
+
+
+def get_user_role(user):
+    """Rol del usuario en Reclutamiento, o None si no tiene acceso."""
+    if not user.is_authenticated:
+        return None
+    if user.is_superuser:
+        return ADMIN
+    if user.has_perm(PERM_EDITAR):
+        return RECRUITER
+    if user.has_perm(PERM_VER):
+        return VIEWER
+    return None
+
+
+def puede_borrar(user):
+    """Eliminar postulantes exige el permiso delete_candidate (el superusuario siempre lo tiene)."""
+    return user.is_authenticated and user.has_perm(PERM_BORRAR)
+
+
+def borrar_required(view_func):
+    """Exige sesión y el permiso recruitment.delete_candidate (si no, 403)."""
+    @wraps(view_func)
+    def _wrapped_view(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        if not puede_borrar(request.user):
+            raise PermissionDenied("No tenés permiso para eliminar postulantes.")
+        return view_func(request, *args, **kwargs)
+    return _wrapped_view
+
+
+def role_required(*allowed_roles):
+    """Exige sesión iniciada y que el rol esté entre los permitidos (si no, 403)."""
+    def decorator(view_func):
+        @wraps(view_func)
+        def _wrapped_view(request, *args, **kwargs):
+            if not request.user.is_authenticated:
+                return redirect_to_login(request.get_full_path())
+            if get_user_role(request.user) in allowed_roles:
+                return view_func(request, *args, **kwargs)
+            raise PermissionDenied("No tenés permisos para realizar esta acción.")
+        return _wrapped_view
+    return decorator

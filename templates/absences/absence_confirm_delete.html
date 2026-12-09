@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Borrar certificado{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'absence_list' %}">{% include "partials/icon.html" with name="left" %}Volver a Certificados</a>
+<div class="page-head"><div><h1>Borrar certificado</h1></div></div>
+
+<form method="post" class="card" data-once>
+  {% csrf_token %}
+  <p><b>{{ certificado.employee.last_name }}, {{ certificado.employee.first_name }}</b> ·
+     {% if certificado.leave_type %}{{ certificado.leave_type.name }}{% else %}{{ certificado.get_reason_display }}{% endif %} ·
+     {{ certificado.start_date|date:"d/m/Y" }}{% if certificado.end_date != certificado.start_date %} al {{ certificado.end_date|date:"d/m/Y" }}{% endif %}</p>
+  <ul class="lista">
+    {% if generadas %}<li>Se borran las <b>{{ generadas }} novedades</b> que este certificado generó en el legajo.</li>{% endif %}
+    {% if enlazadas %}<li>Las <b>{{ enlazadas }} novedades</b> que ya existían del sistema anterior no se tocan: quedan sin certificado.</li>{% endif %}
+    {% if archivos %}<li>Se quita el certificado y la lista de sus <b>{{ archivos }} archivo{{ archivos|pluralize }}</b>; los archivos quedan guardados en el servidor.</li>{% endif %}
+    {% if not generadas and not enlazadas and not archivos %}<li>No tiene novedades ni archivos asociados.</li>{% endif %}
+  </ul>
+  <div class="actionbar">
+    <a class="btn ghost" href="{% url 'absence_list' %}">Cancelar</a>
+    <button class="btn danger" type="submit">Borrar certificado</button>
+  </div>
+</form>
+{% endblock %}

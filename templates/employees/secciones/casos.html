@@ -1,0 +1,20 @@
+<div class="card">
+  <h2>Casos y seguimientos</h2>
+  {% for c in casos %}
+  <details class="caso"{% if c.is_open %} open{% endif %}>
+    <summary>
+      <b>{{ c.title }}</b>
+      {% if c.is_open %}<span class="badge warn">Abierto</span>{% else %}<span class="badge mut">Cerrado</span>{% endif %}
+      <span class="muted small">Caso {{ c.number }}{% if c.opened_on %} · desde {{ c.opened_on|date:"d/m/Y" }}{% endif %}{% if c.closed_on %} · cerrado el {{ c.closed_on|date:"d/m/Y" }}{% endif %}</span>
+    </summary>
+    {% for e in c.entries.all %}
+    <div class="anota">
+      <div class="muted small">{{ e.date|date:"d/m/Y H:i" }}{% if e.user %} · {{ e.user }}{% endif %}</div>
+      <div>{{ e.detail|linebreaksbr }}</div>
+    </div>
+    {% empty %}<p class="muted small">Sin anotaciones.</p>{% endfor %}
+  </details>
+  {% empty %}
+  <p class="muted">No hay casos registrados en este legajo.</p>
+  {% endfor %}
+</div>

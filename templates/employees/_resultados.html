@@ -1,0 +1,37 @@
+<div class="card flush sp">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Legajo</th><th>Persona</th><th>DNI / CUIL</th><th>Puesto</th><th>Ingreso / egreso</th><th>Estado</th><th class="r">Acciones</th></tr>
+      </thead>
+      <tbody>
+      {% for emp in page %}
+        <tr>
+          <td class="nowrap"><a class="leg" href="{% url 'employee_detail' emp.pk %}">{{ emp.employee_leg|default:"s/n" }}</a>{% if emp.legajos_anteriores %}<small>legajo anterior: {{ emp.legajos_anteriores|join:", " }}</small>{% endif %}</td>
+          <td>
+            <div class="who-cell">
+              <span class="avatar">{% if emp.photo %}<img src="{{ emp.photo.url }}" alt="" loading="lazy">{% else %}{{ emp.first_name|slice:":1" }}{{ emp.last_name|slice:":1" }}{% endif %}</span>
+              <div><b>{{ emp.last_name }}, {{ emp.first_name }}</b>{% if emp.email %}<small title="{{ emp.email }}">{{ emp.email }}</small>{% endif %}</div>
+            </div>
+          </td>
+          <td class="nowrap">{{ emp.dni|default:"—" }}<small>{{ emp.cuil|default:"" }}</small></td>
+          <td>{{ emp.position|default:"—" }}<small>{% if emp.area_rel %}{{ emp.area_rel }}{% endif %}{% if emp.sector_rel %}{% if emp.area_rel %} · {% endif %}{{ emp.sector_rel }}{% endif %}</small></td>
+          <td class="nowrap">{{ emp.hire_date|date:"d/m/Y"|default:"—" }}<small>{% if emp.termination_date %}Egreso {{ emp.termination_date|date:"d/m/Y" }}{% else %}Sin egreso{% endif %}</small></td>
+          <td>
+            {% if emp.is_active %}<span class="badge ok">Activo</span>
+            {% else %}<span class="badge err">Baja</span>{% if emp.termination_reason_rel %}<small>{{ emp.termination_reason_rel }}</small>{% endif %}{% endif %}
+          </td>
+          <td class="r nowrap">
+            <a class="btn ghost sm" href="{% url 'employee_detail' emp.pk %}" title="Ver legajo" aria-label="Ver legajo de {{ emp.last_name }}, {{ emp.first_name }}">{% include "partials/icon.html" with name="eye" %}<span class="bl">Ver</span></a>
+            <a class="btn ghost sm" href="{% url 'employee_update' emp.pk %}" title="Editar legajo" aria-label="Editar legajo de {{ emp.last_name }}, {{ emp.first_name }}">{% include "partials/icon.html" with name="edit" %}<span class="bl">Editar</span></a>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7"><div class="empty"><b>No hay legajos para mostrar</b>{% if query or estado %}Probá con otra búsqueda.{% else %}Cargá el primero o importalo desde un CSV.{% endif %}</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.paginator.count %}<div class="count" data-total>{{ page.paginator.count }} legajo{{ page.paginator.count|pluralize }}</div>{% endif %}
+  {% include "partials/pager.html" %}
+</div>

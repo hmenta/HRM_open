@@ -1,211 +1,71 @@
-﻿{% extends "recruitment/base.html" %}
+{% extends "base.html" %}
+{% block title %}Tablero de reclutamiento{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Reclutamiento</h1><p class="lead">Tablero de selección: {% if rec_edita %}arrastrá cada postulación a la etapa que corresponda.{% else %}etapa de cada postulación.{% endif %}</p></div>
+</div>
+{% include "recruitment/_nav.html" with seccion="tablero" %}
+<form class="search card" method="get">
+  <label class="sr" for="position">Búsqueda</label>
+  <select id="position" name="position" class="form-select" style="width:auto">
+    <option value="">Todas las búsquedas</option>
+    {% for p in positions %}<option value="{{ p.pk }}"{% if sel_position == p.pk|stringformat:"s" %} selected{% endif %}>{{ p.title }}</option>{% endfor %}
+  </select>
+  <button class="btn" type="submit">Filtrar</button>
+</form>
 
-{% block recruitment_content %}
-<style>
-    /* Contenedor principal con flujo de izquierda a derecha y salto hacia abajo */
-    .kanban-grid {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 1rem 0.5rem; /* Espacio vertical y horizontal */
-        align-items: stretch;
-    }
-
-    /* Cada bloque de etapa (columna + flecha conectora) */
-    .kanban-stage-wrapper {
-        display: flex;
-        align-items: stretch;
-        /* 4 columnas por fila en pantallas grandes, 2 en medianas, 1 en móviles */
-        flex: 1 1 calc(25% - 0.5rem);
-        min-width: 270px;
-    }
-
-    .kanban-card-container {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-    }
-
-    /* Estilo de la flecha conectora entre etapas */
-    .kanban-arrow {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 0 0.4rem;
-        color: #6c757d;
-        font-size: 1.35rem;
-        font-weight: bold;
-        user-select: none;
-    }
-
-    /* Número de orden en el encabezado */
-    .stage-step-badge {
-        width: 22px;
-        height: 22px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 0.75rem;
-        border-radius: 50%;
-        background-color: #e9ecef;
-        color: #495057;
-        margin-right: 0.5rem;
-        font-weight: 700;
-    }
-
-    /* Zona de tarjetas con scroll interno para mantener simetría entre filas */
-    .kanban-column {
-        min-height: 220px;
-        max-height: 380px;
-        overflow-y: auto;
-        transition: background-color 0.2s ease;
-    }
-
-    /* Feedback visual al arrastrar sobre una columna */
-    .kanban-column.drag-over {
-        background-color: #e2e8f0 !important;
-        outline: 2px dashed #0d6efd;
-        outline-offset: -4px;
-    }
-
-    .kanban-card {
-        cursor: grab;
-    }
-    .kanban-card:active {
-        cursor: grabbing;
-    }
-
-    /* Ajuste para móviles: una columna por fila y flecha apuntando hacia abajo */
-    @media (max-width: 767.98px) {
-        .kanban-stage-wrapper {
-            flex: 1 1 100%;
-            flex-direction: column;
-        }
-        .kanban-arrow {
-            padding: 0.35rem 0;
-        }
-    }
-</style>
-
-<div class="container-fluid py-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <div>
-            <h2 class="mb-0">Flujo del Reclutamiento (Kanban)</h2>
-            <!--<small class="text-muted">Flujo de progresión: izquierda a derecha y de arriba hacia abajo</small> -->
-        </div>
+<div class="kanban sp" id="kanban">
+  {% for key, label, apps in columns %}
+  <div class="card kcol">
+    <h2>{{ label }} <span class="badge">{{ apps|length }}</span></h2>
+    <div class="kdrop" data-stage="{{ key }}">
+      {% for app in apps %}
+      <div class="kcard" id="app-{{ app.pk }}" data-id="{{ app.pk }}"{% if rec_edita %} draggable="true"{% endif %}>
+        <a href="{% url 'recruitment:candidate_detail' app.candidate.pk %}">{{ app.candidate }}</a>
+        <small>{{ app.position.title }}</small>
+      </div>
+      {% endfor %}
     </div>
-
-    <!-- Contenedor Flex-Wrap del Kanban -->
-    <div class="kanban-grid pb-4">
-        {% for key, data in board_data.items %}
-        <div class="kanban-stage-wrapper">
-            
-            <!-- Tarjeta de la Etapa -->
-            <div class="card bg-light shadow-sm kanban-card-container">
-                <div class="card-header bg-white font-weight-bold text-primary d-flex justify-content-between align-items-center">
-                    <div class="d-flex align-items-center text-truncate">
-                        <span class="stage-step-badge">{{ forloop.counter }}</span>
-                        <span class="text-truncate" title="{{ data.label }}">{{ data.label }}</span>
-                    </div>
-                    <span class="badge bg-secondary rounded-pill ms-2">{{ data.applications|length }}</span>
-                </div>
-                
-                <!-- Zona donde se arrastran las tarjetas (Dropzone) -->
-                <div class="card-body kanban-column p-2" 
-                     data-stage="{{ key }}" 
-                     ondragover="allowDrop(event)" 
-                     ondragleave="dragLeave(event)"
-                     ondrop="drop(event)">
-                    {% for app in data.applications %}
-                    <div class="card mb-2 shadow-sm kanban-card border-start border-primary border-3" 
-                         draggable="true" 
-                         ondragstart="drag(event)" 
-                         id="app-{{ app.pk }}"
-                         data-id="{{ app.pk }}">
-                        <div class="card-body p-3">
-                            <h6 class="card-title font-weight-bold mb-1">
-                                <a href="#" class="text-dark text-decoration-none">
-                                    {{ app.candidate.first_name }} {{ app.candidate.last_name }}
-                                </a>
-                            </h6>
-                            <p class="card-text text-muted small mb-2">{{ app.position.title }}</p>
-                            <span class="badge bg-light text-dark border">{{ app.get_stage_display }}</span>
-                        </div>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <!-- Flecha decorativa que indica el flujo hacia la siguiente etapa -->
-            {% if not forloop.last %}
-            <div class="kanban-arrow" title="Siguiente etapa">
-                <!-- Flecha horizontal en escritorio/tablet -->
-                <span class="d-none d-md-inline">&#10132;</span>
-                <!-- Flecha vertical en móvil -->
-                <span class="d-inline d-md-none">&#11015;</span>
-            </div>
-            {% endif %}
-
-        </div>
-        {% endfor %}
-    </div>
+  </div>
+  {% endfor %}
 </div>
 
-<!-- Script nativo para Drag & Drop y comunicación AJAX con Django -->
+<style>
+.kanban{display:flex;gap:14px;overflow-x:auto;padding-bottom:12px;align-items:flex-start}
+.kcol,.kcol+.kcol{flex:0 0 210px;padding:14px;margin-top:0}
+.kcol h2{font-size:14px;display:flex;justify-content:space-between;gap:8px}
+.kdrop{min-height:120px;display:grid;gap:8px;align-content:start;border-radius:10px;padding:2px}
+.kdrop.over{outline:2px dashed #63b8ff99}
+.kcard{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#0a0838}
+.kcard[draggable=true]{cursor:grab}
+.kcard small{display:block;color:var(--mut);font-size:12px}
+</style>
+{% if rec_edita %}
 <script>
-function allowDrop(ev) {
-    ev.preventDefault();
-    let column = ev.target.closest('.kanban-column');
-    if (column) {
-        column.classList.add('drag-over');
-    }
-}
-
-function dragLeave(ev) {
-    let column = ev.target.closest('.kanban-column');
-    if (column && !column.contains(ev.relatedTarget)) {
-        column.classList.remove('drag-over');
-    }
-}
-
-function drag(ev) {
-    ev.dataTransfer.setData("text/plain", ev.currentTarget.dataset.id);
-}
-
-function drop(ev) {
-    ev.preventDefault();
-    let cardId = ev.dataTransfer.getData("text/plain");
-    let cardElement = document.getElementById("app-" + cardId);
-    
-    // Encontrar la columna destino y quitar estilo hover
-    let column = ev.target.closest('.kanban-column');
-    if (!column) return;
-    column.classList.remove('drag-over');
-    
-    let newStage = column.dataset.stage;
-    let appId = cardId;
-
-    // Petición AJAX a Django
-    let formData = new FormData();
-    formData.append('new_stage', newStage);
-    formData.append('csrfmiddlewaretoken', '{{ csrf_token }}');
-
-    fetch(`/recruitment/applications/${appId}/update-stage-ajax/`, {
-        method: 'POST',
-        body: formData
-    })
-    .then(response => response.json().then(data => ({status: response.status, body: data})))
-    .then(res => {
-        if (res.status === 200) {
-            column.appendChild(cardElement);
-            setTimeout(() => location.reload(), 300); 
-        } else {
-            alert("No permitido: " + res.body.message);
-        }
-    })
-    .catch(error => {
-        console.error('Error:', error);
-        alert('Ocurrió un error al actualizar la etapa.');
+(function () {
+  var URL_MOVER = "{% url 'recruitment:update_stage_ajax' 0 %}";   // el 0 se reemplaza por el id
+  var CSRF = "{{ csrf_token }}";
+  var arrastrada = null;
+  document.querySelectorAll('.kcard[draggable=true]').forEach(function (c) {
+    c.addEventListener('dragstart', function (e) { arrastrada = c; e.dataTransfer.setData('text/plain', c.dataset.id); });
+    c.addEventListener('dragend', function () { arrastrada = null; });
+  });
+  document.querySelectorAll('.kdrop').forEach(function (col) {
+    col.addEventListener('dragover', function (e) { e.preventDefault(); col.classList.add('over'); });
+    col.addEventListener('dragleave', function () { col.classList.remove('over'); });
+    col.addEventListener('drop', function (e) {
+      e.preventDefault(); col.classList.remove('over');
+      if (!arrastrada || arrastrada.parentNode === col) return;
+      var datos = new FormData();
+      datos.append('new_stage', col.dataset.stage);
+      datos.append('csrfmiddlewaretoken', CSRF);
+      fetch(URL_MOVER.replace('/0/', '/' + arrastrada.dataset.id + '/'), {method: 'POST', body: datos, credentials: 'same-origin'})
+        .then(function (r) { return r.json().then(function (j) { return {ok: r.ok, j: j}; }); })
+        .then(function (r) { if (r.ok) { location.reload(); } else { alert('No se pudo mover: ' + r.j.message); } })
+        .catch(function () { alert('Ocurrió un error al actualizar la etapa.'); });
     });
-}
+  });
+})();
 </script>
+{% endif %}
 {% endblock %}

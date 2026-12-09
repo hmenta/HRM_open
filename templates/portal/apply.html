@@ -1,126 +1,38 @@
-﻿{% extends "portal/base.html" %}
-{% load static %}
-
-{% block title %}Postulate · {{ company.company_name|default:"Portal de empleo" }}{% endblock %}
-
+{% extends "portal/base.html" %}
+{% block title %}Postulate{% endblock %}
 {% block content %}
-<section class="portal-hero">
-    <div class="portal-welcome-body">
-    <h1>Sumate a nuestro equipo</h1>
-        <p>Cargá tu CV en un minuto. Si hay una búsqueda abierta que te interese, podés elegirla; si no, dejalo en nuestra base de datos para futuras vacantes que coincidan con tu perfil.</p>
-    </div>
-</section>
+<div class="page-head"><div><h1>Portal de empleo</h1><p class="lead">Dejanos tu CV y Recursos Humanos lo va a tener en cuenta para las búsquedas actuales y futuras.</p></div></div>
 
-<section class="portal-welcome-strip" aria-label="Cómo funciona la postulación">
-    <div class="portal-welcome-grid">
-        <article class="portal-welcome-card">
-            <!-- <div class="portal-welcome-media">
-                <img src="{% static 'portal/step-1.jpg' %}" alt="Por qué trabajar con nosotros" style="width:100%;height:100%;object-fit:cover;">
-                <i class="bi bi-briefcase"></i>
-            </div> -->
-            <div class="portal-welcome-body">
-                <h3>¿Por qué trabajar con nosotros?</h3>
-                <p>Somos elegidos por las marcas líderes de equipos informáticos del entorno corporativo para realizar procesos de garantía y otros servicios.Nos enfocamos en satisfacer 
-                    las necesidades reales de los clientes con procesos eficaces y relaciones basadas en el respeto y la integridad.</p>
-            </div>
-        </article>
-
-        <article class="portal-welcome-card">
-            <!-- <div class="portal-welcome-media">
-                <img src="{% static 'portal/step-2.jpg' %}" alt="Aprendizaje en campo" style="width:100%;height:100%;object-fit:cover;">
-            </div> -->
-            <div class="portal-welcome-body">
-                <h3>Aprendizaje en campo</h3>
-                <p>Nuestros técnicos aprenden relacionando su base teórica con la experiencia y la observación.
-                    No solo reparamos hardware o software; reparamos la continuidad del negocio del cliente y su tranquilidad.
-                    En consecuencia, nuestro equipo técnico se mantiene actualizado de forma permanente.</p>
-            </div>
-        </article>
-
-        <article class="portal-welcome-card">
-            <!-- <div class="portal-welcome-media">
-                <img src="{% static 'portal/step-3.jpg' %}" alt="Nuestra cultura" style="width:100%;height:100%;object-fit:cover;">
-            </div> -->
-            <div class="portal-welcome-body">
-                <h3>Nuestra cultura</h3>
-                <p>Trabajamos con la premisa de que el cliente no solo recuerda al técnico que le resolvió problemas, 
-                    sino también al que le ayudó a prevenirlos. Por este motivo, los integrantes de nuestro equipo trabajan en un entorno profesional
-                    y colaborativo entendiendo primero el problema para luego resolver o escalar el mismo con una solución personalizada.</p>
-            </div>
-        </article>
-    </div>
-</section>
-
-{% if open_positions %}
-<section class="portal-positions">
-    <h2 class="h6 text-uppercase text-muted mb-3" style="letter-spacing:0.06em;">Búsquedas abiertas</h2>
-    <div class="row g-3">
-        {% for pos in open_positions %}
-        <div class="col-md-6">
-            <div class="portal-pos-card">
-                <h3>{{ pos.title }}</h3>
-                {% if pos.client %}<p class="mb-1">{{ pos.client }}</p>{% endif %}
-                {% if pos.description %}<p>{{ pos.description|truncatewords:22 }}</p>{% endif %}
-            </div>
-        </div>
-        {% endfor %}
-    </div>
-</section>
+{% if abiertas %}
+<h2 class="section-t">Búsquedas abiertas</h2>
+<div class="portal-pos sp">
+  {% for pos in abiertas %}
+  <div class="card">
+    <h3>{{ pos.title }}</h3>
+    {% if pos.description %}<p class="muted" style="white-space:pre-line">{{ pos.description|truncatechars:400 }}</p>{% endif %}
+  </div>
+  {% endfor %}
+</div>
 {% endif %}
 
-<section class="portal-panel">
-    <h2 class="h4 mb-1">Enviar mi CV</h2>
-    <p class="text-muted mb-4">PDF o DOCX · máximo 5 MB</p>
-
-    <form method="post" enctype="multipart/form-data" novalidate>
-        {% csrf_token %}
-        {% if form.non_field_errors %}
-            <div class="alert alert-danger">{{ form.non_field_errors }}</div>
-        {% endif %}
-
-        <div class="row g-3">
-            <div class="col-md-6">
-                <label class="form-label" for="{{ form.first_name.id_for_label }}">Nombre</label>
-                {{ form.first_name }}
-                {% for e in form.first_name.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
-            </div>
-            <div class="col-md-6">
-                <label class="form-label" for="{{ form.last_name.id_for_label }}">Apellido</label>
-                {{ form.last_name }}
-                {% for e in form.last_name.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
-            </div>
-            <div class="col-md-6">
-                <label class="form-label" for="{{ form.email.id_for_label }}">Email</label>
-                {{ form.email }}
-                {% for e in form.email.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
-            </div>
-            <div class="col-md-6">
-                <label class="form-label" for="{{ form.phone.id_for_label }}">Teléfono</label>
-                {{ form.phone }}
-                {% for e in form.phone.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
-            </div>
-            <div class="col-12">
-                <label class="form-label" for="{{ form.position.id_for_label }}">Búsqueda (opcional)</label>
-                {{ form.position }}
-                <div class="form-text">Si no elegís ninguna, tu CV queda en nuestra base de datos general.</div>
-            </div>
-            <div class="col-12">
-                <label class="form-label" for="{{ form.cv_file.id_for_label }}">Tu CV</label>
-                {{ form.cv_file }}
-                {% for e in form.cv_file.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
-            </div>
-            <div class="col-12">
-                <div class="form-check">
-                    {{ form.consent }}
-                    <label class="form-check-label" for="{{ form.consent.id_for_label }}">{{ form.consent.label }}</label>
-                </div>
-                {% for e in form.consent.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
-            </div>
-        </div>
-
-        <div class="d-flex flex-wrap gap-2 mt-4">
-            <button type="submit" class="btn btn-portal">Enviar postulación</button>
-        </div>
-    </form>
-</section>
+<h2 class="section-t">Tus datos</h2>
+<form method="post" enctype="multipart/form-data" class="card" data-once novalidate>
+  {% csrf_token %}
+  {% if form.non_field_errors %}
+  <div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>{{ form.non_field_errors }}</div></div>
+  {% elif form.errors %}
+  <div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>Revisá los campos marcados: hay datos que corregir.</div></div>
+  {% endif %}
+  <div class="form-grid">
+    {% for field in form %}<div class="wide">{% include "partials/field.html" with field=field %}</div>{% endfor %}
+  </div>
+  <div class="hp" aria-hidden="true">
+    <label for="id_{{ honeypot }}">No completar este campo</label>
+    <input type="text" id="id_{{ honeypot }}" name="{{ honeypot }}" value="" tabindex="-1" autocomplete="off">
+  </div>
+  <div class="actionbar">
+    <button class="btn good" type="submit">{% include "partials/icon.html" with name="check" %}Enviar mi CV</button>
+  </div>
+</form>
+{% if user.is_authenticated %}<p class="small"><a href="{% url 'recruitment:position_list' %}">Volver a Reclutamiento</a></p>{% endif %}
 {% endblock %}

@@ -1,0 +1,39 @@
+<div class="card">
+  <h2>Estudios</h2>
+  <dl class="dl">
+    {% include "partials/dato.html" with label="Último nivel de estudios" valor=employee.education_level %}
+    <div><dt>Estudios finalizados</dt><dd>{{ employee.education_completed|yesno:"Sí,No,—" }}</dd></div>
+    <div><dt>Estudia actualmente</dt><dd>{{ employee.studying|yesno:"Sí,No,—" }}</dd></div>
+  </dl>
+</div>
+
+<div class="grid c2">
+  <div class="card">
+    <h2>Títulos</h2>
+    {% if titulos %}
+    <ul class="lista">
+      {% for t in titulos %}<li><b>{{ t.title }}</b>{% if t.institution %}<small>{{ t.institution }}</small>{% endif %}</li>{% endfor %}
+    </ul>
+    {% else %}<p class="muted">Sin títulos cargados.</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Idiomas</h2>
+    {% if idiomas %}
+    <ul class="lista">
+      {% for i in idiomas %}<li><b>{{ i.language }}</b><small>{% if i.speaks %}Habla{% else %}No habla{% endif %} · {% if i.writes %}escribe{% else %}no escribe{% endif %}</small></li>{% endfor %}
+    </ul>
+    {% else %}<p class="muted">Sin idiomas cargados.</p>{% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Certificaciones</h2>
+  {% if certificaciones %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Certificación</th><th>Fecha</th></tr></thead>
+      <tbody>{% for c in certificaciones %}<tr><td>{{ c.name }}</td><td class="nowrap">{{ c.date|date:"d/m/Y"|default:"—" }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">Sin certificaciones cargadas.</p>{% endif %}
+</div>

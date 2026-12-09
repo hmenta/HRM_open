@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% load static l10n %}
+{% block title %}Reportes{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'rrhh/css/reportes.css' %}">
+<div class="page-head">
+  <div>
+    <h1>Reportes</h1>
+    <p class="lead">Dotación, rotación, ausentismo y selección del período elegido. Son totales: no muestran datos de personas.</p>
+  </div>
+</div>
+
+<form class="search card" method="get" role="search">
+  <label for="desde">Desde</label><input id="desde" type="date" name="desde" value="{{ desde }}" style="width:auto">
+  <label for="hasta">Hasta</label><input id="hasta" type="date" name="hasta" value="{{ hasta }}" style="width:auto">
+  <button class="btn" type="submit">Ver reporte</button>
+  <a class="btn ghost" href="{% url 'reports' %}">Últimos 12 meses</a>
+  <a class="btn ghost" href="{% url 'reports_export' %}?{{ consulta }}">{% include "partials/icon.html" with name="download" %}Descargar Excel</a>
+</form>
+
+{% for a in avisos %}<div class="alert warning sp" role="status">{% include "partials/icon.html" with name="alert" %}<div>{{ a }}</div></div>{% endfor %}
+
+<div class="tiles sp">
+  <div class="tile ok"><b>{{ r.activos_hoy }}</b><span>personas activas hoy</span></div>
+  <div class="tile info"><b>{{ r.ingresos }}</b><span>ingresos en el período</span></div>
+  <div class="tile"><b>{{ r.egresos }}</b><span>egresos en el período</span></div>
+  <div class="tile"><b>{% if r.rotacion is None %}—{% else %}{{ r.rotacion|floatformat:1 }} %{% endif %}</b><span>rotación del período</span></div>
+  <div class="tile err"><b>{% if r.ausentismo is None %}—{% else %}{{ r.ausentismo|floatformat:2 }} %{% endif %}</b><span>ausentismo del período</span></div>
+  <div class="tile"><b>{{ r.tardes }}</b><span>llegadas tarde</span></div>
+  <div class="tile info"><b>{{ r.busquedas_abiertas }}</b><span>búsqueda{{ r.busquedas_abiertas|pluralize }} abierta{{ r.busquedas_abiertas|pluralize }}</span></div>
+</div>
+
+<div class="grid c2 sp">
+  <div class="card">
+    <h2>Dotación activa por área</h2>
+    {% if r.areas %}
+    <ul class="barras">
+      {% for a in r.areas %}<li><span class="etq" title="{{ a.nombre }}">{{ a.nombre }}</span><span class="barra"><i style="width:{{ a.ancho }}%"></i></span><b>{{ a.n }}</b></li>{% endfor %}
+    </ul>
+    {% else %}<p class="muted">No hay legajos activos.</p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Dotación activa por sector</h2>
+    {% if r.sectores %}
+    <ul class="barras">
+      {% for s in r.sectores %}<li><span class="etq" title="{{ s.nombre }} ({{ s.area }})">{{ s.nombre }}</span><span class="barra"><i style="width:{{ s.ancho }}%"></i></span><b>{{ s.n }}</b></li>{% endfor %}
+    </ul>
+    {% else %}<p class="muted">No hay legajos activos.</p>{% endif %}
+  </div>
+</div>
+
+<div class="card sp">
+  <h2>Ingresos y egresos por mes</h2>
+  <div class="rep-scroll">
+  {% localize off %}
+  <svg class="rep-grafico" viewBox="0 0 {{ r.grafico.ancho }} {{ r.grafico.alto_total }}" role="img" aria-label="Ingresos y egresos por mes; el detalle está en la tabla de abajo">
+    <line class="eje" x1="0" y1="{{ r.grafico.base }}" x2="{{ r.grafico.ancho }}" y2="{{ r.grafico.base }}"/>
+    {% for c in r.grafico.columnas %}
+    <rect class="col-i" x="{{ c.x_i }}" y="{{ c.y_i }}" width="16" height="{{ c.h_i }}" rx="2"><title>{{ c.etq }}: {{ c.ingresos }} ingresos</title></rect>
+    <rect class="col-e" x="{{ c.x_e }}" y="{{ c.y_e }}" width="16" height="{{ c.h_e }}" rx="2"><title>{{ c.etq }}: {{ c.egresos }} egresos</title></rect>
+    {% if c.mostrar %}<text x="{{ c.xt }}" y="{{ r.grafico.alto_total|add:'-6' }}">{{ c.etq }}</text>{% endif %}
+    {% endfor %}
+  </svg>
+  {% endlocalize %}
+  </div>
+  <p class="rep-leyenda"><span><i class="i"></i>Ingresos</span><span><i class="e"></i>Egresos</span></p>
+  <div class="table-wrap sp">
+    <table>
+      <thead><tr><th>Mes</th><th class="r">Ingresos</th><th class="r">Egresos</th><th class="r">Dotación a fin de mes</th></tr></thead>
+      <tbody>
+      {% for m in r.meses %}<tr><td>{{ m.etq }}</td><td class="r">{{ m.ingresos }}</td><td class="r">{{ m.egresos }}</td><td class="r">{{ m.dotacion }}</td></tr>{% endfor %}
+      </tbody>
+      <tfoot><tr><th>Total</th><th class="r">{{ r.ingresos }}</th><th class="r">{{ r.egresos }}</th><th></th></tr></tfoot>
+    </table>
+  </div>
+  <p class="rep-nota"><b>Rotación del período: {% if r.rotacion is None %}sin datos{% else %}{{ r.rotacion|floatformat:1 }} %{% endif %}.</b>
+    {{ r.formula_rotacion }} Acá: {{ r.egresos }} baja{{ r.egresos|pluralize }} ÷ {{ r.dotacion_promedio|floatformat:1 }} de dotación promedio
+    (inicio {{ r.dotacion_inicio }}, fin {{ r.dotacion_fin }}).</p>
+  {% if r.sin_ingreso or r.baja_sin_fecha %}
+  <p class="rep-nota">Quedan afuera de estas cuentas: {{ r.sin_ingreso }} legajo{{ r.sin_ingreso|pluralize }} sin fecha de ingreso
+    ({{ r.sin_ingreso_con_baja }} con baja en el período) y {{ r.baja_sin_fecha }} baja{{ r.baja_sin_fecha|pluralize }} sin fecha de egreso.
+    Completar esas fechas mejora la precisión.</p>
+  {% endif %}
+</div>
+
+<div class="card sp">
+  <h2>Ausentismo y llegadas tarde por mes</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Mes</th><th class="r">Días hábiles</th><th class="r">Dotación</th><th class="r">Días de ausencia</th><th class="r">Ausentismo</th><th></th><th class="r">Llegadas tarde</th><th></th></tr></thead>
+      <tbody>
+      {% for m in r.meses %}
+        <tr><td>{{ m.etq }}</td><td class="r">{{ m.habiles }}</td><td class="r">{{ m.dotacion }}</td><td class="r">{{ m.ausencias }}</td>
+          <td class="r nowrap">{% if m.ausentismo is None %}—{% else %}{{ m.ausentismo|floatformat:2 }} %{% endif %}</td>
+          <td><span class="rep-barra warn"><i style="width:{{ m.ancho_aus }}%"></i></span></td>
+          <td class="r">{{ m.tardes }}</td>
+          <td><span class="rep-barra"><i style="width:{{ m.ancho_tar }}%"></i></span></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="rep-nota">{{ r.formula_ausentismo }}
+    {% if r.hay_feriados %}Se restaron los feriados activos cargados ({{ r.feriados_en_periodo }} en este período).{% else %}Todavía no hay feriados cargados, así que no se restó ninguno.{% endif %}
+    Los días de ausencia salen de las novedades de asistencia cuyo tipo cuenta como ausencia.</p>
+</div>
+
+<div class="grid c2 sp">
+  <div class="card">
+    <h2>Embudo de selección</h2>
+    <p class="muted small">Postulaciones creadas en el período, por la etapa en que están hoy ({{ r.postulaciones }} en total).</p>
+    <ul class="barras">
+      {% for e in r.embudo %}<li><span class="etq">{{ e.etapa }}</span><span class="barra"><i style="width:{{ e.ancho }}%"></i></span><b>{{ e.n }}</b></li>{% endfor %}
+    </ul>
+  </div>
+  <div class="card">
+    <h2>Búsquedas abiertas</h2>
+    {% if r.busquedas %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Búsqueda</th><th>Cliente / Área</th><th class="r">Postulaciones</th></tr></thead>
+      <tbody>{% for b in r.busquedas %}<tr><td>{{ b.titulo }}</td><td>{{ b.cliente|default:"—" }}</td><td class="r">{{ b.postulaciones }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="muted">No hay búsquedas abiertas.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

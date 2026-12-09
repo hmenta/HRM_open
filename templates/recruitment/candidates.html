@@ -1,180 +1,50 @@
-﻿{% extends "recruitment/base.html" %}
-
+{% extends "base.html" %}
 {% block title %}Postulantes{% endblock %}
-
-{% block recruitment_content %}
-<style>
-  .flex-cand-search {
-    flex: 3 1 260px;
-    min-width: 0;
-  }
-  .flex-cand-filter {
-    flex: 1 1 170px;
-    min-width: 0;
-  }
-  .flex-cand-actions {
-    flex: 1 1 180px;
-    min-width: 0;
-  }
-  .cand-mobile-cards {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1rem;
-    width: 100%;
-  }
-  .cand-card-item {
-    flex: 1 1 100%;
-    max-width: 100%;
-    min-width: 0;
-  }
-  @media (min-width: 576px) {
-    .cand-card-item {
-      flex: 1 1 calc(50% - 0.5rem);
-      max-width: calc(50% - 0.5rem);
-    }
-  }
-  @media (min-width: 992px) {
-    .cand-mobile-cards {
-      display: none !important;
-    }
-  }
-</style>
-
-<!-- Encabezado en Flexbox -->
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-  <h1 class="h3 mb-0">Postulantes</h1>
-  {% if can_manage_recruitment %}
-    <a href="{% url 'recruitment:candidate_create' %}" class="btn btn-primary">+ Nuevo postulante</a>
-  {% endif %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Postulantes</h1><p class="lead">Perfiles cargados a mano o recibidos por el portal de empleo.</p></div>
+  {% if rec_edita %}<a class="btn" href="{% url 'recruitment:candidate_create' %}">{% include "partials/icon.html" with name="plus" %}Nuevo postulante</a>{% endif %}
 </div>
-
-<!-- Filtros y búsqueda en Flexbox -->
-<form method="get" class="card card-body shadow-sm mb-3">
-  <div class="d-flex flex-wrap align-items-end gap-3">
-    <div class="flex-cand-search">
-      <label class="form-label small mb-1" for="q">Buscar</label>
-      <input type="search" id="q" name="q" value="{{ q }}" class="form-control"
-             placeholder="Nombre, email, puesto, habilidades o texto del CV">
-    </div>
-    <div class="flex-cand-filter">
-      <label class="form-label small mb-1" for="position">Búsqueda</label>
-      <select id="position" name="position" class="form-select">
-        <option value="">Todas</option>
-        {% for p in positions %}
-          <option value="{{ p.pk }}" {% if sel_position == p.pk|stringformat:"s" %}selected{% endif %}>{{ p.title }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="flex-cand-filter">
-      <label class="form-label small mb-1" for="stage">Etapa</label>
-      <select id="stage" name="stage" class="form-select">
-        <option value="">Todas</option>
-        {% for value, label in stages %}
-          <option value="{{ value }}" {% if sel_stage == value %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="flex-cand-actions d-flex gap-2">
-      <button class="btn btn-primary flex-fill" type="submit">Filtrar</button>
-      <a href="{% url 'recruitment:candidate_list' %}" class="btn btn-outline-secondary">Limpiar</a>
-    </div>
+{% include "recruitment/_nav.html" with seccion="postulantes" %}
+<form class="search card" method="get" role="search">
+  <div class="grow">
+    {% include "partials/icon.html" with name="search" %}
+    <label class="sr" for="q">Buscar</label>
+    <input id="q" type="search" name="q" value="{{ q }}" placeholder="Nombre, email, puesto, habilidades o texto del CV">
   </div>
+  <label class="sr" for="position">Búsqueda</label>
+  <select id="position" name="position" class="form-select" style="width:auto">
+    <option value="">Todas las búsquedas</option>
+    {% for p in positions %}<option value="{{ p.pk }}"{% if sel_position == p.pk|stringformat:"s" %} selected{% endif %}>{{ p.title }}</option>{% endfor %}
+  </select>
+  <label class="sr" for="stage">Etapa</label>
+  <select id="stage" name="stage" class="form-select" style="width:auto">
+    <option value="">Todas las etapas</option>
+    {% for value, label in stages %}<option value="{{ value }}"{% if sel_stage == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <button class="btn" type="submit">Filtrar</button>
+  {% if q or sel_position or sel_stage %}<a class="btn ghost" href="{% url 'recruitment:candidate_list' %}">Limpiar</a>{% endif %}
 </form>
-
-<!-- VISTA ESCRITORIO (>= 992px): Tabla -->
-<div class="card shadow-sm d-none d-lg-block">
-  <div class="table-responsive">
-    <table class="table table-hover align-middle mb-0">
-      <thead class="table-light">
-        <tr>
-          <th>Nombre</th>
-          <th>Email</th>
-          <th>Puesto actual</th>
-          <th class="text-center">Años exp.</th>
-          <th>Origen</th>
-          <th>CV</th>
-          <th></th>
-        </tr>
-      </thead>
+<div class="card flush sp">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Nombre</th><th>Email</th><th>Puesto actual</th><th>Años exp.</th><th>Origen</th><th>CV</th><th></th></tr></thead>
       <tbody>
-        {% for c in candidates %}
+      {% for c in candidates %}
         <tr>
-          <td class="fw-semibold">{{ c }}</td>
+          <td><a class="leg" href="{% url 'recruitment:candidate_detail' c.pk %}">{{ c }}</a></td>
           <td>{{ c.email }}</td>
           <td>{{ c.current_title|default:"—" }}</td>
-          <td class="text-center">{{ c.years_experience|default:"—" }}</td>
-          <td>
-            {% if c.source == "portal" %}
-              <span class="badge bg-info text-dark">{{ c.get_source_display }}</span>
-            {% else %}
-              <span class="badge bg-light text-dark border">{{ c.get_source_display }}</span>
-            {% endif %}
-          </td>
-          <td>{% if c.cv_file %}<span class="text-success">✔</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
-          <td class="text-end">
-            <a href="{% url 'recruitment:candidate_detail' c.pk %}" class="btn btn-sm btn-outline-primary">Ver</a>
-          </td>
+          <td>{{ c.years_experience|default:"—" }}</td>
+          <td><span class="badge{% if c.source == 'portal' %} info{% endif %}">{{ c.get_source_display }}</span></td>
+          <td>{% if c.cv_file %}{% include "partials/icon.html" with name="check" %}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td class="nowrap"><a class="btn ghost sm" href="{% url 'recruitment:candidate_detail' c.pk %}">Ver</a></td>
         </tr>
-        {% empty %}
-        <tr><td colspan="7" class="text-center text-muted py-4">No se encontraron postulantes.</td></tr>
-        {% endfor %}
+      {% empty %}
+        <tr><td colspan="7"><div class="empty"><b>No se encontraron postulantes</b></div></td></tr>
+      {% endfor %}
       </tbody>
     </table>
   </div>
-</div>
-
-<!-- VISTA MÓVIL Y TABLET (< 992px): Tarjetas Flexbox -->
-<div class="cand-mobile-cards">
-  {% for c in candidates %}
-    <div class="card shadow-sm cand-card-item">
-      <div class="card-body d-flex flex-column justify-content-between gap-3">
-        <div>
-          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-            <div>
-              <h5 class="card-title mb-0">{{ c }}</h5>
-              <small class="text-muted">{{ c.email }}</small>
-            </div>
-            {% if c.source == "portal" %}
-              <span class="badge bg-info text-dark">{{ c.get_source_display }}</span>
-            {% else %}
-              <span class="badge bg-light text-dark border">{{ c.get_source_display }}</span>
-            {% endif %}
-          </div>
-
-          <div class="d-flex flex-wrap gap-2 small mb-2">
-            <div class="p-2 rounded bg-light border flex-fill">
-              <span class="text-muted d-block">Puesto actual</span>
-              <span class="fw-semibold">{{ c.current_title|default:"—" }}</span>
-            </div>
-          </div>
-
-          <div class="d-flex flex-wrap gap-2 small">
-            <div class="p-2 rounded bg-light border flex-fill text-center">
-              <span class="text-muted d-block">Años exp.</span>
-              <span class="fw-bold">{{ c.years_experience|default:"—" }}</span>
-            </div>
-            <div class="p-2 rounded bg-light border flex-fill text-center">
-              <span class="text-muted d-block">CV</span>
-              {% if c.cv_file %}
-                <span class="text-success fw-bold">✔ Adjunto</span>
-              {% else %}
-                <span class="text-muted">—</span>
-              {% endif %}
-            </div>
-          </div>
-        </div>
-
-        <div class="d-flex gap-2 pt-2 border-top">
-          <a href="{% url 'recruitment:candidate_detail' c.pk %}" class="btn btn-sm btn-outline-primary flex-fill">Ver</a>
-        </div>
-      </div>
-    </div>
-  {% empty %}
-    <div class="card shadow-sm w-100">
-      <div class="card-body text-center text-muted py-4">
-        No se encontraron postulantes.
-      </div>
-    </div>
-  {% endfor %}
 </div>
 {% endblock %}

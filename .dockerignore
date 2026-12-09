@@ -2,5 +2,14 @@ venv/
 __pycache__/
 *.pyc
 db.sqlite3
+*.sqlite3
 .git
 .idea
+.env
+data/
+media/
+staticfiles/
+_local_demo/
+ejemplos/
+deploy/
+README.md

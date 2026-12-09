@@ -1,0 +1,7 @@
+{% if page.paginator.num_pages > 1 %}
+<nav class="pager" aria-label="Páginas">
+  {% if page.has_previous %}<a href="?{% if sin_p %}{{ sin_p }}&amp;{% endif %}p={{ page.previous_page_number }}">← Anterior</a>{% else %}<span class="dis">← Anterior</span>{% endif %}
+  <span class="cur" aria-current="page">Página {{ page.number }} de {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a href="?{% if sin_p %}{{ sin_p }}&amp;{% endif %}p={{ page.next_page_number }}">Siguiente →</a>{% else %}<span class="dis">Siguiente →</span>{% endif %}
+</nav>
+{% endif %}

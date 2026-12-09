@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Revisar carga de recibos{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'payslip_load_home' %}">{% include "partials/icon.html" with name="left" %}Cargar recibos</a>
+<div class="page-head">
+  <div>
+    <h1>Revisá antes de cargar</h1>
+    <p class="lead">{{ tanda.label }} ({{ tanda.period|date:"F \d\e Y" }}) · {{ conteo.total }} archivo{{ conteo.total|pluralize }}. Esto es una simulación: <b style="color:var(--tx)">todavía no se guardó ningún recibo</b>.</p>
+  </div>
+</div>
+
+{% include "payslips/_steps.html" with paso=2 %}
+
+<div class="tiles">
+  {% for clave, texto, cls, n in estados %}
+  <a class="tile {{ cls }}{% if estado == clave %} on{% endif %}" href="?estado={{ clave }}" aria-label="Ver solo: {{ texto }}"><b>{{ n }}</b><span>{{ texto }}</span></a>
+  {% endfor %}
+</div>
+{% if estado %}<p class="small"><a href="?">Ver todos los archivos</a></p>{% endif %}
+
+{% if ignorados %}
+<div class="alert info">{% include "partials/icon.html" with name="info" %}<div>Se ignoraron archivos del ZIP: {% for k, n in ignorados.items %}{{ n }} {{ k }}{% if not forloop.last %}; {% endif %}{% endfor %}.</div></div>
+{% endif %}
+{% if conteo.sin_asignar or conteo.duplicado or conteo.error %}
+<div class="alert warning" role="alert">
+  {% include "partials/icon.html" with name="alert" %}
+  <div>
+    <b>{{ conteo.sin_asignar|add:conteo.duplicado|add:conteo.error }}</b> archivo{{ conteo.sin_asignar|add:conteo.duplicado|add:conteo.error|pluralize }} no se van a cargar si no los resolvés: elegí la persona en la columna «Asignar a», o tildá «Excluir».
+  </div>
+</div>
+{% endif %}
+
+<datalist id="personas">{% for p in personas %}<option value="{{ p }}">{% endfor %}</datalist>
+
+<form method="post" action="{% url 'payslip_load_review' tanda.pk %}" data-once>
+  {% csrf_token %}
+  <input type="hidden" name="p" value="{{ page.number }}">
+  <input type="hidden" name="estado" value="{{ estado }}">
+  <input type="hidden" name="con_opciones" value="1">
+  <div class="card flush">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>N.º</th><th>Archivo</th><th>Asignar a</th><th>Resultado</th><th>Detalle</th><th>Excluir</th></tr></thead>
+        <tbody>
+        {% for f in page %}
+          <tr>
+            <td class="nowrap">{{ f.n }}<input type="hidden" name="n" value="{{ f.n }}"></td>
+            <td>{{ f.nombre }}<small>{{ f.origen }} · {{ f.tam|filesizeformat }}</small></td>
+            <td style="min-width:260px">
+              {% if f.error %}<span class="muted small">—</span>
+              {% else %}<input class="form-control" type="text" name="persona_{{ f.n }}" value="{{ f.persona }}" list="personas" placeholder="Escribí apellido, legajo o DNI y elegí" autocomplete="off" aria-label="Persona del archivo {{ f.n }}">{% endif %}
+            </td>
+            <td>
+              {% if f.estado == 'listo' %}<span class="badge ok">Se carga</span>
+              {% elif f.estado == 'reemplaza' %}<span class="badge info">Reemplaza</span>
+              {% elif f.estado == 'existe' %}<span class="badge mut">Ya existe</span>
+              {% elif f.estado == 'excluido' %}<span class="badge mut">Excluido</span>
+              {% elif f.estado == 'duplicado' %}<span class="badge err">Duplicado</span>
+              {% elif f.estado == 'sin_asignar' %}<span class="badge err">Sin asignar</span>
+              {% else %}<span class="badge err">Error</span>{% endif %}
+            </td>
+            <td>
+              <ul class="msgs">
+                {% if f.error %}<li class="e">✕ {{ f.error }}</li>{% endif %}
+                {% if f.mensaje %}<li class="{% if f.employee_id %}c{% else %}w{% endif %}">{% if not f.employee_id %}! {% endif %}{{ f.mensaje }}</li>{% endif %}
+                {% for m in f.avisos %}<li class="w">! {{ m }}</li>{% endfor %}
+              </ul>
+            </td>
+            <td><label class="nowrap"><input type="checkbox" name="excluir_{{ f.n }}" value="1"{% if f.excluido %} checked{% endif %}> Excluir</label></td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6"><div class="empty"><b>No hay archivos para mostrar</b></div></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "partials/pager.html" with sin_p=sin_p %}
+  </div>
+
+  <div class="card sp">
+    <div class="field check" style="padding-top:0">
+      <input type="checkbox" name="replace" id="replace" value="1"{% if tanda.replace %} checked{% endif %}>
+      <label for="replace">Reemplazar los recibos que ya existen con la etiqueta «{{ tanda.label }}» <span class="muted small">(el archivo viejo se borra al confirmar)</span></label>
+    </div>
+    <div class="actionbar">
+      <span class="muted small">Guardá los cambios de esta página antes de pasar a otra o de confirmar.</span>
+      <button class="btn" type="submit">{% include "partials/icon.html" with name="check" %}Guardar cambios y recalcular</button>
+    </div>
+  </div>
+</form>
+
+<div class="actionbar">
+  <div class="row">
+    <button class="btn ghost" type="submit" form="cancelar" data-confirm="¿Descartar estos archivos? Se borran del servidor.">Cancelar carga</button>
+  </div>
+  <a class="btn good{% if not conteo.a_guardar %} disabled{% endif %}" href="{% if conteo.a_guardar %}{% url 'payslip_load_confirm' tanda.pk %}{% else %}#{% endif %}"{% if not conteo.a_guardar %} aria-disabled="true"{% endif %}>Continuar: {{ conteo.a_guardar }} recibo{{ conteo.a_guardar|pluralize }} a cargar {% include "partials/icon.html" with name="right" %}</a>
+</div>
+<form id="cancelar" method="post" action="{% url 'payslip_load_cancel' tanda.pk %}">{% csrf_token %}</form>
+{% endblock %}

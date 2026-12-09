@@ -1,0 +1,7 @@
+﻿Empleado / Persona;Legajo;Fecha;Novedad a Informar (Marcas);Tiempo (hh:mm)
+Pérez, Ana;1003;10/03/2025;Llegada Tarde;09:25
+Pérez, Ana;1003;11/03/2025;Entrada;08:55
+Pérez, Ana;1003;11/03/2025;Salida;18:02
+Gómez, Luis;1010;12/03/2025;Retiro antes de hora;16:00
+Gómez, Luis;1010;13/03/2025;Vacaciones;
+Nadie;9999;13/03/2025;Vacaciones;

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Eliminar postulante{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'recruitment:candidate_detail' candidate.pk %}">{% include "partials/icon.html" with name="left" %}Volver a la ficha</a>
+<div class="page-head"><div><h1>Eliminar postulante</h1></div></div>
+<form method="post" class="card" data-once>
+  {% csrf_token %}
+  <div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}
+    <div>Vas a eliminar a <b>{{ candidate }}</b> ({{ candidate.email }}). Se borran también su CV, {{ n_apps }} postulación{{ n_apps|pluralize:",es" }} y {{ n_logs }} movimiento{{ n_logs|pluralize }} de historial. <b>Esto no se puede deshacer.</b></div>
+  </div>
+  <p class="muted small">Si solo querés sacarlo de una búsqueda, usá «Desafectar» en la ficha: eso conserva el historial.</p>
+  <div class="actionbar">
+    <a class="btn ghost" href="{% url 'recruitment:candidate_detail' candidate.pk %}">Cancelar</a>
+    <button class="btn danger" type="submit">Eliminar definitivamente</button>
+  </div>
+</form>
+{% endblock %}

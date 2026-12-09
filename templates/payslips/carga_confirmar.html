@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Confirmar carga de recibos{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'payslip_load_review' tanda.pk %}">{% include "partials/icon.html" with name="left" %}Volver a la revisión</a>
+<div class="page-head">
+  <div>
+    <h1>Confirmá la carga</h1>
+    <p class="lead">{{ tanda.label }} ({{ tanda.period|date:"F \d\e Y" }}). Se guarda todo junto: si algo falla, no se carga ningún recibo.</p>
+  </div>
+</div>
+
+{% include "payslips/_steps.html" with paso=3 %}
+
+<div class="tiles">
+  <div class="tile ok"><b>{{ conteo.listo }}</b><span>recibos nuevos</span></div>
+  <div class="tile info"><b>{{ conteo.reemplaza }}</b><span>reemplazan uno existente</span></div>
+  <div class="tile"><b>{{ conteo.existe }}</b><span>ya existían (no se tocan)</span></div>
+  <div class="tile err"><b>{{ pendientes }}</b><span>sin resolver (no se cargan)</span></div>
+  <div class="tile"><b>{{ conteo.excluido }}</b><span>excluidos</span></div>
+</div>
+
+{% if conteo.reemplaza %}
+<div class="alert warning" role="alert">
+  {% include "partials/icon.html" with name="alert" %}
+  <div>
+    <b>{{ conteo.reemplaza }}</b> recibo{{ conteo.reemplaza|pluralize }} que ya existía{{ conteo.reemplaza|pluralize:"n" }} se va a reemplazar y <b>el archivo anterior se borra</b> (no se puede deshacer):
+    <ul>{% for f in reemplazos %}<li>{{ f.persona }} ← {{ f.nombre }}</li>{% endfor %}</ul>
+    {% if conteo.reemplaza > reemplazos|length %}<span class="small">…y {{ conteo.reemplaza|add:"-50" }} más.</span>{% endif %}
+  </div>
+</div>
+{% endif %}
+{% if pendientes %}
+<div class="alert info">{% include "partials/icon.html" with name="info" %}<div>Hay {{ pendientes }} archivo{{ pendientes|pluralize }} sin asignar, duplicado{{ pendientes|pluralize }} o con error: no se cargan. Podés volver a la revisión para resolverlos.</div></div>
+{% endif %}
+
+<div class="actionbar">
+  <a class="btn ghost" href="{% url 'payslip_load_review' tanda.pk %}">{% include "partials/icon.html" with name="left" %}Volver a la revisión</a>
+  <form method="post" action="{% url 'payslip_load_apply' tanda.pk %}" data-once data-confirm="Se van a guardar {{ conteo.a_guardar }} recibo{{ conteo.a_guardar|pluralize }} en los legajos. ¿Continuar?">
+    {% csrf_token %}
+    <button class="btn good" type="submit">{% include "partials/icon.html" with name="check" %}Cargar {{ conteo.a_guardar }} recibo{{ conteo.a_guardar|pluralize }}</button>
+  </form>
+</div>
+{% endblock %}

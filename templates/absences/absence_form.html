@@ -1,319 +1,51 @@
-
-{% extends "dashboard.html" %}
-
+{% extends "base.html" %}
+{% block title %}{{ accion }} certificado{% endblock %}
 {% block content %}
-
-<style>
-    /* Contenedor principal */
-    .absence-form-container {
-        width: 100%;
-        max-width: 1000px;
-        margin: 0 auto;
-        padding: 15px;
-    }
-
-    /* Tarjeta del formulario */
-    .absence-form-card {
-        width: 100%;
-        border-radius: 10px;
-        overflow: hidden;
-    }
-
-    .absence-form-card .card-body {
-        padding: clamp(15px, 3vw, 30px);
-    }
-
-    /* Distribución Flexbox */
-    .absence-flex-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 20px;
-        margin-bottom: 20px;
-    }
-
-    .absence-flex-column {
-        flex: 1 1 calc(50% - 20px);
-        min-width: 0;
-    }
-
-    .absence-full-width {
-        flex: 1 1 100%;
-        min-width: 0;
-    }
-
-    /* Campos */
-    .absence-form-container input:not([type="checkbox"]),
-    .absence-form-container select,
-    .absence-form-container textarea {
-        width: 100%;
-        max-width: 100%;
-        box-sizing: border-box;
-    }
-
-    .absence-form-container textarea {
-        min-height: 110px;
-        resize: vertical;
-    }
-
-    .absence-form-container .form-label {
-        font-weight: 600;
-        margin-bottom: 7px;
-    }
-
-    /* Archivos adjuntos */
-    .absence-file-card {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        align-items: center;
-        gap: 12px;
-        padding: 15px;
-        margin-bottom: 12px;
-        background: #f8f9fa;
-        border: 1px solid #dee2e6;
-        border-radius: 8px;
-        min-width: 0;
-    }
-
-    .absence-file-info {
-        flex: 1 1 250px;
-        min-width: 0;
-        overflow-wrap: anywhere;
-    }
-
-    .absence-file-info a {
-        overflow-wrap: anywhere;
-    }
-
-    .absence-file-delete {
-        flex: 0 1 auto;
-    }
-
-    .absence-file-upload {
-        flex: 1 1 100%;
-        min-width: 0;
-    }
-
-    /* Botones */
-    .absence-form-actions {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 12px;
-        margin-top: 25px;
-    }
-
-    /* Adaptación a móviles */
-    @media (max-width: 576px) {
-
-        .absence-form-container {
-            padding: 8px;
-            margin-top: 10px;
-        }
-
-        .absence-form-card .card-body {
-            padding: 15px;
-        }
-
-        .absence-flex-row {
-            flex-direction: column;
-            gap: 15px;
-        }
-
-        .absence-flex-column {
-            flex: 1 1 100%;
-            width: 100%;
-        }
-
-        .absence-file-card {
-            flex-direction: column;
-            align-items: stretch;
-        }
-
-        .absence-file-info,
-        .absence-file-delete,
-        .absence-file-upload {
-            width: 100%;
-        }
-
-        .absence-form-actions {
-            flex-direction: column-reverse;
-            align-items: stretch;
-        }
-
-        .absence-form-actions .btn {
-            width: 100%;
-        }
-
-        .absence-form-container h4 {
-            font-size: 1.15rem;
-        }
-    }
-</style>
-
-<div class="absence-form-container">
-
-    <div class="card shadow absence-form-card">
-
-        <div class="card-header bg-primary text-white p-3">
-            <h4 class="mb-0">
-                <i class="bi bi-file-earmark-plus"></i>
-                Registrar Certificado de Ausencia
-            </h4>
-        </div>
-
-        <div class="card-body">
-
-            <form method="POST" enctype="multipart/form-data">
-                {% csrf_token %}
-
-                <!-- Empleado y motivo -->
-                <div class="absence-flex-row">
-
-                    <div class="absence-flex-column">
-                        <label class="form-label">Empleado / Legajo</label>
-                        {{ form.employee }}
-                    </div>
-
-                    <div class="absence-flex-column">
-                        <label class="form-label">Motivo</label>
-                        {{ form.reason }}
-                    </div>
-
-                </div>
-
-                <!-- Fechas -->
-                <div class="absence-flex-row">
-
-                    <div class="absence-flex-column">
-                        <label class="form-label">Fecha de Inicio</label>
-                        {{ form.start_date }}
-                    </div>
-
-                    <div class="absence-flex-column">
-                        <label class="form-label">Fecha de Fin</label>
-                        {{ form.end_date }}
-                    </div>
-
-                </div>
-
-                <!-- Observaciones -->
-                <div class="absence-flex-row">
-
-                    <div class="absence-full-width">
-                        <label class="form-label">Observaciones</label>
-                        {{ form.observations }}
-                    </div>
-
-                </div>
-
-                <hr class="my-4">
-
-                <!-- Archivos adjuntos -->
-                <div class="mb-3">
-
-                    <h5 class="mb-3">
-                        <i class="bi bi-paperclip"></i>
-                        Adjuntar Certificados (PDF / JPG / PNG)
-                    </h5>
-
-                    {{ formset.management_form }}
-
-                    {% for subform in formset %}
-
-                        <div class="absence-file-card">
-
-                            {{ subform.id }}
-
-                            {% if subform.instance.pk and subform.instance.file %}
-
-                                <!-- Archivo existente -->
-                                <div class="absence-file-info">
-
-                                    <strong>
-                                        <i class="bi bi-file-earmark-medical text-primary"></i>
-                                        Archivo actual:
-                                    </strong>
-
-                                    <a href="{{ subform.instance.file.url }}"
-                                       target="_blank"
-                                       rel="noopener noreferrer">
-                                        {{ subform.instance.filename }}
-                                    </a>
-
-                                </div>
-
-                                {% if subform.DELETE %}
-
-                                    <div class="absence-file-delete form-check text-danger">
-
-                                        {{ subform.DELETE }}
-
-                                        <label class="form-check-label fw-bold"
-                                               for="{{ subform.DELETE.id_for_label }}">
-
-                                            <i class="bi bi-trash"></i>
-                                            Eliminar este archivo
-
-                                        </label>
-
-                                    </div>
-
-                                {% endif %}
-
-                            {% endif %}
-
-                            <!-- Subir o reemplazar archivo -->
-                            <div class="absence-file-upload">
-
-                                <label class="form-label small text-muted">
-
-                                    {% if subform.instance.pk %}
-                                        Reemplazar archivo
-                                    {% else %}
-                                        Subir nuevo archivo
-                                    {% endif %}
-
-                                </label>
-
-                                {{ subform.file }}
-
-                            </div>
-
-                        </div>
-
-                    {% endfor %}
-
-                </div>
-
-                <!-- Acciones -->
-                <div class="absence-form-actions">
-
-                    <a href="{% url 'absence_list' %}"
-                       class="btn btn-secondary">
-
-                        <i class="bi bi-x-circle"></i>
-                        Cancelar
-
-                    </a>
-
-                    <button type="submit" class="btn btn-success">
-
-                        <i class="bi bi-save"></i>
-                        Guardar Certificado
-
-                    </button>
-
-                </div>
-
-            </form>
-
-        </div>
-
-    </div>
-
+<a class="crumb" href="{% url 'absence_list' %}">{% include "partials/icon.html" with name="left" %}Volver a Certificados</a>
+<div class="page-head">
+  <div>
+    <h1>{% if certificado %}Editar certificado de ausencia{% else %}Cargar certificado de ausencia{% endif %}</h1>
+    <p class="lead">Elegí a la persona, el tipo de licencia y el período, y adjuntá el certificado (PDF, JPG o PNG). El legajo se actualiza solo: queda una novedad por cada día hábil del período.</p>
+  </div>
+  <a class="btn ghost" href="{% url 'attendance_load' %}">{% include "partials/icon.html" with name="clock" %}Carga rápida de varios</a>
 </div>
 
-{% endblock %}
+<form method="post" enctype="multipart/form-data" class="card" data-once novalidate>
+  {% csrf_token %}
+  {% if form.non_field_errors %}
+  <div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>{{ form.non_field_errors }}</div></div>
+  {% elif form.errors %}
+  <div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>Revisá los campos marcados: hay datos que corregir.</div></div>
+  {% endif %}
 
+  <div class="form-grid">
+    <div class="wide">{% include "partials/field.html" with field=form.employee %}</div>
+    {% include "partials/field.html" with field=form.leave_type %}
+    {% include "partials/field.html" with field=form.start_date %}
+    {% include "partials/field.html" with field=form.end_date %}
+    <div class="wide">{% include "partials/field.html" with field=form.observations %}</div>
+  </div>
+
+  <h2 class="section-t">{% include "partials/icon.html" with name="file" %}Archivos del certificado</h2>
+  {% if certificado and certificado.documents.all %}
+  <div class="files sp" style="margin-top:0;margin-bottom:16px">
+    {% for doc in certificado.documents.all %}
+    <div class="file"><div>{% include "partials/icon.html" with name="file" %} <b>{{ doc.filename|truncatechars:40 }}</b></div>
+      <div class="row"><a class="btn ghost sm" href="{{ doc.file.url }}" target="_blank" rel="noopener">{% include "partials/icon.html" with name="eye" %}Abrir</a>
+        <label class="row small" style="gap:6px"><input type="checkbox" name="quitar" value="{{ doc.pk }}"> Quitar</label></div></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% include "partials/field.html" with field=form.archivos sin_asterisco=True %}
+
+  {% if form.reemplazar.value or form.non_field_errors %}
+  <div class="sp">{% include "partials/field.html" with field=form.reemplazar %}</div>
+  {% endif %}
+
+  <div class="actionbar">
+    <a class="btn ghost" href="{% url 'absence_list' %}">Cancelar</a>
+    {% if not certificado %}<button class="btn ghost" type="submit" name="otro" value="1">{% include "partials/icon.html" with name="plus" %}Guardar y cargar otro</button>{% endif %}
+    <button class="btn good" type="submit">{% include "partials/icon.html" with name="check" %}Guardar certificado</button>
+  </div>
+</form>
+{% endblock %}

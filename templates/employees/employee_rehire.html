@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Registrar reingreso{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'employee_detail' employee.pk %}">{% include "partials/icon.html" with name="left" %}Volver a la ficha</a>
+<div class="page-head">
+  <div>
+    <h1>Registrar reingreso: {{ employee.last_name }}, {{ employee.first_name }}</h1>
+    <p class="lead">La persona vuelve a la empresa. Su ingreso anterior queda guardado en el historial de ingresos y el legajo pasa a estar activo.</p>
+  </div>
+</div>
+
+<div class="card sp">
+  <h2>Ingreso que se archiva</h2>
+  <dl class="dl">
+    {% include "partials/dato.html" with label="Legajo" valor=employee.employee_leg %}
+    {% include "partials/dato.html" with label="Puesto" valor=employee.position %}
+    {% include "partials/dato.html" with label="Ingreso" valor=employee.hire_date|date:"d/m/Y" %}
+    {% include "partials/dato.html" with label="Egreso" valor=employee.termination_date|date:"d/m/Y" %}
+    {% include "partials/dato.html" with label="Motivo de baja" valor=employee.termination_reason_rel %}
+  </dl>
+</div>
+
+<form method="post" class="card sp" data-once novalidate>
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>{{ form.non_field_errors }}</div></div>{% endif %}
+  <h2>Nuevo ingreso</h2>
+  <div class="form-grid">
+    {% include "partials/field.html" with field=form.hire_date %}
+    {% include "partials/field.html" with field=form.employee_leg %}
+    {% include "partials/field.html" with field=form.position %}
+    <div class="wide">{% include "partials/field.html" with field=form.notes %}</div>
+  </div>
+  <div class="actionbar">
+    <a class="btn ghost" href="{% url 'employee_detail' employee.pk %}">Cancelar</a>
+    <button class="btn good" type="submit">{% include "partials/icon.html" with name="check" %}Registrar reingreso</button>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,43 @@
+<div class="card">
+  <div class="row between">
+    <h2 style="margin:0">Historial de ingresos</h2>
+    {% if puede_reingresar %}<a class="btn ghost sm" href="{% url 'employee_rehire' employee.pk %}">{% include "partials/icon.html" with name="plus" %}Registrar reingreso</a>{% endif %}
+  </div>
+  <p class="muted small" style="margin-top:8px">Cada vez que la persona ingresa a la empresa. Si vuelve después de una baja, se registra el reingreso: el ingreso que terminó queda guardado acá y el legajo se reactiva.{% if antiguedad_total %} Antigüedad sumando todos los ingresos: <b>{{ antiguedad_total }}</b>.{% endif %}</p>
+
+  <h3 class="grupo">Ingreso actual</h3>
+  <dl class="dl">
+    {% include "partials/dato.html" with label="Legajo" valor=employee.employee_leg %}
+    {% include "partials/dato.html" with label="Puesto" valor=employee.position %}
+    {% include "partials/dato.html" with label="Ingreso" valor=employee.hire_date|date:"d/m/Y" %}
+    <div><dt>Situación</dt><dd>{% if employee.is_active %}<span class="badge ok">Activo</span>{% if antiguedad %} <span class="muted small">{{ antiguedad }}</span>{% endif %}{% else %}<span class="badge err">Baja</span>{% endif %}</dd></div>
+    {% if employee.termination_date or not employee.is_active %}
+    {% include "partials/dato.html" with label="Egreso" valor=employee.termination_date|date:"d/m/Y" %}
+    {% include "partials/dato.html" with label="Motivo de baja" valor=employee.termination_reason_rel %}
+    {% if employee.termination_notes|lower != employee.termination_reason_rel.name|default:""|lower %}
+    {% include "partials/dato.html" with label="Detalle de la baja" valor=employee.termination_notes %}
+    {% endif %}
+    {% endif %}
+  </dl>
+
+  <h3 class="grupo">Ingresos anteriores <span class="badge mut">{{ periodos|length }}</span></h3>
+  {% if periodos %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Legajo de entonces</th><th>Puesto</th><th>Ingreso</th><th>Egreso</th><th>Motivo de baja</th><th>Observaciones</th></tr></thead>
+      <tbody>
+      {% for p in periodos %}
+        <tr>
+          <td class="nowrap">{{ p.employee_leg|default:"s/n" }}</td>
+          <td>{{ p.position|default:"—" }}</td>
+          <td class="nowrap">{{ p.hire_date|date:"d/m/Y"|default:"—" }}{% if p.duracion %}<small>{{ p.duracion }}</small>{% endif %}</td>
+          <td class="nowrap">{{ p.termination_date|date:"d/m/Y"|default:"—" }}</td>
+          <td>{{ p.termination_reason_rel|default:"—" }}{% if p.termination_notes and p.termination_notes|lower != p.termination_reason_rel.name|default:""|lower %}<small>{{ p.termination_notes }}</small>{% endif %}</td>
+          <td>{{ p.notes|default:""|linebreaksbr }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">No tiene ingresos anteriores: esta es su primera vez en la empresa.</p>{% endif %}
+</div>

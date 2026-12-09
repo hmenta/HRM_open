@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Novedades de asistencia{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Novedades de asistencia</h1>
+    <p class="lead">Llegadas tarde, vacaciones, enfermedad, trabajo remoto y demás novedades de todo el personal.</p>
+  </div>
+  <div class="row">
+    <a class="btn ghost" href="?{{ csv_qs }}">{% include "partials/icon.html" with name="download" %}Exportar a CSV</a>
+    <a class="btn" href="{% url 'attendance_load' %}">{% include "partials/icon.html" with name="plus" %}Cargar novedades</a>
+  </div>
+</div>
+
+{% for a in avisos %}<div class="alert warning" role="status">{% include "partials/icon.html" with name="alert" %}<div>{{ a }}</div></div>{% endfor %}
+
+<form class="filtros card" method="get" role="search">
+  <div class="f-persona">
+    <label for="q">Persona</label>
+    <div class="grow">{% include "partials/icon.html" with name="search" %}<input id="q" type="search" name="q" value="{{ filtros.q }}" placeholder="Nombre, apellido, legajo, DNI o CUIL"></div>
+  </div>
+  <div>
+    <label for="tipo">Tipo de novedad</label>
+    <select id="tipo" name="tipo" data-autosubmit>
+      <option value="">Todos los tipos</option>
+      <option value="sin"{% if filtros.tipo == 'sin' %} selected{% endif %}>Sin tipo</option>
+      {% for t in tipos %}<option value="{{ t.pk }}"{% if filtros.tipo == t.pk|stringformat:"s" %} selected{% endif %}>{{ t.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label for="cond">Condición</label>
+    <select id="cond" name="cond" data-autosubmit>
+      {% for valor, texto in condiciones %}<option value="{{ valor }}"{% if filtros.cond == valor %} selected{% endif %}>{{ texto }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label for="estado">Personal</label>
+    <select id="estado" name="estado" data-autosubmit>
+      <option value="">Activo y de baja</option>
+      <option value="activos"{% if filtros.estado == 'activos' %} selected{% endif %}>Solo activos</option>
+      <option value="bajas"{% if filtros.estado == 'bajas' %} selected{% endif %}>Solo bajas</option>
+    </select>
+  </div>
+  <div><label for="desde">Desde</label><input id="desde" type="date" name="desde" value="{{ filtros.desde }}"></div>
+  <div><label for="hasta">Hasta</label><input id="hasta" type="date" name="hasta" value="{{ filtros.hasta }}"></div>
+  <div class="f-botones"><button class="btn" type="submit">Filtrar</button>{% if hay_filtros %}<a class="btn ghost" href="{% url 'attendance_list' %}">Limpiar</a>{% endif %}</div>
+</form>
+
+<div class="chips sp" aria-label="Rangos de fechas">
+  <span class="muted small">Atajos:</span>
+  {% for texto, qs in atajos %}<a class="chip" href="?{{ qs }}">{{ texto }}</a>{% endfor %}
+</div>
+
+{% if totales %}
+<div class="card sp">
+  <h3 class="grupo" style="margin-top:0">Por tipo de novedad <span class="muted small">· {{ total_sin_tipo }} en total (tocá un tipo para filtrar)</span></h3>
+  <div class="chips">
+    {% for t in totales %}<a class="chip{% if t.activo %} on{% endif %}" href="{{ t.url }}">{% if t.color %}<span class="dot" style="background:{{ t.color }}"></span>{% endif %}{{ t.nombre }} <i>{{ t.n }}</i></a>{% endfor %}
+    {% if hay_mas_tipos %}<span class="muted small">y más tipos: usá el filtro «Tipo de novedad».</span>{% endif %}
+  </div>
+</div>
+{% endif %}
+
+<div class="card flush sp">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Fecha</th><th>Legajo</th><th>Persona</th><th>Tipo</th><th>Entrada / salida</th><th>Marcas</th><th>Comentario</th><th>Comprobantes</th></tr></thead>
+      <tbody>
+      {% for r in page %}
+        <tr>
+          <td class="nowrap">{{ r.date|date:"D d/m/Y" }}</td>
+          <td class="nowrap">{{ r.employee.employee_leg|default:"—" }}</td>
+          <td><a href="{% url 'employee_section' r.employee.pk 'asistencia' %}?anio={{ r.date.year }}">{{ r.employee.last_name }}, {{ r.employee.first_name }}</a></td>
+          <td>{% if r.leave_type %}<span class="tipo">{% if r.color %}<span class="dot" style="background:{{ r.color }}"></span>{% endif %}{{ r.leave_type.name }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td class="nowrap">{% if r.time_in or r.time_out %}{{ r.time_in|time:"H:i"|default:"—" }} a {{ r.time_out|time:"H:i"|default:"—" }}{% if r.hours %}<small>{{ r.hours }} h</small>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>{% if r.absence %}<span class="badge err">Ausencia</span> {% endif %}{% if r.late_arrival %}<span class="badge warn">Tarde</span> {% endif %}{% if r.early_departure %}<span class="badge warn">Se retiró antes</span>{% endif %}</td>
+          <td>{{ r.comments|default:"" }}</td>
+          <td>{% for c in r.comprobantes %}{% include "partials/archivo.html" with url=c.url en_pantalla=c.en_pantalla nombre=c.nombre|truncatechars:16 %} {% endfor %}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="8"><div class="empty"><b>No hay novedades para mostrar</b>{% if hay_filtros %}Probá con otros filtros.{% else %}Todavía no se cargaron novedades.{% endif %}</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.paginator.count %}<div class="count">{{ page.paginator.count }} novedad{{ page.paginator.count|pluralize:",es" }}</div>{% endif %}
+  {% include "partials/pager.html" %}
+</div>
+{% endblock %}

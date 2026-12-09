@@ -1,7 +1,64 @@
-﻿{% extends "dashboard.html" %}
-
-{% block title %}HRM Open{% endblock %}
-
-{% block content %}
-{% block page_content %}{% endblock %}
+{% load static %}<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>{% block title %}Recursos Humanos{% endblock %} · Cronon</title>
+  <link rel="icon" type="image/png" href="{% static 'rrhh/img/favicon.png' %}">
+  <link rel="stylesheet" href="{% static 'rrhh/css/rrhh.css' %}">
+  <link rel="stylesheet" href="{% static 'rrhh/css/pantallas.css' %}">
+  <link rel="stylesheet" href="{% static 'rrhh/css/tema.css' %}">
+</head>
+<body>
+<a class="skip" href="#main">Saltar al contenido</a>
+{% block topbar %}
+<header class="topbar">
+  <a class="brand" href="{% url 'dashboard' %}" title="Ir al inicio de Recursos Humanos">
+    <img src="{% static 'rrhh/img/logo.png' %}" alt="Cronon">
+    <b>Recursos Humanos<small>Uso interno</small></b>
+  </a>
+  <nav class="nav" aria-label="Secciones">
+    {% with ruta=request.path %}
+    <a href="{% url 'dashboard' %}"{% if request.resolver_match.url_name == 'dashboard' %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="home" %}Inicio</a>
+    <a href="{% url 'employee_list' %}"{% if '/employees/' in ruta or '/employee/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="users" %}Legajos</a>
+    <a href="{% url 'attendance_list' %}"{% if '/novedades/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="clock" %}Novedades</a>
+    <a href="{% url 'expense_list' %}"{% if '/viaticos/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="wallet" %}Viáticos</a>
+    <a href="{% url 'absence_list' %}"{% if '/absences/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="doc" %}Certificados</a>
+    {% if rec_acceso %}
+    <a href="{% url 'recruitment:position_list' %}"{% if '/recruitment/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="users" %}Reclutamiento</a>
+    {% endif %}
+    {% if perms.core.view_reports %}
+    <a href="{% url 'reports' %}"{% if '/reportes/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="chart" %}Reportes</a>
+    {% endif %}
+    {% if perms.employees.add_employee %}
+    <a href="{% url 'import_home' %}"{% if '/importar/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="upload" %}Importar datos</a>
+    {% endif %}
+    {% endwith %}
+  </nav>
+  <div class="who">
+    <a class="back" href="{{ portal_url }}" title="Volver al Portal de Servicio">{% include "partials/icon.html" with name="left" %}Portal de Servicio</a>
+    {% if request.user.is_authenticated %}
+    <span class="name">{{ request.user.get_full_name|default:request.user.username }}</span>
+    {% if request.user.is_staff %}<a class="back" href="{% url 'admin:index' %}" target="_blank" rel="noopener" title="Administración de usuarios y catálogos">Administración</a>{% endif %}
+    <form action="{% url 'logout' %}" method="post">{% csrf_token %}<button class="btn ghost sm" type="submit">{% include "partials/icon.html" with name="logout" %}Salir</button></form>
+    {% endif %}
+  </div>
+</header>
 {% endblock %}
+{% block main %}
+<main id="main" class="wrap">
+  {% for m in messages %}
+  <div class="alert {{ m.tags }}" role="{% if m.tags == 'error' %}alert{% else %}status{% endif %}">
+    {% if m.tags == 'success' %}{% include "partials/icon.html" with name="ok" %}{% elif m.tags == 'error' or m.tags == 'warning' %}{% include "partials/icon.html" with name="alert" %}{% else %}{% include "partials/icon.html" with name="info" %}{% endif %}
+    <div>{{ m }}</div>
+  </div>
+  {% endfor %}
+  {% block content %}{% endblock %}
+</main>
+{% endblock %}
+<script src="{% static 'rrhh/js/fondo.js' %}" defer></script>
+<script src="{% static 'rrhh/js/rrhh.js' %}" defer></script>
+<script src="{% static 'rrhh/js/pantallas.js' %}" defer></script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+<div class="card">
+  <h2>Datos laborales</h2>
+  <dl class="dl">
+    {% include "partials/dato.html" with label="Nº de legajo" valor=employee.employee_leg %}
+    {% include "partials/dato.html" with label="Puesto" valor=employee.position %}
+    {% include "partials/dato.html" with label="Área" valor=employee.area_rel %}
+    {% include "partials/dato.html" with label="Sector" valor=employee.sector_rel %}
+    {% include "partials/dato.html" with label="Fecha de ingreso" valor=employee.hire_date|date:"d/m/Y" %}
+    {% include "partials/dato.html" with label="Antigüedad en este ingreso" valor=antiguedad %}
+    {% include "partials/dato.html" with label="Tipo de contratación" valor=employee.hiring_type %}
+    {% include "partials/dato.html" with label="Obra social" valor=employee.social_work_rel %}
+    {% include "partials/dato.html" with label="Convenio" valor=employee.agreement_rel %}
+    <div><dt>Estado</dt><dd>{% if employee.is_active %}<span class="badge ok">Activo</span>{% else %}<span class="badge err">Baja</span>{% endif %}</dd></div>
+    {% if not employee.is_active or employee.termination_date %}
+    {% include "partials/dato.html" with label="Fecha de egreso" valor=employee.termination_date|date:"d/m/Y" %}
+    {% include "partials/dato.html" with label="Motivo de baja" valor=employee.termination_reason_rel %}
+    {% if employee.termination_notes|lower != employee.termination_reason_rel.name|default:""|lower %}
+    {% include "partials/dato.html" with label="Detalle de la baja" valor=employee.termination_notes %}
+    {% endif %}
+    {% endif %}
+  </dl>
+</div>
+
+<div class="card">
+  <h2>Datos personales</h2>
+  <dl class="dl">
+    {% include "partials/dato.html" with label="DNI" valor=employee.dni %}
+    {% include "partials/dato.html" with label="CUIL / NIF" valor=employee.cuil %}
+    {% include "partials/dato.html" with label="Sexo" valor=employee.get_sex_display %}
+    <div><dt>Fecha de nacimiento</dt><dd>{% if employee.birth_date %}{{ employee.birth_date|date:"d/m/Y" }}{% if edad is not None %} <span class="muted">({{ edad }} años)</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+    {% include "partials/dato.html" with label="País de nacimiento" valor=employee.birth_country %}
+    {% include "partials/dato.html" with label="Estado civil" valor=employee.marital_status %}
+    <div><dt>Registro de conducir</dt><dd>{% if employee.driver_license is None %}<span class="muted">—</span>{% elif employee.driver_license %}Sí{% if employee.driver_license_class %} · clase {{ employee.driver_license_class }}{% endif %}{% else %}No{% endif %}</dd></div>
+    {% include "partials/dato.html" with label="Contacto de emergencia" valor=employee.emergency_contact %}
+  </dl>
+</div>
+
+<div class="grid c2">
+  <div class="card">
+    <h2>Contacto</h2>
+    <dl class="dl one">
+      <div><dt>Correo</dt><dd>{% if employee.email %}<a href="mailto:{{ employee.email }}">{{ employee.email }}</a>{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+      {% include "partials/dato.html" with label="Teléfono" valor=employee.phone %}
+      {% include "partials/dato.html" with label="Celular" valor=employee.mobile_phone %}
+    </dl>
+  </div>
+  <div class="card">
+    <h2>Domicilio</h2>
+    {% if employee.street or employee.city %}
+    <p>{{ employee.street|default:"" }} {{ employee.street_number|default:"" }}{% if employee.floor %} · Piso {{ employee.floor }}{% endif %}{% if employee.apartment %} · Dpto. {{ employee.apartment }}{% endif %}<br>
+    {{ employee.city|default:"" }}{% if employee.postal_code %} (CP {{ employee.postal_code }}){% endif %}{% if employee.state %}, {{ employee.state }}{% endif %}</p>
+    {% else %}<p class="muted">Sin domicilio cargado.</p>{% endif %}
+  </div>
+</div>
+
+{% if reingresos %}
+<div class="alert info">{% include "partials/icon.html" with name="info" %}<div>Esta persona ingresó {{ reingresos|add:1 }} veces a la empresa. Los ingresos anteriores están en <a href="{% url 'employee_section' employee.pk 'ingresos' %}">Historial de ingresos</a>.</div></div>
+{% endif %}

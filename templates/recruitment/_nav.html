@@ -1,0 +1,6 @@
+<div class="chips row sp" style="gap:8px;margin-bottom:18px">
+  <a class="chip{% if seccion == 'tablero' %} on{% endif %}" href="{% url 'recruitment:kanban_board' %}">Tablero</a>
+  <a class="chip{% if seccion == 'busquedas' %} on{% endif %}" href="{% url 'recruitment:position_list' %}">Búsquedas</a>
+  <a class="chip{% if seccion == 'postulantes' %} on{% endif %}" href="{% url 'recruitment:candidate_list' %}">Postulantes</a>
+  {% if portal_habilitado %}<a class="chip" href="{% url 'recruitment:portal_apply' %}" title="Formulario público de postulación">Portal de empleo</a>{% endif %}
+</div>

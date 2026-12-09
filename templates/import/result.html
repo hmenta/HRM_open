@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Resultado de la importación{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'import_home' %}">{% include "partials/icon.html" with name="left" %}Importar datos</a>
+<div class="page-head">
+  <div>
+    <h1>Importación terminada</h1>
+    <p class="lead">{{ job.filename }} · {{ job.applied_at|date:"d/m/Y H:i" }}{% if job.created_by %} · cargó {{ job.created_by.get_full_name|default:job.created_by.username }}{% endif %}</p>
+  </div>
+</div>
+
+{% include "import/_steps.html" with paso=4 %}
+
+<div class="tiles">
+  <div class="tile ok"><b>{{ conteo.nuevo }}</b><span>Creados</span></div>
+  <div class="tile info"><b>{{ conteo.actualiza }}</b><span>Actualizados</span></div>
+  <div class="tile"><b>{{ conteo.igual }}</b><span>Sin cambios</span></div>
+  <div class="tile"><b>{{ conteo.omitida }}</b><span>Salteados</span></div>
+  <div class="tile err"><b>{{ conteo.error }}</b><span>Con errores</span></div>
+</div>
+
+{% if resumen.catalogos_creados %}
+<div class="alert info">
+  {% include "partials/icon.html" with name="info" %}
+  <div>Se crearon estos datos nuevos:
+    <ul>{% for tipo, nombres in resumen.catalogos_creados.items %}<li><b>{{ tipo }}:</b> {{ nombres|join:", " }}</li>{% endfor %}</ul>
+  </div>
+</div>
+{% endif %}
+
+{% if conteo.error %}
+<div class="card flush">
+  <div style="padding:20px 24px 4px">
+    <div class="row between">
+      <h2 style="margin:0">Filas que no se importaron</h2>
+      <a class="btn sm" href="{% url 'import_errors' job.pk %}">{% include "partials/icon.html" with name="download" %}Descargar para corregir</a>
+    </div>
+    <p class="muted small" style="margin:8px 0 0">El archivo descargado trae el motivo de cada error. Corregilo y volvé a subirlo: lo que ya se importó no se duplica.</p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Fila</th><th>Persona</th><th>Qué corregir</th></tr></thead>
+      <tbody>
+      {% for e in errores %}
+        <tr><td class="nowrap">{{ e.nro }}</td><td>{{ e.etiqueta }}</td><td><ul class="msgs">{% for m in e.mensajes %}<li class="e">✕ {{ m }}</li>{% endfor %}</ul></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if resumen.errores_total > errores|length %}<div class="count">Se muestran las primeras {{ errores|length }} de {{ resumen.errores_total }}. El archivo descargable tiene todas.</div>{% endif %}
+</div>
+{% else %}
+<div class="alert success">{% include "partials/icon.html" with name="ok" %}<div>Todas las filas se procesaron sin errores.</div></div>
+{% endif %}
+
+<div class="actionbar">
+  <a class="btn ghost" href="{% url 'import_home' %}">Importar otro archivo</a>
+  <a class="btn" href="{% if job.kind == 'employees' %}{% url 'employee_list' %}{% else %}{% url 'absence_list' %}{% endif %}">Ver {{ tipo_nombre }} {% include "partials/icon.html" with name="right" %}</a>
+</div>
+{% endblock %}

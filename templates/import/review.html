@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Revisar importación{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'import_columns' job.pk %}">{% include "partials/icon.html" with name="left" %}Volver a las columnas</a>
+<div class="page-head">
+  <div>
+    <h1>Revisá antes de importar</h1>
+    <p class="lead">{{ job.filename }} · {{ conteo.total }} fila{{ conteo.total|pluralize }} de {{ tipo_nombre }}. Esto es una simulación: <b style="color:var(--tx)">todavía no se guardó nada</b>.</p>
+  </div>
+</div>
+
+{% include "import/_steps.html" with paso=3 %}
+
+<div class="tiles">
+  {% for clave, texto, cls, n in estados %}
+  <a class="tile {{ cls }}{% if estado == clave %} on{% endif %}" href="?estado={{ clave }}" aria-label="Ver solo: {{ texto }}"><b>{{ n }}</b><span>{{ texto }}</span></a>
+  {% endfor %}
+</div>
+{% if estado %}<p class="small"><a href="?">Ver todas las filas</a></p>{% endif %}
+
+{% if conteo.error %}
+<div class="alert {% if detener %}error{% else %}warning{% endif %}" role="alert">
+  {% include "partials/icon.html" with name="alert" %}
+  <div>
+    Hay <b>{{ conteo.error }}</b> fila{{ conteo.error|pluralize }} con errores.
+    {% if detener %}Como elegiste no importar nada si hay errores, <b>no se guardará ninguna fila</b> hasta que las corrijas.
+    {% else %}Se van a saltear: se importan solo las filas correctas.{% endif %}
+    <a href="{% url 'import_errors' job.pk %}">Descargar las filas con errores</a> para corregirlas y volver a subirlas.
+  </div>
+</div>
+{% endif %}
+
+{% if plan.catalogos_nuevos %}
+<div class="alert info">
+  {% include "partials/icon.html" with name="info" %}
+  <div>Se van a crear estos datos que todavía no existen:
+    <ul>{% for tipo, nombres in plan.catalogos_nuevos.items %}<li><b>{{ tipo }}:</b> {{ nombres|join:", " }}</li>{% endfor %}</ul>
+  </div>
+</div>
+{% endif %}
+
+<div class="card flush">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Fila</th><th>Persona</th><th>Resultado</th><th>Detalle</th></tr></thead>
+      <tbody>
+      {% for f in page %}
+        <tr>
+          <td class="nowrap">{{ f.nro }}</td>
+          <td>{{ f.etiqueta }}</td>
+          <td>
+            {% if f.estado == 'nuevo' %}<span class="badge ok">Se crea</span>
+            {% elif f.estado == 'actualiza' %}<span class="badge info">Se actualiza</span>
+            {% elif f.estado == 'igual' %}<span class="badge mut">Sin cambios</span>
+            {% elif f.estado == 'omitida' %}<span class="badge mut">Se saltea</span>
+            {% else %}<span class="badge err">Error</span>{% endif %}
+          </td>
+          <td>
+            {% if f.errores or f.avisos or f.cambios %}
+            <ul class="msgs">
+              {% for m in f.errores %}<li class="e">✕ {{ m }}</li>{% endfor %}
+              {% for m in f.avisos %}<li class="w">! {{ m }}</li>{% endfor %}
+              {% for campo, antes, despues in f.cambios %}<li class="c"><b>{{ campo }}:</b> {{ antes }} → {{ despues }}</li>{% endfor %}
+            </ul>
+            {% else %}<span class="muted small">—</span>{% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="4"><div class="empty"><b>No hay filas para mostrar</b></div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "partials/pager.html" %}
+</div>
+
+<div class="actionbar">
+  <div class="row">
+    <a class="btn ghost" href="{% url 'import_columns' job.pk %}">{% include "partials/icon.html" with name="left" %}Cambiar columnas u opciones</a>
+    <button class="btn ghost" type="submit" form="cancelar" data-confirm="¿Descartar este archivo?">Cancelar importación</button>
+  </div>
+  <form method="post" action="{% url 'import_apply' job.pk %}" data-once data-confirm="Se van a guardar {{ a_importar }} fila{{ a_importar|pluralize }} en la base de datos. ¿Continuar?">
+    {% csrf_token %}
+    <button class="btn good" type="submit"{% if not a_importar or detener and conteo.error %} disabled{% endif %}>{% include "partials/icon.html" with name="check" %}Importar {{ a_importar }} fila{{ a_importar|pluralize }}</button>
+  </form>
+</div>
+<form id="cancelar" method="post" action="{% url 'import_cancel' job.pk %}">{% csrf_token %}</form>
+{% endblock %}

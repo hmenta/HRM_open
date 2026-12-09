@@ -1,0 +1,13 @@
+{% for h in f.hidden_fields %}{{ h }}{% endfor %}
+{% if f.non_field_errors %}<div class="errs" role="alert" style="color:var(--err)">{{ f.non_field_errors|join:" " }}</div>{% endif %}
+<div class="form-grid">
+  {% include "partials/field.html" with field=f.relationship sin_asterisco=True %}
+  {% include "partials/field.html" with field=f.full_name sin_asterisco=True %}
+  {% include "partials/field.html" with field=f.birth_date sin_asterisco=True %}
+  {% include "partials/field.html" with field=f.document_type sin_asterisco=True %}
+  {% include "partials/field.html" with field=f.document_number sin_asterisco=True %}
+  {% include "partials/field.html" with field=f.alive sin_asterisco=True %}
+  {% include "partials/field.html" with field=f.anses sin_asterisco=True %}
+  {% if f.in_health_plan %}{% include "partials/field.html" with field=f.in_health_plan sin_asterisco=True %}{% endif %}
+  {% if f.DELETE %}<div class="field check"><label><input type="checkbox" name="{{ f.DELETE.html_name }}" id="{{ f.DELETE.id_for_label }}"{% if f.DELETE.value %} checked{% endif %}> Quitar este familiar</label></div>{% endif %}
+</div>

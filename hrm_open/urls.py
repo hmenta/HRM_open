@@ -1,89 +1,33 @@
-﻿from django.contrib import admin
-from django.urls import path, include
-
-from django.conf import settings
-from django.conf.urls.static import static
-
-from employees.views import (
-    dashboard_view,
-    employee_list_view,
-    employee_create_view,
-    employee_update_view,
-    employee_detail_view,
-)
-from recruitment.views import portal_apply, portal_thanks
-
+from django.contrib import admin
 from django.contrib.auth import views as auth_views
+from django.urls import include, path
+from django.views.generic import RedirectView
 
-from accounts.views import (
-    user_list_view,
-    user_create_view,
-    user_update_view,
-    user_toggle_active_view,
-)
+from accounts.views import LoginSeguro
+from employees.views import media_view
+
+admin.site.site_header = 'Recursos Humanos · Administración'
+admin.site.site_title = 'RRHH Cronon'
+admin.site.index_title = 'Administración'
 
 urlpatterns = [
+    # El ingreso al panel de administración pasa por la misma pantalla de ingreso (con freno a los intentos de clave)
+    path('admin/login/', RedirectView.as_view(pattern_name='login', query_string=True)),
     path('admin/', admin.site.urls),
 
     # Autenticación
-    path('accounts/login/', auth_views.LoginView.as_view(template_name='accounts/login.html'), name='login'),
+    path('accounts/login/', LoginSeguro.as_view(), name='login'),
     path('accounts/logout/', auth_views.LogoutView.as_view(), name='logout'),
 
-    path(
-        'password-reset/',
-        auth_views.PasswordResetView.as_view(
-            template_name='accounts/password_reset_form.html',
-            email_template_name='accounts/password_reset_email.html',
-            subject_template_name='accounts/password_reset_subject.txt',
-            success_url='/password-reset/done/',
-        ),
-        name='password_reset',
-    ),
-    path(
-        'password-reset/done/',
-        auth_views.PasswordResetDoneView.as_view(
-            template_name='accounts/password_reset_done.html',
-        ),
-        name='password_reset_done',
-    ),
-    path(
-        'reset/<uidb64>/<token>/',
-        auth_views.PasswordResetConfirmView.as_view(
-            template_name='accounts/password_reset_confirm.html',
-            success_url='/reset/done/',
-        ),
-        name='password_reset_confirm',
-    ),
-    path(
-        'reset/done/',
-        auth_views.PasswordResetCompleteView.as_view(
-            template_name='accounts/password_reset_complete.html',
-        ),
-        name='password_reset_complete',
-    ),
+    # Archivos subidos: solo con sesión iniciada (no se publican como archivos estáticos)
+    path('media/<path:path>', media_view, name='media'),
 
-    path('', dashboard_view, name='dashboard'),
-
-    path('users/', user_list_view, name='user_list'),
-    path('users/nuevo/', user_create_view, name='user_create'),
-    path('users/editar/<int:pk>/', user_update_view, name='user_update'),
-    path('users/<int:pk>/toggle-activo/', user_toggle_active_view, name='user_toggle_active'),
-
-    path('employees/', employee_list_view, name='employee_list'),
-    path('employees/nuevo/', employee_create_view, name='employee_create'),
-    path('employees/editar/<int:pk>/', employee_update_view, name='employee_update'),
-    path('employees/ver/<int:pk>/', employee_detail_view, name='employee_detail'),
-
+    # Reclutamiento (búsquedas, postulantes y tablero de selección)
     path('recruitment/', include('recruitment.urls')),
 
-    # Portal público de candidatos (frontend separado del HRM)
-    path('empleo/', portal_apply, name='empleo_apply'),
-    path('empleo/gracias/', portal_thanks, name='empleo_thanks'),
-
-    path('', include('accounts.urls')),
+    # Reportes (permiso core.view_reports)
     path('', include('core.urls')),
+
+    # El resto de las pantallas está en la app 'employees'
     path('', include('employees.urls')),
 ]
-
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

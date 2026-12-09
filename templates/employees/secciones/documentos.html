@@ -1,0 +1,24 @@
+<div class="card">
+  <div class="row between">
+    <h2 style="margin:0">Documentación{% if total %} <span class="muted small">· {{ total }} archivo{{ total|pluralize }}</span>{% endif %}</h2>
+    <a class="btn ghost sm" href="{% url 'employee_update' employee.pk %}#documentos">{% include "partials/icon.html" with name="plus" %}Agregar documento</a>
+  </div>
+  <p class="muted small sp" style="margin-top:8px">Los PDF y las imágenes (JPG, PNG) se abren en el navegador; los demás formatos se descargan.</p>
+  {% for g in grupos %}
+  <h3 class="grupo">{{ g.tipo }} <span class="badge mut">{{ g.docs|length }}</span></h3>
+  <div class="files">
+    {% for doc in g.docs %}
+    <div class="file">
+      <div>{% include "partials/icon.html" with name="file" %} <b>{{ doc.title }}</b>
+        <small>{% if doc.document_date %}Fecha del documento: {{ doc.document_date|date:"d/m/Y" }}{% else %}Cargado el {{ doc.uploaded_at|date:"d/m/Y" }}{% endif %}{% if doc.ext %} · {{ doc.ext }}{% endif %}</small></div>
+      <div class="row">
+        {% include "partials/archivo.html" with url=doc.document.url en_pantalla=doc.en_pantalla %}
+        {% if doc.en_pantalla %}<a class="btn ghost sm" href="{{ doc.document.url }}" download>{% include "partials/icon.html" with name="download" %}Descargar</a>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% empty %}
+  <p class="muted sp">No hay documentos adjuntos en este legajo.</p>
+  {% endfor %}
+</div>

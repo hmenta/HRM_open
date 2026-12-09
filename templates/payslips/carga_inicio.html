@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Cargar recibos de sueldo{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'dashboard' %}">{% include "partials/icon.html" with name="left" %}Inicio</a>
+<div class="page-head">
+  <div>
+    <h1>Cargar recibos de sueldo</h1>
+    <p class="lead">Subí los PDF de una liquidación (sueltos o en un ZIP). Antes de guardar nada vas a ver a quién se asigna cada archivo y por qué, y podés corregirlo a mano.</p>
+  </div>
+</div>
+
+{% include "payslips/_steps.html" with paso=1 %}
+
+<div class="grid c2" style="align-items:start">
+  <form class="card" method="post" action="{% url 'payslip_load_upload' %}" enctype="multipart/form-data" data-once novalidate>
+    {% csrf_token %}
+    <h2>1. Elegí la liquidación y los archivos</h2>
+    {% if form.errors %}<div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>Revisá los campos marcados.</div></div>{% endif %}
+    <div class="form-grid">
+      {% include "partials/field.html" with field=form.year %}
+      {% include "partials/field.html" with field=form.month %}
+      <div class="wide">{% include "partials/field.html" with field=form.label %}</div>
+    </div>
+    <div class="drop sp" data-drop>
+      {% include "partials/icon.html" with name="upload" %}
+      <b>Elegí los PDF o un ZIP</b>
+      <input type="file" name="archivos" id="{{ form.archivos.id_for_label }}" accept=".pdf,.zip,application/pdf,application/zip" multiple required aria-label="Recibos en PDF o ZIP">
+      <span class="muted small">PDF de hasta {{ max_mb }} MB cada uno; ZIP de hasta {{ max_zip_mb }} MB. Hasta {{ max_archivos }} archivos por tanda.</span>
+    </div>
+    {% if form.archivos.errors %}<div class="errs" role="alert" style="color:var(--err);margin-top:8px">{{ form.archivos.errors|join:" " }}</div>{% endif %}
+    <div class="sp">{% include "partials/field.html" with field=form.replace %}</div>
+    <div class="actionbar"><span class="muted small">Todavía no se guarda nada.</span><button class="btn" type="submit">Subir y revisar {% include "partials/icon.html" with name="right" %}</button></div>
+  </form>
+
+  <div class="card">
+    <h2>Cómo se asigna cada recibo</h2>
+    <p class="muted">El sistema lee <b style="color:var(--tx)">solo el nombre del archivo</b> y busca coincidencias exactas:</p>
+    <ul class="muted" style="padding-left:20px;margin:0 0 16px">
+      <li><b style="color:var(--tx)">DNI:</b> 7 u 8 números juntos, con o sin puntos (<code>30111222.pdf</code>, <code>30.111.222_marzo.pdf</code>).</li>
+      <li><b style="color:var(--tx)">CUIL:</b> 11 números, con o sin guiones (<code>20-30111222-4.pdf</code>).</li>
+      <li><b style="color:var(--tx)">Legajo:</b> solo con la palabra «leg» o «legajo» delante (<code>leg101.pdf</code>, <code>legajo_101.pdf</code>). También se reconocen los números de legajo de ingresos anteriores.</li>
+      <li>Si el dato coincide con <b style="color:var(--tx)">varias personas</b>, con <b style="color:var(--tx)">ninguna</b> o hay <b style="color:var(--tx)">dos archivos para la misma persona</b>, queda sin asignar para que lo resuelvas a mano. Nunca se adivina por parte del nombre ni por números sueltos.</li>
+      <li>Cada PDF se revisa por dentro (que sea un PDF de verdad). Un ZIP puede traer carpetas: solo se leen los PDF.</li>
+      <li>No se manda ningún correo a las personas.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="card flush sp">
+  <div style="padding:20px 24px 4px"><h2>Cargas recientes</h2></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Fecha</th><th>Liquidación</th><th>Estado</th><th>Cargó</th><th class="r"></th></tr></thead>
+      <tbody>
+      {% for t in tandas %}
+        <tr>
+          <td class="nowrap">{{ t.created_at|date:"d/m/Y H:i" }}</td>
+          <td>{{ t.label }}<small>{{ t.period|date:"F \d\e Y" }}</small></td>
+          <td>
+            {% if t.status == 'applied' %}<span class="badge ok">Aplicada</span><small>{{ t.summary.creados|default:0 }} nuevos · {{ t.summary.reemplazados|default:0 }} reemplazados</small>
+            {% elif t.status == 'uploaded' %}<span class="badge warn">En revisión</span>
+            {% else %}<span class="badge mut">Cancelada</span>{% endif %}
+          </td>
+          <td>{{ t.created_by.get_full_name|default:t.created_by.username|default:"—" }}</td>
+          <td class="r">
+            {% if t.status == 'applied' %}<a class="btn ghost sm" href="{% url 'payslip_load_result' t.pk %}">Ver resultado</a>
+            {% elif t.status == 'uploaded' %}<a class="btn ghost sm" href="{% url 'payslip_load_review' t.pk %}">Continuar</a>{% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5"><div class="empty"><b>Todavía no se cargó nada</b>Subí los recibos de la primera liquidación para empezar.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

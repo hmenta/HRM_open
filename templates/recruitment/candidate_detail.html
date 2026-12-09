@@ -1,234 +1,135 @@
-﻿{% extends "recruitment/base.html" %}
-
+{% extends "base.html" %}
 {% block title %}{{ candidate }}{% endblock %}
-
-{% block recruitment_content %}
-<a href="{% url 'recruitment:candidate_list' %}" class="small text-decoration-none">← Volver a postulantes</a>
-
-<div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mt-2 mb-3">
-  <div>
-    <h1 class="h3 mb-1">{{ candidate }}</h1>
-    <div class="text-muted">{{ candidate.current_title|default:"Sin puesto actual" }} · {{ candidate.email }}</div>
-  </div>
-
-  <div class="d-inline-flex flex-wrap align-items-stretch gap-2">
-    <!-- Importar / Procesar CV ya adjunto con IA -->
-    {% if can_manage_recruitment and candidate.cv_file and candidate.cv_file.name %}
-      <form method="post"
-            action="{% url 'recruitment:candidate_parse_cv' candidate.pk %}"
-            class="m-0 d-inline-flex align-items-stretch">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-outline-success btn-sm d-inline-flex align-items-center">
-          Importar CV con IA
-        </button>
-      </form>
-    {% endif %}
-
-    <!-- Descargar CV -->
-    {% if candidate.cv_file and candidate.cv_file.name %}
-      <a href="{% url 'recruitment:candidate_cv' candidate.pk %}"
-         class="btn btn-outline-primary btn-sm d-inline-flex align-items-center"
-         style="height: 34px; white-space: nowrap;">
-        Descargar CV
-      </a>
-    {% endif %}
-
-    <!-- Editar Perfil (subir/reemplazar/eliminar CV sin ejecutar IA) -->
-    {% if can_manage_recruitment %}
-      <a href="{% url 'recruitment:candidate_edit' candidate.pk %}"
-         class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center"
-         style="height: 34px; white-space: nowrap;">
-        Editar Perfil
-      </a>
-
-      <!-- Eliminar Postulante -->
-      <form method="post"
-            action="{% url 'recruitment:candidate_delete' candidate.pk %}"
-            class="m-0 d-inline-flex align-items-stretch"
-            onsubmit="return confirm('¿Eliminar permanentemente a {{ candidate }} de la lista de postulantes? Esta acción no se puede deshacer.');">
-        {% csrf_token %}
-        <button type="submit"
-                class="btn btn-outline-danger btn-sm d-inline-flex align-items-center"
-                style="height: 34px; white-space: nowrap;">
-          Eliminar
-        </button>
-      </form>
-    {% endif %}
+{% block content %}
+<a class="crumb" href="{% url 'recruitment:candidate_list' %}">{% include "partials/icon.html" with name="left" %}Volver a Postulantes</a>
+<div class="page-head">
+  <div><h1>{{ candidate }}</h1><p class="lead">{{ candidate.current_title|default:"Sin puesto actual" }} · {{ candidate.email }}</p></div>
+  <div class="row">
+    {% if candidate.cv_file %}<a class="btn ghost" href="{% url 'recruitment:candidate_cv' candidate.pk %}">{% include "partials/icon.html" with name="file" %}Descargar CV</a>{% endif %}
+    {% if rec_edita %}<a class="btn ghost" href="{% url 'recruitment:candidate_edit' candidate.pk %}">{% include "partials/icon.html" with name="edit" %}Editar</a>{% endif %}
+    {% if rec_borra %}<a class="btn ghost" href="{% url 'recruitment:candidate_delete' candidate.pk %}">Eliminar</a>{% endif %}
   </div>
 </div>
 
-<!-- Datos del Postulante / Candidato -->
-<div class="row g-4">
-  <div class="col-lg-7">
-    <div class="card shadow-sm mb-4">
-      <div class="card-header bg-white fw-semibold">Datos del postulante</div>
-      <div class="card-body">
-        <dl class="row mb-0">
-          <dt class="col-sm-4">Teléfono</dt><dd class="col-sm-8">{{ candidate.phone|default:"—" }}</dd>
-          <dt class="col-sm-4">Ubicación</dt><dd class="col-sm-8">{{ candidate.location|default:"—" }}</dd>
-          <dt class="col-sm-4">LinkedIn</dt>
-          <dd class="col-sm-8">
-            {% if candidate.linkedin %}
-              <a href="{{ candidate.linkedin }}" target="_blank" rel="noopener">{{ candidate.linkedin }}</a>
-            {% else %}—{% endif %}
-          </dd>
-          <dt class="col-sm-4">Años de experiencia</dt><dd class="col-sm-8">{{ candidate.years_experience|default:"—" }}</dd>
-          <dt class="col-sm-4">Habilidades</dt><dd class="col-sm-8" style="white-space: pre-line">{{ candidate.skills|default:"—" }}</dd>
-          <dt class="col-sm-4">Formación</dt><dd class="col-sm-8" style="white-space: pre-line">{{ candidate.education|default:"—" }}</dd>
-          <dt class="col-sm-4">Resumen</dt><dd class="col-sm-8" style="white-space: pre-line">{{ candidate.summary|default:"—" }}</dd>
-          <!--<dt class="col-sm-4">Consentimiento</dt>
-          <dd class="col-sm-8">
-            {% if candidate.consent_given %}<span class="badge bg-success">Otorgado</span>
-            {% else %}<span class="badge bg-danger">Pendiente</span>{% endif %}
-          </dd> -->
-        </dl>
-      </div>
+<div class="grid c2">
+  <div class="ficha-main">
+    <div class="card">
+      <h2>Datos del postulante</h2>
+      <table class="kv"><tbody>
+        <tr><td>Teléfono</td><td>{{ candidate.phone|default:"—" }}</td></tr>
+        <tr><td>Ubicación</td><td>{{ candidate.location|default:"—" }}</td></tr>
+        <tr><td>LinkedIn</td><td>{% if candidate.linkedin %}<a href="{{ candidate.linkedin }}" target="_blank" rel="noopener noreferrer">{{ candidate.linkedin }}</a>{% else %}—{% endif %}</td></tr>
+        <tr><td>Años de experiencia</td><td>{{ candidate.years_experience|default:"—" }}</td></tr>
+        <tr><td>Habilidades</td><td style="white-space:pre-line">{{ candidate.skills|default:"—" }}</td></tr>
+        <tr><td>Formación</td><td style="white-space:pre-line">{{ candidate.education|default:"—" }}</td></tr>
+        <tr><td>Resumen</td><td style="white-space:pre-line">{{ candidate.summary|default:"—" }}</td></tr>
+      </tbody></table>
     </div>
 
-    <div class="card shadow-sm">
-      <div class="card-header bg-white fw-semibold">Historial y notas por etapa</div>
-      <ul class="list-group list-group-flush">
+    <div class="card">
+      <h2>Historial de etapas</h2>
+      <ul class="lista">
         {% for log in logs %}
-        <li class="list-group-item small">
-          <strong>{{ log.application.position.title }}</strong>:
-          {% if log.from_stage %}{{ log.from_stage }} → {% endif %}{{ log.get_to_stage_display }}
-          <span class="text-muted">· {{ log.changed_by.get_full_name|default:log.changed_by.username|default:"Sistema" }} · {{ log.changed_at|date:"d/m/Y H:i" }}</span>
-          {% if log.comment %}<div class="text-muted">{{ log.comment }}</div>{% endif %}
+        <li>
+          <b>{{ log.application.position.title }}</b>:
+          {% if log.from_stage %}{{ log.from_stage_label }} → {% endif %}{{ log.get_to_stage_display }}
+          <small>{% if log.changed_by %}{{ log.changed_by.get_full_name|default:log.changed_by.username }}{% else %}Sistema{% endif %} · {{ log.changed_at|date:"d/m/Y H:i" }}</small>
+          {% if log.comment %}<small>{{ log.comment }}</small>{% endif %}
         </li>
-        {% empty %}
-        <li class="list-group-item text-muted small">Sin movimientos registrados.</li>
-        {% endfor %}
+        {% empty %}<li class="muted small">Sin movimientos registrados.</li>{% endfor %}
       </ul>
     </div>
   </div>
 
-  <div class="col-lg-5">
-    <!-- Formulario para asignar al candidato a una búsqueda en curso -->
-    <div class="card shadow-sm mb-4">
-      <div class="card-header bg-white fw-semibold">Asignar a nueva búsqueda</div>
-      <div class="card-body">
-        <form method="post" action="{% url 'recruitment:assign_candidate_position' candidate.pk %}" class="d-flex gap-2 align-items-center">
-          {% csrf_token %}
-          <select name="position_id" class="form-select form-control w-auto" required>
-            <option value="">Seleccionar búsqueda...</option>
-            {% for pos in positions_open %}
-              <option value="{{ pos.pk }}">{{ pos.title }}</option>
-            {% endfor %}
-          </select>
-          <button type="submit" class="btn btn-success btn-sm">Asignar</button>
-        </form>
-      </div>
+  <div class="ficha-main">
+    {% if rec_edita %}
+    <div class="card">
+      <h2>CV</h2>
+      <p class="muted small">{% if candidate.cv_file %}Hay un CV cargado.{% else %}Todavía no hay CV cargado.{% endif %}</p>
+      {% if agente_ia and candidate.cv_file %}
+      <form method="post" action="{% url 'recruitment:candidate_parse_cv' candidate.pk %}" data-once>
+        {% csrf_token %}
+        <button type="submit" class="btn sm">Leer CV con IA</button>
+        <span class="muted small">Completa solo los campos vacíos; puede tardar unos segundos.</span>
+      </form>
+      {% endif %}
+      <form method="post" enctype="multipart/form-data" action="{% url 'recruitment:candidate_replace_cv' candidate.pk %}" data-once style="margin-top:12px">
+        {% csrf_token %}
+        <label for="cv_file_nuevo">{% if candidate.cv_file %}Reemplazar CV{% else %}Cargar CV{% endif %} (PDF o DOCX, máx. 5 MB)</label>
+        <input id="cv_file_nuevo" type="file" name="cv_file" accept=".pdf,.docx" required>
+        <button type="submit" class="btn ghost sm" style="margin-top:8px">{% if candidate.cv_file %}Reemplazar{% else %}Cargar{% endif %}</button>
+      </form>
     </div>
 
-    <!-- Listado de Postulaciones Activas y gestión de sus etapas -->
-    <div class="card shadow-sm">
-      <div class="card-header bg-white fw-semibold">Postulaciones Activas</div>
-      <div class="card-body">
-        {% if applications %}
-          {% for app in applications %}
-          <div class="border rounded p-3 mb-3 bg-light">
-            <div class="d-flex justify-content-between align-items-center mb-2">
-              <div>
-                <a href="{% url 'recruitment:position_detail' app.position.pk %}" class="fw-semibold text-decoration-none">{{ app.position.title }}</a>
-                <div class="mt-1">
-                  <span class="badge bg-secondary">Actual: {{ app.get_stage_display }}</span>
-                </div>
-              </div>
-            </div>
-              
-            <!-- Formulario de cambio de etapa con selector completo y comentarios -->
-            <form method="post" action="{% url 'recruitment:application_move' app.pk %}" class="mt-3">
-              {% csrf_token %}
-              <div class="mb-2">
-                <select name="to_stage" class="form-select form-select-sm" required>
-                  <option value="" disabled selected>Seleccionar nueva etapa...</option>
-                  {% for value, label in app.next_options %}
-                    <option value="{{ value }}" {% if value == app.stage %}selected{% endif %}>{{ label }}</option>
-                  {% endfor %}
-                </select>
-              </div>
-              <div class="mb-2">
-                <input type="text" name="comment" class="form-control form-control-sm" placeholder="Comentario u observación (opcional)..." maxlength="500">
-              </div>
-              <button type="submit" class="btn btn-primary btn-sm w-100 mb-2">Actualizar etapa</button>
-            </form>
-            
+    <div class="card">
+      <h2>Asignar a una búsqueda</h2>
+      <form method="post" action="{% url 'recruitment:assign_candidate_position' candidate.pk %}" class="row" data-once>
+        {% csrf_token %}
+        <label class="sr" for="position_id">Búsqueda</label>
+        <select id="position_id" name="position_id" class="form-select" style="flex:1" required>
+          <option value="">Seleccionar búsqueda…</option>
+          {% for pos in positions_open %}<option value="{{ pos.pk }}">{{ pos.title }}</option>{% endfor %}
+        </select>
+        <button type="submit" class="btn good sm">Asignar</button>
+      </form>
+    </div>
+    {% endif %}
 
-            <!-- Notas del reclutador por etapa -->
-            <!-- Habilitar Opción para agregar notas adicionales a las declaradas en el historial 
-                los modelos views, forms y urls.py ya quedaron preparados.  
-        
-            <div class="card shadow-sm">
-            <div class="card-header bg-white fw-semibold">Notas por etapa</div>
-                <div class="mt-3">        
-                <div class="fw-semibold small mb-2">
-                    Notas por etapa
-                </div> 
-
-                {% for stage_key, stage_label, note_value in app.stage_notes_items %}
-
-                    <form method="post"
-                          action="{% url 'recruitment:application_save_stage_note' app.pk %}"
-                          class="border rounded p-2 mb-2 bg-white">
-
-                        {% csrf_token %}
-
-                        <input type="hidden" name="stage" value="{{ stage_key }}">
-
-                        <div class="d-flex justify-content-between align-items-center mb-1">
-
-                            <label for="note_{{ app.pk }}_{{ stage_key }}"
-                                  class="form-label small fw-semibold mb-0">
-                                {{ stage_label }}
-                            </label>
-
-                            {% if note_value %}
-                                <span class="badge bg-info text-dark">
-                                    Con nota
-                                </span>
-                            {% endif %}
-
-                        </div>
-
-                        <textarea
-                            id="note_{{ app.pk }}_{{ stage_key }}"
-                            name="note"
-                            rows="3"
-                            class="form-control form-control-sm mb-2"
-                            placeholder="Escribí una nota para {{ stage_label }}...">{{ note_value }}</textarea>
-
-                        <button type="submit"
-                                class="btn btn-outline-primary btn-sm w-100">
-                            Guardar nota
-                        </button>
-
-                    </form>
-
-                {% empty %}
-
-                <p class="text-muted small">
-                    No hay etapas disponibles para cargar notas.
-                </p>
-
-                {% endfor %}
-
-          </div>
-        </div> -->
-
-
-            <!-- Botón para desafectar al candidato de esta búsqueda -->
-            <form method="post" action="{% url 'recruitment:application_delete' app.pk %}" onsubmit="return confirm('¿Estás seguro de desafectar al candidato de esta búsqueda? El historial se conservará.');">
-              {% csrf_token %}
-              <button type="submit" class="btn btn-outline-danger btn-sm w-100">Desafectar de esta búsqueda</button>
-            </form>
-          </div>
-          {% endfor %}
-        {% else %}
-          <p class="text-muted small mb-0 fst-italic">Sin vacante asignada actualmente.</p>
+    <div class="card">
+      <h2>Postulaciones activas</h2>
+      {% for app in applications %}
+      <div class="card" style="margin-bottom:12px">
+        <a class="leg" href="{% url 'recruitment:position_detail' app.position.pk %}">{{ app.position.title }}</a>
+        <div><span class="badge info">{{ app.get_stage_display }}</span></div>
+        {% if rec_edita %}
+        <form method="post" action="{% url 'recruitment:application_move' app.pk %}" class="sp" data-once>
+          {% csrf_token %}
+          <label class="sr" for="to_stage_{{ app.pk }}">Nueva etapa</label>
+          <select id="to_stage_{{ app.pk }}" name="to_stage" class="form-select" required>
+            {% for value, label in app.next_options %}<option value="{{ value }}"{% if value == app.stage %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+          <label class="sr" for="comment_{{ app.pk }}">Comentario</label>
+          <input id="comment_{{ app.pk }}" type="text" name="comment" class="form-control" style="margin-top:8px" placeholder="Comentario u observación (opcional)" maxlength="300">
+          <button type="submit" class="btn sm" style="margin-top:8px">Actualizar etapa</button>
+        </form>
+        <form method="post" action="{% url 'recruitment:application_delete' app.pk %}" style="margin-top:8px"
+              onsubmit="return confirm('¿Desafectar al candidato de esta búsqueda? El historial se conserva.');">
+          {% csrf_token %}
+          <button type="submit" class="btn ghost sm">Desafectar de esta búsqueda</button>
+        </form>
         {% endif %}
+        {% for value, label, texto in app.note_blocks %}
+        <details class="anio"{% if texto %} open{% endif %}>
+          <summary>Nota · {{ label }}</summary>
+          {% if rec_edita %}
+          <form method="post" action="{% url 'recruitment:application_stage_note' app.pk %}" data-once style="padding:0 16px 14px">
+            {% csrf_token %}
+            <input type="hidden" name="stage" value="{{ value }}">
+            <label class="sr" for="note_{{ app.pk }}_{{ value }}">Nota de la etapa {{ label }}</label>
+            <textarea id="note_{{ app.pk }}_{{ value }}" name="note" class="form-control" rows="3" maxlength="{{ nota_max }}">{{ texto }}</textarea>
+            <button type="submit" class="btn sm" style="margin-top:8px">Guardar nota</button>
+          </form>
+          {% else %}<p style="white-space:pre-line;padding:0 16px 14px">{{ texto }}</p>{% endif %}
+        </details>
+        {% endfor %}
       </div>
-      
-  {% endblock %}
-  
+      {% empty %}<p class="muted small">Sin búsqueda asignada actualmente.</p>{% endfor %}
+    </div>
 
-    
+    {% if cerradas %}
+    <div class="card">
+      <h2>Postulaciones cerradas</h2>
+      {% for app in cerradas %}
+      <div class="card" style="margin-bottom:12px">
+        <a class="leg" href="{% url 'recruitment:position_detail' app.position.pk %}">{{ app.position.title }}</a>
+        <div><span class="badge">{{ app.get_stage_display }}</span></div>
+        {% for value, label, texto in app.note_blocks %}
+        <p class="small"><b>{{ label }}:</b> <span style="white-space:pre-line">{{ texto }}</span></p>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

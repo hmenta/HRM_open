@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Asignar columnas{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'import_home' %}">{% include "partials/icon.html" with name="left" %}Importar datos</a>
+<div class="page-head">
+  <div>
+    <h1>Asigná las columnas</h1>
+    <p class="lead">{{ job.filename }} · {{ job.row_count }} fila{{ job.row_count|pluralize }} de {{ tipo_nombre }}. Ya relacioné las columnas que reconocí; corregí lo que haga falta.</p>
+  </div>
+</div>
+
+{% include "import/_steps.html" with paso=2 %}
+
+<form method="post" data-once>
+  {% csrf_token %}
+  <div class="card flush">
+    <div class="table-wrap">
+      <table class="map">
+        <thead><tr><th>Dato del sistema</th><th>Columna de tu archivo</th><th>Ejemplo</th></tr></thead>
+        <tbody>
+        {% for item in campos %}
+          <tr>
+            <td>
+              <label for="col_{{ item.campo.clave }}"><b>{{ item.campo.etiqueta }}</b></label>
+              {% if item.campo.requerido %}<span class="badge info" style="margin-left:6px">Obligatorio</span>{% endif %}
+              {% if item.campo.ayuda %}<small>{{ item.campo.ayuda }}</small>{% endif %}
+            </td>
+            <td>
+              <select name="col_{{ item.campo.clave }}" id="col_{{ item.campo.clave }}" data-mapa>
+                <option value="">— No importar —</option>
+                {% for h in headers %}<option value="{{ h }}"{% if h == item.elegida %} selected{% endif %}>{{ h }}</option>{% endfor %}
+              </select>
+            </td>
+            <td class="ej" data-ejemplo></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Opciones</h2>
+    {% for o in opciones %}
+    <label class="opt" for="op_{{ o.clave }}">
+      <input type="checkbox" id="op_{{ o.clave }}" name="op_{{ o.clave }}" value="1"{% if o.activa %} checked{% endif %}>
+      <div><b>{{ o.texto }}</b><span>{{ o.ayuda }}</span></div>
+    </label>
+    {% endfor %}
+  </div>
+
+  <div class="card flush">
+    <div style="padding:20px 24px 4px"><h2>Así viene tu archivo (primeras filas)</h2></div>
+    <div class="table-wrap">
+      <table class="raw">
+        <thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for nro, celdas in filas_muestra %}<tr>{% for c in celdas %}<td>{{ c|truncatechars:40 }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </div>
+
+  {{ muestras|json_script:"muestras" }}
+
+  <div class="actionbar">
+    <button class="btn ghost" type="submit" form="cancelar" data-confirm="¿Descartar este archivo?">Cancelar importación</button>
+    <button class="btn" type="submit">Revisar antes de importar {% include "partials/icon.html" with name="right" %}</button>
+  </div>
+</form>
+<form id="cancelar" method="post" action="{% url 'import_cancel' job.pk %}">{% csrf_token %}</form>
+{% endblock %}

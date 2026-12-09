@@ -1,5 +1,16 @@
-﻿"""Compatibilidad: delega en accounts.context_processors.role_context."""
+from django.conf import settings
 
-from accounts.context_processors import role_context as recruitment_roles
+from .permissions import EDIT_ROLES, get_user_role, puede_borrar
 
-__all__ = ['recruitment_roles']
+
+def recruitment_roles(request):
+    """Rol del usuario en Reclutamiento, para mostrar u ocultar botones y el acceso del menú."""
+    user = getattr(request, "user", None)
+    role = get_user_role(user) if user is not None else None
+    return {
+        "user_role": role,
+        "rec_acceso": role is not None,
+        "rec_edita": role in EDIT_ROLES,
+        "rec_borra": bool(user is not None and puede_borrar(user)),
+        "portal_habilitado": getattr(settings, "PORTAL_ENABLED", True),
+    }

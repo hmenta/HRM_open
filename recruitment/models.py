@@ -1,5 +1,7 @@
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 
 class Position(models.Model):
@@ -15,13 +17,13 @@ class Position(models.Model):
     description = models.TextField("Descripción", blank=True)
     requirements = models.TextField("Requisitos", blank=True)
     status = models.CharField("Estado", max_length=10, choices=Status.choices, default=Status.OPEN)
-    start_date = models.DateField("Fecha de inicio", null=True, blank=True)
-    closing_date = models.DateField("Fecha de cierre", null=True, blank=True)
-    vacancies = models.PositiveSmallIntegerField("Vacantes", default=1)
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, verbose_name="Responsable", on_delete=models.SET_NULL,
         null=True, blank=True, related_name="positions",
     )
+    start_date = models.DateField("Fecha de inicio", null=True, blank=True)
+    closing_date = models.DateField("Fecha de cierre", null=True, blank=True)
+    vacancies = models.PositiveSmallIntegerField("Vacantes", default=1)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -30,6 +32,23 @@ class Position(models.Model):
 
     def __str__(self):
         return self.title
+
+    def clean(self):
+        if self.start_date and self.closing_date and self.closing_date < self.start_date:
+            raise ValidationError({"closing_date": "La fecha de cierre no puede ser anterior a la de inicio."})
+
+    @property
+    def is_expired(self):
+        """Sigue marcada como abierta pero su fecha de cierre ya pasó."""
+        return (self.status == self.Status.OPEN and self.closing_date is not None
+                and self.closing_date < timezone.localdate())
+
+    @classmethod
+    def vigentes(cls):
+        """Búsquedas abiertas y no vencidas (las que se ofrecen en el portal público)."""
+        hoy = timezone.localdate()
+        return cls.objects.filter(status=cls.Status.OPEN).filter(
+            models.Q(closing_date__isnull=True) | models.Q(closing_date__gte=hoy))
 
 
 class Candidate(models.Model):
@@ -71,10 +90,10 @@ class Application(models.Model):
     class Stage(models.TextChoices):
         NEW = "nuevo", "Nuevo"
         REVIEW = "en_revision", "En revisión"
-        INTERVIEW_1 = "entrevista_1", "1° Entrevista"
-        INTERVIEW_2 = "entrevista_2", "2° Entrevista"
+        INTERVIEW_1 = "entrevista_1", "Entrevista 1"
+        INTERVIEW_2 = "entrevista_2", "Entrevista 2"
         PSICO = "psico", "Psicotécnico"
-        MEDICAL = "medico", "En Médico"
+        MEDICAL = "medico", "Médico"
         OFFER = "oferta", "Oferta"
         HIRED = "contratado", "Contratado"
         NO_APLICA = "no_aplica", "No Aplica"
@@ -111,3 +130,7 @@ class StageLog(models.Model):
 
     class Meta:
         ordering = ["-changed_at"]
+
+    @property
+    def from_stage_label(self):
+        return dict(Application.Stage.choices).get(self.from_stage, self.from_stage)

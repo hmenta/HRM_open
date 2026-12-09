@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Resultado de la carga de recibos{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'payslip_load_home' %}">{% include "partials/icon.html" with name="left" %}Cargar recibos</a>
+<div class="page-head">
+  <div>
+    <h1>Carga terminada</h1>
+    <p class="lead">{{ tanda.label }} · {{ tanda.applied_at|date:"d/m/Y H:i" }}{% if tanda.created_by %} · cargó {{ tanda.created_by.get_full_name|default:tanda.created_by.username }}{% endif %}</p>
+  </div>
+</div>
+
+{% include "payslips/_steps.html" with paso=4 %}
+
+<div class="tiles">
+  <div class="tile ok"><b>{{ resumen.creados|default:0 }}</b><span>Cargados</span></div>
+  <div class="tile info"><b>{{ resumen.reemplazados|default:0 }}</b><span>Reemplazados</span></div>
+  <div class="tile"><b>{{ conteo.existe|default:0 }}</b><span>Ya existían</span></div>
+  <div class="tile err"><b>{{ conteo.sin_asignar|default:0 }}</b><span>Sin asignar</span></div>
+  <div class="tile err"><b>{{ conteo.duplicado|default:0 }}</b><span>Duplicados</span></div>
+  <div class="tile err"><b>{{ conteo.error|default:0 }}</b><span>Con error</span></div>
+  <div class="tile"><b>{{ conteo.excluido|default:0 }}</b><span>Excluidos</span></div>
+</div>
+
+<div class="card flush">
+  <div style="padding:20px 24px 4px"><h2>Detalle</h2></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Archivo</th><th>Persona</th><th>Resultado</th></tr></thead>
+      <tbody>
+      {% for d in detalle %}
+        <tr><td>{{ d.nombre }}</td><td>{{ d.persona|default:"—" }}</td><td>{{ d.resultado }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if resumen.detalle_total > detalle|length %}<div class="count">Se muestran los primeros {{ detalle|length }} de {{ resumen.detalle_total }}.</div>{% endif %}
+</div>
+
+<div class="actionbar">
+  <a class="btn ghost" href="{% url 'payslip_load_home' %}">Cargar otra liquidación</a>
+  <a class="btn" href="{% url 'employee_list' %}">Ir a Legajos {% include "partials/icon.html" with name="right" %}</a>
+</div>
+{% endblock %}

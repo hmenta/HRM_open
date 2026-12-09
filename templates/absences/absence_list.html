@@ -1,206 +1,50 @@
-{% extends "dashboard.html" %}
-
+{% extends "base.html" %}
+{% block title %}Certificados de ausencia{% endblock %}
 {% block content %}
-<style>
-    .flex-abs-search {
-        flex: 3 1 260px;
-        min-width: 0;
-    }
-    .flex-abs-sort {
-        flex: 1 1 180px;
-        min-width: 0;
-    }
-    .flex-abs-actions {
-        flex: 1 1 180px;
-        min-width: 0;
-    }
-    .abs-mobile-cards {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 1rem;
-        width: 100%;
-    }
-    .abs-card-item {
-        flex: 1 1 100%;
-        max-width: 100%;
-        min-width: 0;
-    }
-    @media (min-width: 576px) {
-        .abs-card-item {
-            flex: 1 1 calc(50% - 0.5rem);
-            max-width: calc(50% - 0.5rem);
-        }
-    }
-    @media (min-width: 992px) {
-        .abs-mobile-cards {
-            display: none !important;
-        }
-    }
-</style>
+<div class="page-head">
+  <div>
+    <h1>Certificados de ausencia</h1>
+    <p class="lead">Justificativos de licencias y ausencias de cada persona. Cada certificado deja sus novedades en el legajo.</p>
+  </div>
+  <div class="row">
+    <a class="btn ghost" href="{% url 'attendance_load' %}">{% include "partials/icon.html" with name="clock" %}Carga rápida</a>
+    <a class="btn" href="{% url 'absence_create' %}">{% include "partials/icon.html" with name="plus" %}Cargar certificado</a>
+  </div>
+</div>
 
-<div class="container mt-4">
-    <!-- Encabezado en Flexbox -->
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <h2 class="mb-0"><i class="bi bi-file-earmark-medical"></i> Certificados de Ausencia</h2>
-        <a href="{% url 'absence_create' %}" class="btn btn-primary">
-            <i class="bi bi-plus-lg"></i> Cargar Certificado
-        </a>
-    </div>
+<form class="search card" method="get" role="search">
+  <div class="grow">
+    {% include "partials/icon.html" with name="search" %}
+    <label class="sr" for="q">Buscar</label>
+    <input id="q" type="search" name="q" value="{{ query }}" placeholder="Nº de legajo, nombre, apellido o DNI">
+  </div>
+  <label class="row small" style="gap:8px"><input type="checkbox" name="ver" value="sin_archivos"{% if ver == 'sin_archivos' %} checked{% endif %}> Solo los que no tienen archivo</label>
+  <button class="btn" type="submit">Buscar</button>
+  {% if query or ver %}<a class="btn ghost" href="{% url 'absence_list' %}">Limpiar</a>{% endif %}
+</form>
 
-    <!-- Buscador y ordenamiento en Flexbox -->
-    <div class="card mb-4 shadow-sm p-4">
-        <div class="card-body p-0">
-            <form method="GET" action="{% url 'absence_list' %}" class="d-flex flex-wrap align-items-end gap-3">
-                <div class="flex-abs-search">
-                    <label for="id_q" class="form-label small mb-1">Buscar</label>
-                    <input
-                        id="id_q"
-                        type="text"
-                        name="q"
-                        value="{{ query }}"
-                        class="form-control"
-                        placeholder="Buscar por N° de Legajo, Nombre, Apellido o DNI..."
-                    >
-                </div>
-
-                <div class="flex-abs-sort">
-                    <label for="id_sort" class="form-label small mb-1">Ordenar por</label>
-                    <select id="id_sort" name="sort" class="form-select">
-                        {% for sort_key, sort_label in sort_options %}
-                            <option value="{{ sort_key }}" {% if current_sort == sort_key %}selected{% endif %}>{{ sort_label }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-
-                <div class="flex-abs-actions d-flex gap-2">
-                    <button type="submit" class="btn btn-dark flex-fill">Buscar</button>
-                    <a href="{% url 'absence_list' %}" class="btn btn-outline-secondary" title="Limpiar filtros">Limpiar</a>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- VISTA ESCRITORIO (>= 992px): Tabla del Historial -->
-    <div class="card shadow-sm p-4 d-none d-lg-block">
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead class="table-dark">
-                        <tr>
-                            <th>
-                                <a href="?q={{ query|urlencode }}&sort={% if current_sort == '-created_at' %}created_at{% else %}-created_at{% endif %}" class="text-decoration-none text-reset">
-                                    Fecha Carga {% if current_sort == "-created_at" %}↓{% elif current_sort == "created_at" %}↑{% endif %}
-                                </a>
-                            </th>
-                            <th>Legajo</th>
-                            <th>
-                                <a href="?q={{ query|urlencode }}&sort={% if current_sort == 'employee' %}-employee{% else %}employee{% endif %}" class="text-decoration-none text-reset">
-                                    Empleado {% if current_sort == "employee" %}↑{% elif current_sort == "-employee" %}↓{% endif %}
-                                </a>
-                            </th>
-                            <th>
-                                <a href="?q={{ query|urlencode }}&sort={% if current_sort == 'reason' %}-reason{% else %}reason{% endif %}" class="text-decoration-none text-reset">
-                                    Motivo {% if current_sort == "reason" %}↑{% elif current_sort == "-reason" %}↓{% endif %}
-                                </a>
-                            </th>
-                            <th>
-                                <a href="?q={{ query|urlencode }}&sort={% if current_sort == '-start_date' %}start_date{% else %}-start_date{% endif %}" class="text-decoration-none text-reset">
-                                    Período Ausencia {% if current_sort == "-start_date" %}↓{% elif current_sort == "start_date" %}↑{% endif %}
-                                </a>
-                            </th>
-                            <th>Adjuntos</th>
-                            <th class="text-center">Acciones</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for cert in certificates %}
-                        <tr>
-                            <td><small class="text-muted">{{ cert.created_at|date:"d/m/Y H:i" }}</small></td>
-                            <td><strong>#{{ cert.employee.id }}</strong></td>
-                            <td>{{ cert.employee.last_name }}, {{ cert.employee.first_name }}</td>
-                            <td><span class="badge bg-info text-dark">{{ cert.get_reason_display }}</span></td>
-                            <td>{{ cert.start_date|date:"d/m/Y" }} al {{ cert.end_date|date:"d/m/Y" }}</td>
-                            <td>
-                                {% for doc in cert.documents.all %}
-                                    <a href="{{ doc.file.url }}" target="_blank" class="btn btn-sm btn-outline-secondary me-1 mb-1" title="Ver {{ doc.filename }}">
-                                        📄 {{ doc.filename|truncatechars:15 }}
-                                    </a>
-                                {% empty %}
-                                    <span class="text-muted small">Sin adjuntos</span>
-                                {% endfor %}
-                            </td>
-                            <td class="text-center">
-                                <a href="{% url 'absence_detail' cert.id %}" class="btn btn-sm btn-outline-info" title="Ver">
-                                    <i class="bi bi-eye"></i>
-                                </a>
-                                <a href="{% url 'absence_update' cert.id %}" class="btn btn-sm btn-outline-primary" title="Editar">
-                                    <i class="bi bi-pencil-square"></i>
-                                </a>
-                            </td>
-                        </tr>
-                        {% empty %}
-                        <tr>
-                            <td colspan="7" class="text-center py-4 text-muted">No se encontraron registros de ausencia.</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-
-    <!-- VISTA MÓVIL Y TABLET (< 992px): Tarjetas Flexbox -->
-    <div class="abs-mobile-cards">
-        {% for cert in certificates %}
-            <div class="card shadow-sm abs-card-item">
-                <div class="card-body d-flex flex-column justify-content-between gap-3">
-                    <div>
-                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                            <div>
-                                <h5 class="card-title mb-0">{{ cert.employee.last_name }}, {{ cert.employee.first_name }}</h5>
-                                <small class="text-muted">Legajo: <strong>#{{ cert.employee.id }}</strong> · Carga: {{ cert.created_at|date:"d/m/Y H:i" }}</small>
-                            </div>
-                            <span class="badge bg-info text-dark">{{ cert.get_reason_display }}</span>
-                        </div>
-
-                        <div class="d-flex flex-wrap gap-2 small mb-2">
-                            <div class="p-2 rounded bg-light border flex-fill">
-                                <span class="text-muted d-block">Período Ausencia</span>
-                                <span class="fw-semibold">{{ cert.start_date|date:"d/m/Y" }} al {{ cert.end_date|date:"d/m/Y" }}</span>
-                            </div>
-                        </div>
-
-                        <div class="p-2 rounded bg-light border small">
-                            <span class="text-muted d-block mb-1">Adjuntos</span>
-                            <div class="d-flex flex-wrap gap-1">
-                                {% for doc in cert.documents.all %}
-                                    <a href="{{ doc.file.url }}" target="_blank" class="btn btn-sm btn-outline-secondary" title="Ver {{ doc.filename }}">
-                                        📄 {{ doc.filename|truncatechars:18 }}
-                                    </a>
-                                {% empty %}
-                                    <span class="text-muted">Sin adjuntos</span>
-                                {% endfor %}
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="d-flex gap-2 pt-2 border-top">
-                        <a href="{% url 'absence_detail' cert.id %}" class="btn btn-sm btn-outline-info flex-fill" title="Ver">
-                            <i class="bi bi-eye"></i> Ver
-                        </a>
-                        <a href="{% url 'absence_update' cert.id %}" class="btn btn-sm btn-outline-primary flex-fill" title="Editar">
-                            <i class="bi bi-pencil-square"></i> Editar
-                        </a>
-                    </div>
-                </div>
-            </div>
-        {% empty %}
-            <div class="card shadow-sm w-100">
-                <div class="card-body text-center py-4 text-muted">
-                    No se encontraron registros de ausencia.
-                </div>
-            </div>
-        {% endfor %}
-    </div>
+<div class="card flush sp">
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Período</th><th>Legajo</th><th>Persona</th><th>Tipo</th><th>Archivos</th><th></th></tr></thead>
+      <tbody>
+      {% for cert in page %}
+        <tr>
+          <td class="nowrap">{{ cert.start_date|date:"d/m/Y" }}{% if cert.end_date != cert.start_date %} al {{ cert.end_date|date:"d/m/Y" }}{% endif %}</td>
+          <td>{{ cert.employee.employee_leg|default:"—" }}</td>
+          <td><a href="{% url 'employee_section' cert.employee.pk 'asistencia' %}?anio={{ cert.start_date.year }}">{{ cert.employee.last_name }}, {{ cert.employee.first_name }}</a></td>
+          <td><span class="badge info">{% if cert.leave_type %}{{ cert.leave_type.name }}{% else %}{{ cert.get_reason_display }}{% endif %}</span>{% if cert.observations %}<small>{{ cert.observations|truncatechars:70 }}</small>{% endif %}</td>
+          <td>{% for doc in cert.documents.all %}<a class="btn ghost sm" href="{{ doc.file.url }}" target="_blank" rel="noopener" title="{{ doc.filename }}">{% include "partials/icon.html" with name="file" %}{{ doc.filename|truncatechars:16 }}</a> {% empty %}<span class="muted small">Sin archivos</span>{% endfor %}</td>
+          <td class="nowrap"><a class="btn ghost sm" href="{% url 'absence_update' cert.pk %}">{% include "partials/icon.html" with name="edit" %}Editar</a>
+            <a class="btn ghost sm" href="{% url 'absence_delete' cert.pk %}">Borrar</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6"><div class="empty"><b>No hay certificados para mostrar</b>{% if query or ver %}Probá con otra búsqueda.{% else %}Cargá el primero o importalos desde un CSV.{% endif %}</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.paginator.count %}<div class="count">{{ page.paginator.count }} certificado{{ page.paginator.count|pluralize }}</div>{% endif %}
+  {% include "partials/pager.html" %}
 </div>
 {% endblock %}

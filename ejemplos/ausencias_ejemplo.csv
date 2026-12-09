@@ -1,0 +1,17 @@
+Nro Legajo;Tipo de ausencia;Desde;Hasta;Detalle
+1003;Enfermedad;22/04/2025;25/04/2025;Certificado presentado
+1010;Licencia médica;04/03/2025;06/03/2025;Certificado presentado
+1005;Mudanza;15/04/2025;15/04/2025;
+1006;Atención de familiar;22/04/2025;23/04/2025;Certificado presentado
+1017;Licencia médica;13/06/2025;16/06/2025;Certificado presentado
+1003;Examen;24/06/2025;24/06/2025;
+1015;Examen;23/01/2025;26/01/2025;
+1010;Trámite personal;17/02/2025;17/02/2025;Certificado presentado
+1004;Enfermedad;03/05/2025;05/05/2025;
+1006;Trámite personal;09/03/2025;12/03/2025;
+1009;Duelo;13/03/2025;17/03/2025;
+1023;Enfermedad;11/02/2025;13/02/2025;
+1006;Enfermedad;14/02/2025;16/02/2025;
+1009;Enfermedad;03/10/2025;04/10/2025;Certificado presentado
+9999;Enfermedad;10/03/2025;12/03/2025;Legajo que no existe
+1003;Estudio;20/03/2025;18/03/2025;Fecha de fin anterior

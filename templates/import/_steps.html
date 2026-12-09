@@ -1,0 +1,6 @@
+<ol class="steps" aria-label="Pasos de la importación">
+  <li class="{% if paso == 1 %}now{% elif paso > 1 %}done{% endif %}"><i>{% if paso > 1 %}✓{% else %}1{% endif %}</i>Subir archivo</li>
+  <li class="{% if paso == 2 %}now{% elif paso > 2 %}done{% endif %}"><i>{% if paso > 2 %}✓{% else %}2{% endif %}</i>Asignar columnas</li>
+  <li class="{% if paso == 3 %}now{% elif paso > 3 %}done{% endif %}"><i>{% if paso > 3 %}✓{% else %}3{% endif %}</i>Revisar</li>
+  <li class="{% if paso == 4 %}now{% endif %}"><i>4</i>Resultado</li>
+</ol>

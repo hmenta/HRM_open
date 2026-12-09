@@ -1,0 +1,15 @@
+<div class="card">
+  <h2>Datos del sistema anterior</h2>
+  <p class="muted small">Columnas del legajo del sistema viejo que no tienen un campo propio en este sistema. Se guardan tal cual vinieron.</p>
+  <dl class="dl">
+    {% include "partials/dato.html" with label="Código de la persona en el sistema anterior" valor=employee.legacy_id %}
+  </dl>
+  {% if filas %}
+  <div class="table-wrap sp">
+    <table class="kv">
+      <thead><tr><th>Dato</th><th>Valor</th></tr></thead>
+      <tbody>{% for clave, valor in filas %}<tr><td class="nowrap"><code>{{ clave }}</code></td><td>{{ valor }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted sp">No hay datos adicionales del sistema anterior.</p>{% endif %}
+</div>

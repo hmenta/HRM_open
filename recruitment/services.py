@@ -115,31 +115,46 @@ def enrich_from_cv(candidate: Candidate, overwrite: bool = False) -> bool:
 
 
 def save_portal_candidate(data: dict) -> Candidate:
-    """Crea o actualiza un postulante desde el portal público y dispara el agente local."""
+    """Crea o actualiza un postulante desde el portal público y dispara el agente local.
+
+    Seguridad: si el email ya existe, NO se sobrescribe el CV ni los datos del perfil
+    (evita que un tercero reemplace el archivo conociendo solo el email).
+    """
     email = data["email"].strip().lower()
+    created = False
 
     with transaction.atomic():
-        candidate, _ = Candidate.objects.get_or_create(
+        candidate, created = Candidate.objects.get_or_create(
             email=email,
             defaults={
                 "first_name": data["first_name"].strip(),
                 "last_name": data["last_name"].strip(),
                 "source": Candidate.Source.PORTAL,
                 "consent_given": True,
+                "phone": data.get("phone", "") or "",
             },
         )
-        candidate.cv_file = data["cv_file"]
-        candidate.phone = candidate.phone or data.get("phone", "")
-        candidate.consent_given = True
-        candidate.save()
+
+        if created:
+            candidate.cv_file = data["cv_file"]
+            candidate.save(update_fields=["cv_file", "updated_at"])
+        else:
+            # Candidato existente: solo completar teléfono vacío; no tocar CV ni nombre.
+            if not candidate.phone and data.get("phone"):
+                candidate.phone = data.get("phone", "")
+                candidate.consent_given = True
+                candidate.save(update_fields=["phone", "consent_given", "updated_at"])
+            elif not candidate.consent_given:
+                candidate.consent_given = True
+                candidate.save(update_fields=["consent_given", "updated_at"])
 
         position = data.get("position")
         if position:
-            application, created = Application.objects.get_or_create(
+            application, app_created = Application.objects.get_or_create(
                 candidate=candidate,
                 position=position,
             )
-            if created:
+            if app_created:
                 StageLog.objects.create(
                     application=application,
                     from_stage="",
@@ -147,8 +162,9 @@ def save_portal_candidate(data: dict) -> Candidate:
                     comment="Postulación desde portal",
                 )
 
-    # Ejecutamos el análisis fuera de la transacción para no retener bloqueos de BD
-    enrich_from_cv(candidate, overwrite=False)
+    # Solo analizar CV cuando es un alta nueva (archivo recién asociado)
+    if created:
+        enrich_from_cv(candidate, overwrite=False)
 
     try:
         from core.notifications import notify_new_cv

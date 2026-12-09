@@ -18,19 +18,20 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # ENTORNO Y SEGURIDAD
 # =====================================================
 
-DEBUG = config('DEBUG', default=True, cast=bool)
+DEBUG = config('DEBUG', default=False, cast=bool)
 
-SECRET_KEY = config(
-    'SECRET_KEY',
-    default='django-insecure-local-only-change-me'
-)
+# Obligatorio vía entorno (.env). Sin default inseguro en el código.
+SECRET_KEY = config('SECRET_KEY')
 
-if not DEBUG:
-    if SECRET_KEY.startswith('django-insecure-') or len(SECRET_KEY) < 50:
-        raise ImproperlyConfigured(
-            'En producción debes configurar una SECRET_KEY segura '
-            'de al menos 50 caracteres.'
-        )
+if (
+    not SECRET_KEY
+    or SECRET_KEY.startswith('django-insecure-')
+    or len(SECRET_KEY) < 50
+):
+    raise ImproperlyConfigured(
+        'Configurá SECRET_KEY en el archivo .env con al menos 50 caracteres '
+        'aleatorios (sin prefijo django-insecure-).'
+    )
 
 ALLOWED_HOSTS = [
     host.strip()
@@ -40,6 +41,12 @@ ALLOWED_HOSTS = [
     ).split(',')
     if host.strip()
 ]
+
+# Nunca usar '*' en producción. Si aparece, fallar en modo no-DEBUG.
+if not DEBUG and any(h == '*' for h in ALLOWED_HOSTS):
+    raise ImproperlyConfigured(
+        'ALLOWED_HOSTS no puede ser "*" en producción. Definí hosts explícitos en .env.'
+    )
 
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
@@ -213,6 +220,14 @@ SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_COOKIE_AGE = 600
 
 SESSION_SAVE_EVERY_REQUEST = True
+
+SESSION_COOKIE_HTTPONLY = True
+
+SESSION_COOKIE_SAMESITE = 'Lax'
+
+CSRF_COOKIE_HTTPONLY = True
+
+CSRF_COOKIE_SAMESITE = 'Lax'
 
 
 # =====================================================

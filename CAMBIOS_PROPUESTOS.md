@@ -77,10 +77,12 @@ Se implementó un sistema de roles con tres perfiles y una sección para adminis
 3. Crear o editar un usuario y elegir el rol.
 4. Para colaboradores: en el legajo correspondiente, completar el campo **Usuario del sistema**.
 
-**Usuarios de prueba creados en el entorno local (solo desarrollo):**
-- `demo` / `demo1234` → Administrador  
-- `operador` / `operador123` → Operador  
-- `colaborador` / `colaborador123` → Colaborador  
+**Usuarios de prueba (solo entorno local de desarrollo):**
+- Pedir las claves al administrador del entorno o resetearlas con
+  `python manage.py changepassword <usuario>`.
+- Usuarios típicos de demo: `demo` (Administrador), `operador` (Operador),
+  `colaborador` (Colaborador).
+- **No reutilizar** estas cuentas ni contraseñas de laboratorio en producción.
 
 ---
 

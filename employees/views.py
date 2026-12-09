@@ -3,12 +3,15 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Q
 from accounts.decorators import capability_required
 from accounts.roles import (
+    ROLE_ADMIN,
+    ROLE_OPERATOR,
     can_manage_absences,
     can_manage_employees,
     can_import_export_employees,
     can_view_reports,
     can_view_payslips,
     can_upload_payslips,
+    user_has_role,
 )
 from .models import Employee, Holiday, Payslip
 from .forms import EmployeeForm, EmployeeDocumentFormSet, EmployeeFamilyFormSet
@@ -31,6 +34,31 @@ from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.core.exceptions import PermissionDenied
 from .forms import CSVImportForm
+
+
+def _user_employee(user):
+    return getattr(user, 'employee_profile', None)
+
+
+def _is_hr_staff(user):
+    return user_has_role(user, ROLE_ADMIN, ROLE_OPERATOR)
+
+
+def _absence_queryset_for(user):
+    qs = AbsenceCertificate.objects.select_related('employee').prefetch_related('documents')
+    if _is_hr_staff(user):
+        return qs
+    emp = _user_employee(user)
+    if not emp:
+        return qs.none()
+    return qs.filter(employee=emp)
+
+
+def _can_access_absence(user, certificate):
+    if _is_hr_staff(user):
+        return True
+    emp = _user_employee(user)
+    return bool(emp and certificate.employee_id == emp.id)
 
 
 # ==========================================
@@ -234,7 +262,8 @@ def absence_list_view(request):
     query = request.GET.get('q', '').strip()
     current_sort = request.GET.get('sort', '-created_at').strip()
 
-    certificates = AbsenceCertificate.objects.select_related('employee').prefetch_related('documents')
+    # Colaborador: solo sus certificados. Admin/Operador: todos.
+    certificates = _absence_queryset_for(request.user)
 
     if query:
         certificates = certificates.filter(
@@ -268,6 +297,8 @@ def absence_list_view(request):
 @capability_required(can_manage_absences)
 def absence_detail_view(request, pk):
     certificate = get_object_or_404(AbsenceCertificate, pk=pk)
+    if not _can_access_absence(request.user, certificate):
+        raise PermissionDenied
     return render(request, 'absences/absence_detail.html', {'certificate': certificate})
 
 '''OLD 
@@ -329,8 +360,11 @@ def absence_create_view(request):
 
 @capability_required(can_manage_absences)
 def absence_create_view(request):
+    if not _is_hr_staff(request.user) and not _user_employee(request.user):
+        raise PermissionDenied('Tu usuario no está vinculado a un legajo.')
+
     if request.method == 'POST':
-        form = AbsenceCertificateForm(request.POST, request.FILES)
+        form = AbsenceCertificateForm(request.POST, request.FILES, user=request.user)
         formset = AbsenceDocumentFormSet(request.POST, request.FILES)
         if form.is_valid() and formset.is_valid():
             certificate = form.save()
@@ -343,9 +377,9 @@ def absence_create_view(request):
                 pass
             return redirect('absence_list')
     else:
-        form = AbsenceCertificateForm()
+        form = AbsenceCertificateForm(user=request.user)
         formset = AbsenceDocumentFormSet()
-        
+
     return render(request, 'absences/absence_form.html', {
         'form': form,
         'formset': formset
@@ -354,17 +388,21 @@ def absence_create_view(request):
 @capability_required(can_manage_absences)
 def absence_update_view(request, pk):
     certificate = get_object_or_404(AbsenceCertificate, pk=pk)
+    if not _can_access_absence(request.user, certificate):
+        raise PermissionDenied
     if request.method == 'POST':
-        form = AbsenceCertificateForm(request.POST, request.FILES, instance=certificate)
+        form = AbsenceCertificateForm(
+            request.POST, request.FILES, instance=certificate, user=request.user
+        )
         formset = AbsenceDocumentFormSet(request.POST, request.FILES, instance=certificate)
         if form.is_valid() and formset.is_valid():
             form.save()
             formset.save()
             return redirect('absence_detail', pk=certificate.pk)
     else:
-        form = AbsenceCertificateForm(instance=certificate)
+        form = AbsenceCertificateForm(instance=certificate, user=request.user)
         formset = AbsenceDocumentFormSet(instance=certificate)
-        
+
     return render(request, 'absences/absence_form.html', {
         'form': form,
         'formset': formset,
@@ -529,7 +567,6 @@ def _add_one_month(d):
 @capability_required(can_view_reports)
 def reports_view(request):
     """Panel de reportes: KPIs de nómina, rotación, contratación y ausentismo + gráficos."""
-    import json
     from calendar import monthrange
     from collections import defaultdict
     from datetime import date
@@ -671,13 +708,16 @@ def reports_view(request):
         'kpi_time_to_hire': avg_time_to_hire,
         'kpi_absenteeism': absenteeism_rate,
         'kpi_absence_days': absence_days,
-        'chart_months': json.dumps(month_labels, ensure_ascii=False),
-        'chart_active': json.dumps(active_series),
-        'chart_inactive': json.dumps(inactive_series),
-        'chart_area_labels': json.dumps(area_labels, ensure_ascii=False),
-        'chart_area_values': json.dumps(area_values),
-        'chart_recruitment_labels': json.dumps(recruitment_labels, ensure_ascii=False),
-        'chart_recruitment_values': json.dumps(recruitment_values),
+        # Objetos Python: el template usa json_script (evita XSS con |safe)
+        'chart_data': {
+            'months': month_labels,
+            'active': active_series,
+            'inactive': inactive_series,
+            'area_labels': area_labels,
+            'area_values': area_values,
+            'recruitment_labels': recruitment_labels,
+            'recruitment_values': recruitment_values,
+        },
     }
     return render(request, 'reports/reports.html', context)
 
@@ -685,10 +725,6 @@ def reports_view(request):
 # ==========================================
 # RECIBOS DE SUELDO
 # ==========================================
-
-def _user_employee(user):
-    return getattr(user, 'employee_profile', None)
-
 
 def _can_access_payslip(user, payslip):
     if can_upload_payslips(user):

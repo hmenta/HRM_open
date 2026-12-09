@@ -261,7 +261,7 @@
         <header class="portal-top">
             <a class="portal-brand" href="{% url 'recruitment:portal_apply' %}">
                 {% if company.logo %}
-                    <img src="{{ company.logo.url }}" alt="{{ company.company_name }}">
+                    <img src="{% url 'company_logo' %}" alt="{{ company.company_name }}">
                 {% endif %}
                 <span>
                     <span class="portal-brand-name">{{ company.company_name|default:"HRM Open" }}</span>

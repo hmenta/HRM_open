@@ -60,7 +60,7 @@
                         {% for c in credentials %}
                         <tr>
                             <td>{{ c.name }}</td>
-                            <td><code class="small">{{ c.api_key }}</code></td>
+                            <td><code class="small">{{ c.api_key_masked }}</code></td>
                             <td><code class="small">{{ c.token_prefix }}…</code></td>
                             <td>
                                 {% if c.is_active %}<span class="badge bg-success">Activa</span>
@@ -88,7 +88,7 @@
     <div class="card shadow-sm">
         <div class="card-body">
             <h5>Cómo conectar un ERP</h5>
-            <p class="small text-muted mb-2">Headers requeridos en cada request:</p>
+            <p class="small text-muted mb-2">Headers requeridos en cada request (no enviar claves por query string):</p>
             <pre class="bg-light p-3 rounded small mb-3">X-API-Key: tu_api_key
 X-API-Token: tu_api_token</pre>
             <p class="small mb-1"><strong>Health</strong> — <code>GET /api/v1/health/</code></p>

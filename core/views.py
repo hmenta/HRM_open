@@ -70,7 +70,7 @@ def settings_email_test_view(request):
             host=cfg.host,
             port=cfg.port,
             username=cfg.username or None,
-            password=cfg.password or None,
+            password=cfg.get_smtp_password() or None,
             use_tls=cfg.use_tls,
             use_ssl=cfg.use_ssl,
         )

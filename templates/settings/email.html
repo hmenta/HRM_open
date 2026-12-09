@@ -43,6 +43,7 @@
                     <div class="col-md-6">
                         <label class="form-label">Contraseña / App Password</label>
                         {{ form.password }}
+                        {% if form.password.help_text %}<div class="form-text">{{ form.password.help_text }}</div>{% endif %}
                     </div>
                     <div class="col-md-6">
                         <div class="form-check">{{ form.use_tls }} <label class="form-check-label">Usar TLS</label></div>

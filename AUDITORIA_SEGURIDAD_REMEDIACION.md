@@ -2,22 +2,43 @@
 
 **Proyecto:** HRM Open (Django)  
 **Alcance:** código base completo  
-**Fecha:** 8 de diciembre de 2026  
-**Estado:** pendiente de remediación  
+**Fecha auditoría:** 8 de diciembre de 2026  
+**Remediación:** 9 de diciembre de 2026  
+**Última actualización del documento:** 9 de diciembre de 2026  
+**Estado general:** **Completada** (Critical / High / Medium / Low del inventario)
 
-Este documento lista las vulnerabilidades detectadas y las acciones recomendadas para corregirlas. Está ordenado por severidad (crítica → baja).
+Inventario de vulnerabilidades, remediación aplicada y referencias a archivos.
 
 ---
 
-## Cómo usar este documento
+## Resumen ejecutivo
 
-| Campo | Significado |
-|-------|-------------|
-| **Estado** | `Pendiente` / `En curso` / `Resuelto` |
-| **Prioridad** | Orden sugerido de reparación dentro de la misma severidad |
-| **Esfuerzo** | Estimación relativa (S / M / L) |
+| Severidad | Cantidad | Estado |
+|-----------|----------|--------|
+| Critical | 4 | Resuelto |
+| High | 6 | Resuelto |
+| Medium | 9 | Resuelto |
+| Low | 4 | Resuelto |
+| **Total** | **23** | **Resuelto** |
 
-Marcá cada ítem como resuelto al cerrarlo y, si aplica, anotá PR/commit.
+### Mejoras opcionales (fuera del inventario cerrado)
+
+| Tema | Estado | Nota |
+|------|--------|------|
+| Captcha en portal de empleo | Pendiente opcional | Ya hay rate limit por IP/email |
+| Magic bytes en todos los uploads | Parcial | Implementado en CV; resto: extensión + tamaño |
+| Secret store externo (Vault/SM) para SMTP | Pendiente opcional | Hoy: Fernet con clave derivada de `SECRET_KEY` |
+
+---
+
+## Historial de remediación
+
+| Fecha | Ola | Ítems |
+|-------|-----|-------|
+| 9/12/2026 | Ola 1 | C1, C2, C3, C4 |
+| 9/12/2026 | Ola 2 | H1, H2, H4, H5, H6 (+ H3 parcial: no re-render) |
+| 9/12/2026 | Ola 3 | M1–M9, L1, L2, L6, L7 |
+| 9/12/2026 | Cierre | H3 completo (cifrado Fernet SMTP en reposo) |
 
 ---
 
@@ -26,255 +47,210 @@ Marcá cada ítem como resuelto al cerrarlo y, si aplica, anotá PR/commit.
 ### C1 — DEBUG activo por defecto
 | | |
 |---|---|
-| **Ubicación** | `hrm_open/settings.py:9` |
-| **Riesgo** | Expone stack traces, rutas internas y datos sensibles en errores. |
-| **Reparar** | En producción forzar `DEBUG=False`. Cambiar el default a `False` y exigir el valor vía `.env`. Nunca desplegar con `DEBUG=True`. |
-| **Esfuerzo** | S |
-| **Estado** | Pendiente |
-| **Prioridad** | 1 |
+| **Ubicación** | `hrm_open/settings.py` |
+| **Riesgo** | Expone stack traces, rutas internas y datos sensibles. |
+| **Implementación** | `DEBUG = config('DEBUG', default=False)`. Desarrollo local: `.env` con `DEBUG=True`. |
+| **Estado** | Resuelto |
 
 ### C2 — SECRET_KEY con valor por defecto inseguro
 | | |
 |---|---|
-| **Ubicación** | `hrm_open/settings.py:8` |
-| **Riesgo** | Si falta `.env`, la app arranca con clave conocida (`django-insecure-key`). Facilita falsificación de sesiones/cookies. |
-| **Reparar** | Eliminar el default inseguro. Fallar al arrancar si `SECRET_KEY` no está definida. Generar una clave fuerte por entorno y documentarla solo en `.env` (nunca en el repo). |
-| **Esfuerzo** | S |
-| **Estado** | Pendiente |
-| **Prioridad** | 2 |
+| **Ubicación** | `hrm_open/settings.py` |
+| **Riesgo** | Arranque con clave conocida si falta `.env`. |
+| **Implementación** | `SECRET_KEY = config('SECRET_KEY')` sin default. Validación: ≥ 50 caracteres y sin prefijo `django-insecure-`. Instrucciones en `.env.example`. |
+| **Estado** | Resuelto |
 
 ### C3 — Archivos MEDIA públicos sin autenticación
 | | |
 |---|---|
-| **Ubicación** | `hrm_open/urls.py:41-42` (+ plantillas que usan `.url` directo) |
-| **Riesgo** | Con `DEBUG=True`, cualquiera con la URL puede descargar CVs, certificados médicos, fotos y documentos de legajo sin login. |
-| **Reparar** | No servir `/media/` con `static()` en ningún entorno expuesto. Entregar archivos solo por vistas autenticadas (como ya se hace con recibos). Revisar enlaces en templates de ausencias, empleados y reclutamiento. |
-| **Esfuerzo** | M |
-| **Estado** | Pendiente |
-| **Prioridad** | 3 |
+| **Ubicación** | `hrm_open/urls.py`, templates |
+| **Riesgo** | CVs, certificados y docs de legajo por URL sin login. |
+| **Implementación** | Se eliminó `static(MEDIA_URL)`. Entrega vía `core/media_views.py` y rutas: `/files/logo/` (público), `/files/employees/<id>/photo/`, `/files/documents/<id>/`, `/files/absences/documents/<id>/` con ACL. Templates apuntan a esas URLs. `/media/` responde 404. |
+| **Estado** | Resuelto |
 
-### C4 — Docker de “producción” inseguro
+### C4 — Docker inseguro
 | | |
 |---|---|
-| **Ubicación** | `dockerfile`, `docker-compose.yml` |
-| **Riesgo** | Usa `runserver`, corre como root, monta el código fuente, expone el puerto sin secrets ni hardening. |
-| **Reparar** | Usar Gunicorn (o similar), usuario no-root (`USER`), `env_file`/secrets, sin bind mount de código en prod, `DEBUG=False`, y reverse proxy con HTTPS. |
-| **Esfuerzo** | M |
-| **Estado** | Pendiente |
-| **Prioridad** | 4 |
+| **Ubicación** | `dockerfile`, `docker-compose.yml`, `requirements.txt` |
+| **Riesgo** | `runserver`, root, bind mount de código, sin secrets. |
+| **Implementación** | Imagen con `USER appuser`, `gunicorn`, `env_file: .env`, volúmenes solo `media`/`staticfiles`, comando con `migrate` + `collectstatic` + Gunicorn. Dependencia `gunicorn==23.0.0`. |
+| **Estado** | Resuelto |
 
 ---
 
 ## High
 
-### H1 — Colaborador ve/edita todos los certificados (datos de salud)
+### H1 — Colaborador ve/edita todos los certificados
 | | |
 |---|---|
-| **Ubicación** | `accounts/roles.py:72-73` + vistas de ausencias en `employees/views.py` |
-| **Riesgo** | Privilegio excesivo / IDOR lógico: un colaborador accede a certificados médicos de otros empleados. |
-| **Reparar** | Restringir listado/detalle/edición: colaborador solo sus propios registros; admin/operador mantienen visión completa. Filtrar siempre por `employee` vinculado al usuario. |
-| **Esfuerzo** | M |
-| **Estado** | Pendiente |
-| **Prioridad** | 5 |
+| **Ubicación** | `employees/views.py`, `employees/forms.py` |
+| **Riesgo** | IDOR lógico sobre datos de salud. |
+| **Implementación** | Helpers `_absence_queryset_for` / `_can_access_absence` / `_is_hr_staff`. Colaborador: solo su legajo vinculado. Form: empleado oculto/forzado para no-HR. |
+| **Estado** | Resuelto |
 
-### H2 — Portal público puede sobrescribir CV por email
+### H2 — Portal sobrescribe CV por email
 | | |
 |---|---|
-| **Ubicación** | `recruitment/services.py:42-54` (`save_portal_candidate`) |
-| **Riesgo** | Un atacante que conoce (o adivina) un email existente reemplaza el CV del candidato. |
-| **Reparar** | No sobrescribir CV automáticamente. Opciones: exigir token de verificación por email, crear nueva versión sin borrar, o rechazar si el email ya existe y pedir login/reintento controlado. |
-| **Esfuerzo** | M |
-| **Estado** | Pendiente |
-| **Prioridad** | 6 |
+| **Ubicación** | `recruitment/services.py` → `save_portal_candidate` |
+| **Riesgo** | Reemplazo de CV conociendo solo el email. |
+| **Implementación** | Email existente: no se pisa CV ni nombre/apellido; solo teléfono vacío / consent / nueva postulación. Enrich IA solo en altas nuevas. |
+| **Estado** | Resuelto |
 
 ### H3 — Password SMTP en texto plano
 | | |
 |---|---|
-| **Ubicación** | `core/models.py` (campo password), `core/forms.py` (`render_value=True`) |
-| **Riesgo** | Credencial de correo legible en BD y reexpuesta en el formulario de settings. |
-| **Reparar** | Cifrar en reposo (o usar secret store), no re-renderizar el password, y permitir “dejar en blanco = no cambiar”. Limitar acceso al setting solo a admin. |
-| **Esfuerzo** | M |
-| **Estado** | Pendiente |
-| **Prioridad** | 7 |
+| **Ubicación** | `core/crypto.py`, `core/models.py`, `core/forms.py`, `core/views.py`, `core/notifications.py`, `core/admin.py` |
+| **Riesgo** | Secreto legible en BD y reexpuesto en UI. |
+| **Implementación** | Form sin `render_value`; vacío = conservar. Cifrado Fernet (`enc:…`) con clave derivada de `SECRET_KEY`. API: `set_smtp_password` / `get_smtp_password` / `ensure_password_encrypted` (migra legacy al cargar). Admin excluye el campo password. Migración `core.0004_emailsettings_encrypt_password_length` (campo a 512). |
+| **Estado** | Resuelto |
+| **Nota** | Si se rota `SECRET_KEY`, hay que reingresar la password SMTP. |
 
-### H4 — Cookies y flags de seguridad HTTP ausentes
+### H4 — Cookies y flags HTTP de seguridad
 | | |
 |---|---|
-| **Ubicación** | `hrm_open/settings.py` (bloque de sesiones ~98-105) |
-| **Riesgo** | Sesión/CSRF más expuestas a XSS, MITM y envío en HTTP. |
-| **Reparar** | En producción activar: `SESSION_COOKIE_SECURE`, `SESSION_COOKIE_HTTPONLY`, `SESSION_COOKIE_SAMESITE`, `CSRF_COOKIE_SECURE`, `SECURE_SSL_REDIRECT`, `SECURE_HSTS_*`, `SECURE_CONTENT_TYPE_NOSNIFF`. |
-| **Esfuerzo** | S |
-| **Estado** | Pendiente |
-| **Prioridad** | 8 |
+| **Ubicación** | `hrm_open/settings.py` |
+| **Implementación** | `SESSION_COOKIE_HTTPONLY`, `CSRF_COOKIE_HTTPONLY`, `SAMESITE=Lax`, `SESSION/CSRF_COOKIE_SECURE`, `SECURE_SSL_REDIRECT`, `SECURE_CONTENT_TYPE_NOSNIFF`, `SECURE_REFERRER_POLICY`, HSTS configurable. En local (`.env`) Secure/SSL en `False`. |
+| **Estado** | Resuelto |
 
-### H5 — Uploads sin validación suficiente (recibos, docs, ausencias)
+### H5 — Uploads sin validación suficiente
 | | |
 |---|---|
-| **Ubicación** | Forms/API de empleados y ausencias (los CV del portal sí validan extensión/tamaño) |
-| **Riesgo** | Subida de archivos peligrosos, polyglots o DoS por tamaño. |
-| **Reparar** | Aplicar `FileExtensionValidator`, límite de tamaño (MB), y donde sea posible validación de content-type/magic bytes. Reutilizar el patrón del form de CV. |
-| **Esfuerzo** | M |
-| **Estado** | Pendiente |
-| **Prioridad** | 9 |
+| **Ubicación** | `core/validators.py`, `employees/forms.py` |
+| **Implementación** | Extensión + tamaño máx. para documentos, imágenes, PDF y ZIP. CV con magic bytes (M4). |
+| **Estado** | Resuelto |
 
-### H6 — Credenciales demo documentadas en el repositorio
+### H6 — Credenciales demo en el repositorio
 | | |
 |---|---|
-| **Ubicación** | `CAMBIOS_PROPUESTOS.md` (usuarios demo) |
-| **Riesgo** | Si se reutilizan en un entorno real, acceso trivial. |
-| **Reparar** | Eliminar passwords del markdown o marcar explícitamente como solo-local. Forzar cambio de claves en cualquier despliegue no-demo. |
-| **Esfuerzo** | S |
-| **Estado** | Pendiente |
-| **Prioridad** | 10 |
+| **Ubicación** | `CAMBIOS_PROPUESTOS.md` |
+| **Implementación** | Passwords eliminadas del markdown; se indica `changepassword` y uso solo local. |
+| **Estado** | Resuelto |
 
 ---
 
 ## Medium
 
-### M1 — XSS potencial en reportes (`|safe` + JSON en JS)
+### M1 — XSS en reportes
 | | |
 |---|---|
-| **Ubicación** | `templates/reports/reports.html` + datos armados en `employees/views.py` |
-| **Riesgo** | Un label controlable (área/etapa) puede romper el JS e inyectar script. |
-| **Reparar** | Usar `json_script` / serialización segura; no inyectar JSON con `|safe` dentro de `<script>`. |
-| **Esfuerzo** | S |
-| **Estado** | Pendiente |
-| **Prioridad** | 11 |
+| **Implementación** | Vista envía `chart_data` (objetos Python). Template: `{{ chart_data\|json_script:"chart-data" }}` + `JSON.parse` en JS. Sin `\|safe`. |
+| **Estado** | Resuelto |
 
-### M2 — API: `csrf_exempt` + credenciales en query string
+### M2 — Credenciales API en query string
 | | |
 |---|---|
-| **Ubicación** | `core/api_views.py`, `core/api_auth.py` |
-| **Riesgo** | Tokens/API keys en URL quedan en logs, proxies e historial. |
-| **Reparar** | Aceptar credenciales solo por header (`Authorization` / `X-Api-Key`). Evitar query string. Revisar si `csrf_exempt` sigue siendo necesario con auth por token. |
-| **Esfuerzo** | S |
-| **Estado** | Pendiente |
-| **Prioridad** | 12 |
+| **Implementación** | `core/api_auth.py` solo headers `X-API-Key`, `X-API-Token` o `Authorization: Bearer`. `csrf_exempt` se mantiene para clientes M2M con token. |
+| **Estado** | Resuelto |
 
-### M3 — `upload_to` sin sanitizar el nombre de archivo
+### M3 — Path traversal en `upload_to`
 | | |
 |---|---|
-| **Ubicación** | `employees/models.py` (paths de documentos/recibos) |
-| **Riesgo** | Path traversal según el storage (`../` en el filename). |
-| **Reparar** | Usar solo el basename y/o generar nombre UUID + extensión permitida. |
-| **Esfuerzo** | S |
-| **Estado** | Pendiente |
-| **Prioridad** | 13 |
+| **Implementación** | `_safe_upload_to` (basename + UUID + extensión) en fotos, docs, recibos, logo, ausencias; `cv_upload_to` en recruitment. |
+| **Estado** | Resuelto |
 
-### M4 — CV validado solo por extensión
+### M4 — CV solo por extensión
 | | |
 |---|---|
-| **Ubicación** | `recruitment/forms.py` |
-| **Riesgo** | Archivo malicioso renombrado a `.pdf`/`.docx`. |
-| **Reparar** | Validar magic bytes / content-type real además de la extensión. |
-| **Esfuerzo** | S |
-| **Estado** | Pendiente |
-| **Prioridad** | 14 |
+| **Implementación** | `validate_cv` exige cabecera `%PDF` o `PK` (DOCX) además de extensión y tamaño ≤ 5 MB. |
+| **Estado** | Resuelto |
 
-### M5 — Portal sin rate limit / captcha
+### M5 — Portal sin rate limit
 | | |
 |---|---|
-| **Ubicación** | `recruitment/views.py` (`portal_apply`) / rutas `/empleo/` |
-| **Riesgo** | Spam de postulaciones y abuso de almacenamiento. |
-| **Reparar** | Rate limiting por IP/email, captcha o verificación por correo antes de guardar el CV. |
-| **Esfuerzo** | M |
-| **Estado** | Pendiente |
-| **Prioridad** | 15 |
+| **Implementación** | `recruitment/rate_limit.py` + uso en `portal_apply`: 10 intentos/IP y 5/email por hora (cache Django). |
+| **Estado** | Resuelto |
 
-### M6 — Cambio de password con validación débil
+### M6 — Password débil al editar usuario
 | | |
 |---|---|
-| **Ubicación** | `accounts/forms.py` |
-| **Riesgo** | Passwords cortas/comunes aceptadas pese a los validators globales. |
-| **Reparar** | Reutilizar `AUTH_PASSWORD_VALIDATORS` de Django al setear/cambiar contraseña. |
-| **Esfuerzo** | S |
-| **Estado** | Pendiente |
-| **Prioridad** | 16 |
+| **Implementación** | `ManagedUserUpdateForm` usa `django.contrib.auth.password_validation.validate_password`. |
+| **Estado** | Resuelto |
 
-### M7 — API Key visible en listados UI/admin
+### M7 — API Key visible en listados
 | | |
 |---|---|
-| **Ubicación** | `core/admin.py`, `templates/settings/api.html` |
-| **Riesgo** | Robo de clave si hay sesión admin comprometida o XSS. |
-| **Reparar** | Mostrar solo al crear (una vez). En listados: enmascarar (`****abcd`). Rotación y revocación claras. |
-| **Esfuerzo** | S |
-| **Estado** | Pendiente |
-| **Prioridad** | 17 |
+| **Implementación** | `ApiCredential.api_key_masked`. Listado settings y admin enmascarados; valor completo solo al crear (flash de sesión). |
+| **Estado** | Resuelto |
 
-### M8 — `.env.example` sugiere DEBUG=True y secret débil
+### M8 — `.env.example` inseguro
 | | |
 |---|---|
-| **Ubicación** | `.env.example` |
-| **Riesgo** | Copia-pega insegura hacia entornos reales. |
-| **Reparar** | Documentar valores de ejemplo seguros (`DEBUG=False`, `SECRET_KEY=` vacío con instrucción de generar). |
-| **Esfuerzo** | S |
-| **Estado** | Pendiente |
-| **Prioridad** | 18 |
+| **Implementación** | `DEBUG=False`, `SECRET_KEY=` vacío con comando de generación, flags Secure/HSTS documentados. |
+| **Estado** | Resuelto |
 
-### M9 — Settings duplicados / divergentes
+### M9 — Settings duplicados
 | | |
 |---|---|
-| **Ubicación** | `settings.py` (raíz) vs `hrm_open/settings.py` (módulo activo) |
-| **Riesgo** | Se cree que hay hardening activo cuando el archivo cargado no lo tiene. |
-| **Reparar** | Unificar en un solo settings (o `settings/base.py` + `local.py`/`prod.py`). Eliminar o marcar el archivo raíz como obsoleto. |
-| **Esfuerzo** | M |
-| **Estado** | Pendiente |
-| **Prioridad** | 19 |
+| **Implementación** | `settings.py` en la raíz es stub: lanza `ImproperlyConfigured` y obliga a `hrm_open.settings`. |
+| **Estado** | Resuelto |
 
 ---
 
-## Low / mejoras
+## Low
 
-| ID | Ubicación | Fallo | Reparar | Estado |
-|----|-----------|-------|---------|--------|
-| L1 | `hrm_open/settings.py` | `ALLOWED_HOSTS` | En prod definir hosts explícitos; nunca `*` | Pendiente |
-| L2 | `employees/urls.py` | Rutas `admin`/login duplicadas | Limpiar includes redundantes | Pendiente |
-| L6 | `dockerfile` | Sin `USER` no-root | Crear usuario de app y usarlo | Pendiente |
-| L7 | Compose vs requirements | Gunicorn instalado pero Compose usa `runserver` | Alinear comando de arranque | Pendiente |
+| ID | Ubicación | Implementación | Estado |
+|----|-----------|----------------|--------|
+| L1 | `hrm_open/settings.py` | Error si `ALLOWED_HOSTS` contiene `*` con `DEBUG=False` | Resuelto |
+| L2 | `employees/urls.py` | Eliminadas rutas duplicadas de login/logout; auth solo en `hrm_open.urls` | Resuelto |
+| L6 | `dockerfile` | Usuario `appuser` (uid 1000), proceso no-root | Resuelto |
+| L7 | `docker-compose.yml` | Arranque con Gunicorn (no `runserver`) | Resuelto |
 
 ---
 
-## Controles que ya están bien (no requieren fix)
+## Archivos clave de la remediación
 
-- CSRF middleware activo y formularios con token.
-- Control de ownership en recibos de sueldo.
-- Reclutamiento interno protegido por roles.
+| Área | Archivos |
+|------|----------|
+| Settings / env | `hrm_open/settings.py`, `.env.example`, `settings.py` (stub obsoleto) |
+| MEDIA | `core/media_views.py`, `hrm_open/urls.py`, templates empleados/ausencias/portal/dashboard |
+| Ausencias | `employees/views.py`, `employees/forms.py` |
+| Portal / CV | `recruitment/services.py`, `recruitment/forms.py`, `recruitment/rate_limit.py`, `recruitment/views.py`, `recruitment/models.py` |
+| SMTP cifrado | `core/crypto.py`, `core/models.py`, `core/forms.py`, `core/views.py`, `core/notifications.py`, `core/admin.py`, `core/migrations/0004_*.py` |
+| API | `core/api_auth.py`, `core/admin.py`, `templates/settings/api.html` |
+| Uploads | `core/validators.py`, `employees/models.py`, `employees/forms.py` |
+| Docker | `dockerfile`, `docker-compose.yml`, `requirements.txt` |
+| Reportes | `employees/views.py`, `templates/reports/reports.html` |
+| Docs | `CAMBIOS_PROPUESTOS.md`, este archivo |
+
+---
+
+## Controles que ya estaban bien (pre-auditoría)
+
+- CSRF middleware y forms con token.
+- Ownership en recibos de sueldo.
+- Reclutamiento interno con roles.
 - Tokens de API hasheados en BD.
 - Sin `mark_safe` / `eval` / `pickle` / raw SQL peligrosos en apps.
-- `.env` y `media/` presentes en `.gitignore`.
+- `.env` y `media/` en `.gitignore`.
 
 ---
 
-## Plan de remediación sugerido (olas)
+## Checklist de cierre
 
-### Ola 1 — Bloqueo inmediato (Critical)
-1. C1 + C2 (DEBUG / SECRET_KEY)  
-2. C3 (MEDIA autenticado)  
-3. C4 (Docker mínimo seguro)
+- [x] Cambios de código implementados  
+- [x] Documento de auditoría actualizado con implementación  
+- [x] `.env.example` alineado a buenas prácticas  
+- [x] Estados del inventario → Resuelto  
+- [ ] Prueba manual local (equipo)  
+- [ ] Prueba por roles Admin / Operador / Colaborador  
 
-### Ola 2 — Datos personales y salud (High)
-4. H1 (ausencias / ownership)  
-5. H2 (portal CV)  
-6. H3 (SMTP password)  
-7. H4 + H5 + H6
+### Pruebas manuales sugeridas
 
-### Ola 3 — Hardening (Medium/Low)
-8. M1–M9 y pendientes Low  
-
----
-
-## Checklist de cierre por ítem
-
-- [ ] Cambio implementado  
-- [ ] Probado en local  
-- [ ] Probado con rol Admin / Operador / Colaborador (si aplica)  
-- [ ] Documentación / `.env.example` actualizados  
-- [ ] Estado del ítem → `Resuelto`  
+1. Login y navegación básica.  
+2. `http://127.0.0.1:8000/media/...` → 404; archivos vía `/files/...` con sesión.  
+3. Usuario colaborador: solo ve/edita sus certificados.  
+4. Portal `/empleo/`: re-postular con email existente no cambia el CV.  
+5. Configuraciones → Correo: password no se muestra; mail de prueba OK.  
+6. Reportes: gráficos sin errores JS.  
+7. API: solo headers (`X-API-Key` / `X-API-Token`).  
+8. (Opcional) Docker build con Gunicorn y usuario no-root.
 
 ---
 
-## Notas
+## Notas operativas
 
-- Este inventario proviene de la auditoría de seguridad del 8/12/2026.
-- No incluye remediación automática: cada ítem debe implementarse y verificarse.
-- Ante un despliegue público, **no publicar** hasta cerrar al menos la Ola 1 y H1/H2.
+1. **Nunca** versionar el archivo `.env` (ya está en `.gitignore`).  
+2. En producción: `DEBUG=False`, HTTPS, `ALLOWED_HOSTS` explícitos, cookies Secure activas.  
+3. Rotar `SECRET_KEY` invalida el descifrado de passwords SMTP ya guardadas → reingresarlas.  
+4. No reutilizar usuarios/claves de laboratorio en entornos reales.  
+5. Este inventario corresponde a la auditoría del 8/12/2026; remediación cerrada el 9/12/2026.

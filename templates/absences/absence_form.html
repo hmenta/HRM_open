@@ -1,4 +1,4 @@
-
+﻿
 {% extends "dashboard.html" %}
 
 {% block content %}
@@ -236,7 +236,7 @@
                                         Archivo actual:
                                     </strong>
 
-                                    <a href="{{ subform.instance.file.url }}"
+                                    <a href="{% url 'absence_document' subform.instance.pk %}"
                                        target="_blank"
                                        rel="noopener noreferrer">
                                         {{ subform.instance.filename }}

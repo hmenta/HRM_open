@@ -1,9 +1,6 @@
 ﻿from django.contrib import admin
 from django.urls import path, include
 
-from django.conf import settings
-from django.conf.urls.static import static
-
 from employees.views import (
     dashboard_view,
     employee_list_view,
@@ -20,6 +17,12 @@ from accounts.views import (
     user_create_view,
     user_update_view,
     user_toggle_active_view,
+)
+from core.media_views import (
+    absence_document_view,
+    company_logo_view,
+    employee_document_view,
+    employee_photo_view,
 )
 
 urlpatterns = [
@@ -83,7 +86,10 @@ urlpatterns = [
     path('', include('accounts.urls')),
     path('', include('core.urls')),
     path('', include('employees.urls')),
-]
 
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+    # Archivos MEDIA protegidos (no exponer /media/ en crudo)
+    path('files/logo/', company_logo_view, name='company_logo'),
+    path('files/employees/<int:pk>/photo/', employee_photo_view, name='employee_photo'),
+    path('files/documents/<int:pk>/', employee_document_view, name='employee_document'),
+    path('files/absences/documents/<int:pk>/', absence_document_view, name='absence_document'),
+]

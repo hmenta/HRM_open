@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
@@ -213,7 +213,7 @@
                             {% if employee and employee.photo %}
                             <div class="p-2 border rounded bg-white text-center">
                                 <p class="small text-muted mb-1">Foto actual:</p>
-                                <img src="{{ employee.photo.url }}" alt="Foto de perfil" class="rounded" style="max-height: 90px; object-fit: cover;">
+                                <img src="{% url 'employee_photo' employee.pk %}" alt="Foto de perfil" class="rounded" style="max-height: 90px; object-fit: cover;">
                             </div>
                             {% endif %}
                         </div>

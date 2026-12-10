@@ -1,10 +1,10 @@
-"""Exporta el RRHH anterior (SQL Server Sql04: ar_acceso, bd_RRHH, bd_SyeGral) a una carpeta neutra. Corre en la PC, solo lee.
+"""Exporta el RRHH anterior (SQL Server: ar_acceso, bd_RRHH, bd_SyeGral) a una carpeta neutra. Corre en la PC, solo lee.
 
     <venv>\\Scripts\\python.exe deploy\\exportar_legado.py <carpeta_salida> --credenciales <archivo.ini>
 
 El .ini (fuera del proyecto, nunca en el repositorio) tiene:
     [sql04]
-    server = Sql04.cronon.local
+    server = SERVIDOR-SQL.empresa.local
     user = ReadRRHH                (usuario de SQL Server, no de dominio)
     password = ...
     bases = ar_acceso,bd_RRHH,bd_SyeGral

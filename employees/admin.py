@@ -1,6 +1,7 @@
 import re
 
 from django.contrib import admin, messages
+from django.db.models import Count
 from django.utils.html import format_html
 
 from . import certificados
@@ -8,7 +9,7 @@ from .forms import CAMPOS_SENSIBLES, PERMISO_SENSIBLES
 from .models import (AbsenceCertificate, AbsenceCertificateDocument, Area, AttendanceDocument, AttendanceRecord,
                      CaseEntry, CollectiveAgreement, CompanySettings, Employee, EmployeeCase, EmployeeCertification,
                      EmployeeDegree, EmployeeDocument, EmployeeLanguage, EmploymentPeriod, ExpenseBatch, ExpenseReport, FamilyMember,
-                     Holiday, ImportJob, LeaveType, PaySlip, PositionHistory, Sector, SocialWork, TerminationReasonCatalog)
+                     Holiday, ImportJob, LeaveType, NoveltyReason, PaySlip, PositionHistory, Sector, SocialWork, TerminationReasonCatalog)
 
 PERMISO_RECIBOS = 'employees.view_payslips'
 
@@ -168,6 +169,23 @@ class LeaveTypeAdmin(admin.ModelAdmin):
         return obj.records.count()
 
 
+@admin.register(NoveltyReason)
+class NoveltyReasonAdmin(admin.ModelAdmin):
+    """Lista de motivos de novedad. «Otros» (pide detalle) sirve para los casos excepcionales. Uno en uso no se puede borrar:
+    se lo da de baja (desmarcar «Activo»)."""
+    list_display = ('name', 'active', 'requires_detail', 'cantidad')
+    list_editable = ('active', 'requires_detail')
+    search_fields = ('name',)
+    ordering = ('name',)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(_cantidad=Count('records'))
+
+    @admin.display(description='Novedades', ordering='_cantidad')
+    def cantidad(self, obj):
+        return obj._cantidad
+
+
 class AnoNovedadFilter(admin.SimpleListFilter):
     title = 'año'
     parameter_name = 'anio'
@@ -183,12 +201,12 @@ class AnoNovedadFilter(admin.SimpleListFilter):
 
 @admin.register(AttendanceRecord)
 class AttendanceRecordAdmin(admin.ModelAdmin):
-    list_display = ('date', 'employee', 'leave_type', 'time_in', 'time_out', 'hours', 'late_arrival', 'absence', 'comments')
-    list_filter = ('leave_type', AnoNovedadFilter, 'absence', 'late_arrival', 'early_departure', 'auto_generated')
+    list_display = ('date', 'employee', 'leave_type', 'reason', 'time_in', 'time_out', 'hours', 'late_arrival', 'absence', 'comments')
+    list_filter = ('leave_type', 'reason', AnoNovedadFilter, 'absence', 'late_arrival', 'early_departure', 'auto_generated')
     raw_id_fields = ('certificate',)
-    search_fields = ('employee__last_name', 'employee__first_name', 'employee__employee_leg', 'employee__dni', 'comments')
+    search_fields = ('employee__last_name', 'employee__first_name', 'employee__employee_leg', 'employee__dni', 'comments', 'reason_detail')
     autocomplete_fields = ('employee',)
-    list_select_related = ('employee', 'leave_type')
+    list_select_related = ('employee', 'leave_type', 'reason')
     date_hierarchy = 'date'
     list_per_page = 50
     show_full_result_count = False        # contar 20 000 filas en cada página hace lenta la lista

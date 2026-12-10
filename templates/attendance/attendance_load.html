@@ -6,7 +6,7 @@
 <div class="page-head">
   <div>
     <h1>Carga rápida de novedades</h1>
-    <p class="lead">Una fila por novedad o certificado. Escribí el legajo (o elegí a la persona), el tipo y la fecha, y arrastrá el escaneo a la fila. Cada fila se guarda sola y queda en el legajo.</p>
+    <p class="lead">Una fila por novedad o certificado. Escribí el legajo (o elegí a la persona), el tipo, el motivo (opcional; los que piden detalle, como «Otro Motivo», muestran un campo para escribirlo) y la fecha, y arrastrá el escaneo a la fila. Cada fila se guarda sola y queda en el legajo.</p>
   </div>
   <a class="btn ghost" href="{% url 'absence_create' %}">{% include "partials/icon.html" with name="doc" %}Un certificado con más detalle</a>
 </div>
@@ -32,7 +32,7 @@
   <div class="table-wrap sp">
     <table class="planilla" id="planilla">
       <thead>
-        <tr><th class="n">#</th><th>Persona (legajo o nombre)</th><th>Tipo de novedad</th><th>Desde</th><th>Hasta <small>(opcional)</small></th><th>Comentario</th><th>Comprobantes</th><th>Estado</th><th></th></tr>
+        <tr><th class="n">#</th><th>Persona (legajo o nombre)</th><th>Tipo de novedad</th><th>Motivo <small>(opcional)</small></th><th>Desde</th><th>Hasta <small>(opcional)</small></th><th>Comentario</th><th>Comprobantes</th><th>Estado</th><th></th></tr>
       </thead>
       <tbody id="filas"></tbody>
     </table>
@@ -48,6 +48,13 @@
           <optgroup label="Licencias con certificado">{% for t in licencias %}<option value="{{ t.pk }}" data-lic="1">{{ t.name }}</option>{% endfor %}</optgroup>
           <optgroup label="Otras novedades">{% for t in otros %}<option value="{{ t.pk }}">{{ t.name }}</option>{% endfor %}</optgroup>
         </select>
+      </td>
+      <td>
+        <select class="f-motivo" aria-label="Motivo">
+          <option value="">Sin motivo</option>
+          {% for m in motivos %}<option value="{{ m.pk }}"{% if m.requires_detail %} data-detalle="1"{% endif %}>{{ m.name }}</option>{% endfor %}
+        </select>
+        <input type="text" class="f-detalle-motivo" maxlength="200" hidden aria-label="Detalle del motivo" placeholder="Detalle (obligatorio)">
       </td>
       <td><input type="date" class="f-desde" aria-label="Fecha desde"></td>
       <td><input type="date" class="f-hasta" aria-label="Fecha hasta (opcional)"></td>
@@ -73,8 +80,9 @@
 
   <details class="sp pegar">
     <summary>Pegar desde Excel</summary>
-    <p class="muted small">Copiá las celdas de una planilla con las columnas <b>Legajo, Tipo, Desde, Hasta, Comentario</b> (en ese orden; «Hasta» y «Comentario» pueden quedar vacías) y pegalas acá. Después adjuntás los escaneos fila por fila.</p>
-    <textarea id="pegado" rows="4" placeholder="499&#9;Llegada Tarde&#9;27/08/2025&#9;&#9;46 min"></textarea>
+    <p class="muted small">Copiá las celdas de la planilla de novedades con las columnas <b>Legajo, Tipo, Motivo, Desde, Hasta, Tiempo a justificar, Detalle del motivo, Comentario</b> (en ese orden, el de la plantilla de Excel; la columna del nombre de la persona, si la hay, se ignora; de «Motivo» en adelante pueden quedar vacías) y pegalas acá. Si copiás también la fila de títulos, se usa para ubicar las columnas y no arma una fila. El tiempo (por ejemplo 0:04) se suma al comentario. Un motivo que no está en la lista queda como «Sin motivo» y se avisa. Después adjuntás los escaneos fila por fila.</p>
+    <textarea id="pegado" rows="4" placeholder="23&#9;Llegada Tarde&#9;Problema de Transporte&#9;30/10/2026&#9;&#9;0:04"></textarea>
+    {% if perms.employees.add_employee %}<p class="muted small">¿Es una planilla grande? Usá <a href="{% url 'import_home' %}?tipo=novelties">Importar desde Excel</a> (<a href="{% url 'import_template' 'novelties' %}?formato=xlsx">plantilla</a>): se sube el archivo entero y se revisa antes de guardar.</p>{% endif %}
     <div class="row sp"><button type="button" class="btn ghost" id="b-pegar">Armar las filas</button><span class="muted small" id="aviso-pegado"></span></div>
   </details>
 </div>

@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>Revisá antes de importar</h1>
-    <p class="lead">{{ job.filename }} · {{ conteo.total }} fila{{ conteo.total|pluralize }} de {{ tipo_nombre }}. Esto es una simulación: <b style="color:var(--tx)">todavía no se guardó nada</b>.</p>
+    <p class="lead">{{ job.filename }} · {{ job.row_count }} fila{{ job.row_count|pluralize }} de {{ tipo_nombre }}{% if conteo.total != job.row_count %} ({{ conteo.total }} en total: las filas con un período «Desde»–«Hasta» se abren en una por día hábil){% endif %}. Esto es una simulación: <b style="color:var(--tx)">todavía no se guardó nada</b>.</p>
   </div>
 </div>
 
@@ -22,7 +22,7 @@
 <div class="alert {% if detener %}error{% else %}warning{% endif %}" role="alert">
   {% include "partials/icon.html" with name="alert" %}
   <div>
-    Hay <b>{{ conteo.error }}</b> fila{{ conteo.error|pluralize }} con errores.
+    {% if con_periodos %}Hay <b>{{ errores_filas }}</b> fila{{ errores_filas|pluralize }} del archivo con errores ({{ conteo.error }} novedad{{ conteo.error|pluralize:",es" }}, contando cada día de un período).{% else %}Hay <b>{{ conteo.error }}</b> fila{{ conteo.error|pluralize }} con errores.{% endif %}
     {% if detener %}Como elegiste no importar nada si hay errores, <b>no se guardará ninguna fila</b> hasta que las corrijas.
     {% else %}Se van a saltear: se importan solo las filas correctas.{% endif %}
     <a href="{% url 'import_errors' job.pk %}">Descargar las filas con errores</a> para corregirlas y volver a subirlas.
@@ -79,9 +79,9 @@
     <a class="btn ghost" href="{% url 'import_columns' job.pk %}">{% include "partials/icon.html" with name="left" %}Cambiar columnas u opciones</a>
     <button class="btn ghost" type="submit" form="cancelar" data-confirm="¿Descartar este archivo?">Cancelar importación</button>
   </div>
-  <form method="post" action="{% url 'import_apply' job.pk %}" data-once data-confirm="Se van a guardar {{ a_importar }} fila{{ a_importar|pluralize }} en la base de datos. ¿Continuar?">
+  <form method="post" action="{% url 'import_apply' job.pk %}" data-once data-confirm="Se van a guardar {{ a_importar }} {% if con_periodos %}novedad{{ a_importar|pluralize:",es" }}{% else %}fila{{ a_importar|pluralize }}{% endif %} en la base de datos. ¿Continuar?">
     {% csrf_token %}
-    <button class="btn good" type="submit"{% if not a_importar or detener and conteo.error %} disabled{% endif %}>{% include "partials/icon.html" with name="check" %}Importar {{ a_importar }} fila{{ a_importar|pluralize }}</button>
+    <button class="btn good" type="submit"{% if not a_importar or detener and conteo.error %} disabled{% endif %}>{% include "partials/icon.html" with name="check" %}Importar {{ a_importar }} {% if con_periodos %}novedad{{ a_importar|pluralize:",es" }}{% else %}fila{{ a_importar|pluralize }}{% endif %}</button>
   </form>
 </div>
 <form id="cancelar" method="post" action="{% url 'import_cancel' job.pk %}">{% csrf_token %}</form>

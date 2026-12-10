@@ -48,12 +48,25 @@
     }
   }
 
+  // «Otros» (y los motivos que piden detalle) muestran el campo del detalle; con otro motivo se esconde
+  function pintarMotivo(tr) {
+    var opcion = $(tr, '.f-motivo').selectedOptions[0];
+    var pide = !!(opcion && opcion.getAttribute('data-detalle'));
+    var detalle = $(tr, '.f-detalle-motivo');
+    detalle.hidden = !pide;
+    if (!pide) detalle.value = '';
+  }
+
   function nuevaFila(valores) {
     var tr = molde.content.firstElementChild.cloneNode(true);
     valores = valores || {};
     $(tr, '.f-persona').value = valores.persona || '';
     $(tr, '.f-tipo').value = valores.tipo || '';
     $(tr, '.f-desde').value = valores.desde || '';
+    $(tr, '.f-motivo').addEventListener('change', function () { pintarMotivo(tr); });
+    $(tr, '.f-motivo').value = valores.motivo || '';
+    pintarMotivo(tr);                                  // si el motivo pide detalle, se muestra el campo
+    if (valores.detalle && !$(tr, '.f-detalle-motivo').hidden) $(tr, '.f-detalle-motivo').value = valores.detalle;
     $(tr, '.f-hasta').value = valores.hasta || '';
     $(tr, '.f-comentario').value = valores.comentario || '';
     $(tr, '.f-archivos').addEventListener('change', function () { pintarArchivos(tr); });
@@ -142,6 +155,9 @@
       estado(tr, 'err', 'Falta ' + (!persona ? 'la persona' : (!tipo ? 'el tipo de novedad' : 'la fecha «desde»')) + '.');
       return Promise.resolve();
     }
+    var motivo = $(tr, '.f-motivo').value;
+    var detalleMotivo = $(tr, '.f-detalle-motivo').value.trim();
+    if (!$(tr, '.f-detalle-motivo').hidden && !detalleMotivo) { estado(tr, 'err', 'Escribí el detalle del motivo.'); return Promise.resolve(); }
     var archivos = $(tr, '.f-archivos').files;
     if (archivos.length > maxArchivos) { estado(tr, 'err', 'Son demasiados archivos (máximo ' + maxArchivos + ').'); return Promise.resolve(); }
     var fd = new FormData();
@@ -149,6 +165,8 @@
     fd.append('tipo', tipo);
     fd.append('desde', desde);
     fd.append('hasta', $(tr, '.f-hasta').value);
+    fd.append('motivo', motivo);
+    fd.append('detalle_motivo', detalleMotivo);
     fd.append('comentario', $(tr, '.f-comentario').value);
     var reemplazar = $(tr, '.f-reemplazar');
     if (reemplazar && reemplazar.checked) fd.append('reemplazar', '1');
@@ -191,42 +209,103 @@
   // ---------- pegar desde Excel ----------
   function sinTildes(t) { return (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
 
+  // Excel copia el texto tal como se ve: d/m/aaaa, dd/mm/aa o aaaa-mm-dd (el año de dos cifras es 20aa)
   function aIso(texto) {
     var t = (texto || '').trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
-    var m = t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
-    if (!m) return '';
-    var anio = m[3].length === 2 ? '20' + m[3] : m[3];
-    return anio + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+    var m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    var dia, mes, anio;
+    if (m) { anio = m[1]; mes = m[2]; dia = m[3]; }
+    else {
+      m = t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2}|\d{4})$/);
+      if (!m) return '';
+      dia = m[1]; mes = m[2]; anio = m[3].length === 2 ? '20' + m[3] : m[3];
+    }
+    var f = new Date(Date.UTC(+anio, +mes - 1, +dia));          // 31/02 no existe: no se acepta
+    if (f.getUTCFullYear() !== +anio || f.getUTCMonth() !== +mes - 1 || f.getUTCDate() !== +dia) return '';
+    return anio + '-' + ('0' + mes).slice(-2) + '-' + ('0' + dia).slice(-2);
   }
 
-  function buscarTipo(texto) {
+  // Busca el texto entre las opciones de un selector: igual sin tildes, o el único que empieza así
+  function buscarOpcion(selector, texto) {
     var buscado = sinTildes(texto);
     if (!buscado) return '';
-    var opciones = Array.prototype.slice.call(molde.content.querySelectorAll('option[value]:not([value=""])'));
+    var opciones = Array.prototype.slice.call(molde.content.querySelectorAll(selector + ' option[value]:not([value=""])'));
     var exacta = opciones.filter(function (o) { return sinTildes(o.textContent) === buscado; });
     if (exacta.length) return exacta[0].value;
     var parecidas = opciones.filter(function (o) { return sinTildes(o.textContent).indexOf(buscado) === 0; });
     return parecidas.length === 1 ? parecidas[0].value : '';
   }
 
+  // solo las opciones del tipo: el selector de motivo también tiene opciones y no tiene que coincidir (y al revés)
+  function buscarTipo(texto) { return buscarOpcion('.f-tipo', texto); }
+  function buscarMotivo(texto) { return buscarOpcion('.f-motivo', texto); }
+
+  // Algo con forma de fecha (aunque no exista, como 31/02): sirve para distinguir el orden viejo del nuevo
+  function pareceFecha(texto) {
+    var t = (texto || '').trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(t) || /^\d{1,2}[\/\-.]\d{1,2}[\/\-.](\d{2}|\d{4})$/.test(t);
+  }
+
+  // Como lo hace el importador: una hora (00:04, 0.04, 9h05) queda H:MM; lo demás (46 min) queda como vino
+  function tiempoTexto(texto) {
+    var t = (texto || '').trim();
+    var m = t.match(/^(\d{1,3})\s*[:.hH]\s*(\d{2})(?:\s*[:.]\s*\d{2})?\s*(?:hs?\.?)?$/);
+    if (!m || +m[2] > 59) return t;
+    return parseInt(m[1], 10) + ':' + m[2];
+  }
+
+  // Mismo orden que la plantilla y la exportación (la última columna, el nombre de la persona, se ignora);
+  // el orden anterior (sin motivo ni tiempo) también se entiende
+  var ORDEN_NUEVO = ['persona', 'tipo', 'motivo', 'desde', 'hasta', 'tiempo', 'detalle', 'comentario', null];
+  var ORDEN_VIEJO = ['persona', 'tipo', 'desde', 'hasta', 'comentario'];
+
+  // Si la primera línea trae títulos (Legajo, Tipo, Desde...), devuelve a qué campo corresponde cada columna; si no, null
+  function columnasDeTitulos(celdas) {
+    var campos = [], cuantos = 0;
+    celdas.forEach(function (c, i) {
+      var t = sinTildes(c), campo = '';
+      if (/^(legajo|n[°ºo]?\.?\s*(de\s*)?legajo|nro|numero|n[°º]\.?$|persona|empleado|dni)/.test(t)) campo = 'persona';
+      else if (/detalle.*motivo/.test(t)) campo = 'detalle';
+      else if (/^(tipo|novedad)/.test(t)) campo = 'tipo';
+      else if (/^motivo/.test(t)) campo = 'motivo';
+      else if (/^(desde|fecha)/.test(t)) campo = 'desde';
+      else if (/^hasta/.test(t)) campo = 'hasta';
+      else if (/^(tiempo|minutos|demora)/.test(t)) campo = 'tiempo';
+      else if (/^(comentario|observ|detalle|nota)/.test(t)) campo = 'comentario';
+      if (campo && campos.indexOf(campo) < 0) { campos[i] = campo; cuantos++; }
+    });
+    // es una fila de títulos solo con dos títulos reconocibles por lo menos, entre ellos la fecha o la persona
+    // (así una fila de datos con un tipo «Tipo…» no se toma por títulos)
+    return cuantos >= 2 && (campos.indexOf('desde') >= 0 || campos.indexOf('persona') >= 0) ? campos : null;
+  }
+
   document.getElementById('b-pegar').addEventListener('click', function () {
     var texto = document.getElementById('pegado').value;
     var aviso = document.getElementById('aviso-pegado');
-    var lineas = texto.split(/\r?\n/).filter(function (l) { return l.trim() !== ''; }).slice(0, 300);
+    var lineas = texto.split(/\r?\n/).filter(function (l) { return l.trim() !== ''; });
     var dudosas = 0;
+    var porTitulos = lineas.length ? columnasDeTitulos(lineas[0].split('\t')) : null;
+    if (porTitulos) lineas = lineas.slice(1);          // la línea de títulos no es una fila
+    var recortadas = lineas.length > 300;
+    lineas = lineas.slice(0, 300);
     // si la única fila es la vacía de partida, se reemplaza
     if (cuerpo.children.length && Array.prototype.every.call(cuerpo.children, filaVacia)) cuerpo.textContent = '';
     lineas.forEach(function (linea) {
       var c = linea.split('\t');
-      var tipo = buscarTipo(c[1]);
-      var desde = aIso(c[2]);
-      var hasta = aIso(c[3]);
-      if ((c[1] && !tipo) || (c[2] && !desde) || (c[3] && !hasta)) dudosas++;
-      nuevaFila({ persona: (c[0] || '').trim(), tipo: tipo, desde: desde, hasta: hasta, comentario: (c[4] || '').trim() });
+      var orden = porTitulos || (pareceFecha(c[2]) ? ORDEN_VIEJO : ORDEN_NUEVO);     // en el orden nuevo la 3ª columna es el motivo, nunca una fecha
+      var v = {};
+      orden.forEach(function (campo, i) { if (campo && c[i] !== undefined) v[campo] = c[i].trim(); });
+      var tipo = buscarTipo(v.tipo), motivo = buscarMotivo(v.motivo);
+      var desde = aIso(v.desde), hasta = aIso(v.hasta);
+      if ((v.tipo && !tipo) || (v.motivo && !motivo) || (v.desde && !desde) || (v.hasta && !hasta)) dudosas++;
+      // el tiempo a justificar y el comentario van juntos al comentario de la fila (igual que en el importador)
+      var comentario = [v.tiempo ? tiempoTexto(v.tiempo) : '', v.comentario].filter(Boolean).join(' · ').slice(0, 200);
+      nuevaFila({ persona: v.persona || '', tipo: tipo, motivo: motivo, detalle: v.detalle || '', desde: desde, hasta: hasta,
+                  comentario: comentario });
     });
     aviso.textContent = lineas.length + ' fila' + (lineas.length === 1 ? '' : 's') + ' armada' + (lineas.length === 1 ? '' : 's') +
-      (dudosas ? '. En ' + dudosas + ' no reconocí el tipo o una fecha: revisalas antes de guardar.' : '.');
+      (dudosas ? '. En ' + dudosas + ' no reconocí el tipo, el motivo o una fecha: revisalas antes de guardar.' : '.') +
+      (recortadas ? ' Se armaron las primeras 300 filas: pegá el resto aparte.' : '');
     document.getElementById('pegado').value = '';
     contar();
   });

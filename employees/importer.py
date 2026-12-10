@@ -15,8 +15,11 @@ import codecs
 import csv
 import datetime
 import io
+import logging
 import re
 import unicodedata
+import zipfile
+from decimal import Decimal
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -25,8 +28,10 @@ from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 
 from . import certificados
-from .models import (AbsenceCertificate, AttendanceRecord, LeaveType, Area, CollectiveAgreement, Employee, EmploymentPeriod, Sector,
-                     SocialWork, TerminationReasonCatalog)
+from .models import (AbsenceCertificate, AttendanceRecord, LeaveType, Area, CollectiveAgreement, Employee, EmploymentPeriod,
+                     Holiday, NoveltyReason, Sector, SocialWork, TerminationReasonCatalog)
+
+log = logging.getLogger(__name__)
 
 
 # =====================================================================================
@@ -53,9 +58,8 @@ def norm_col(texto):
 
 def decodificar(crudo):
     """Convierte los bytes del archivo en texto. Devuelve (texto, codificación)."""
-    if crudo.startswith(b'PK\x03\x04') or crudo.startswith(b'\xd0\xcf\x11\xe0'):
-        raise ErrorArchivo('Ese archivo es de Excel (.xlsx o .xls), no un CSV. En Excel usá «Guardar como» y elegí '
-                           '«CSV (delimitado por comas)» o «CSV UTF-8».')
+    if crudo.startswith(_MAGIC_XLSX) or crudo.startswith(_MAGIC_OLE):
+        raise ErrorArchivo('Ese archivo es de Excel y no un CSV. Subilo como .xlsx o guardalo como CSV.')
     if crudo.startswith(codecs.BOM_UTF8):
         return crudo[3:].decode('utf-8'), 'utf-8-sig'
     if crudo.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
@@ -93,6 +97,8 @@ class Lectura:
     delimiter: str
     headers: list
     filas: list          # [(nro de línea, [celdas]), ...] sin el encabezado ni las filas vacías
+    hoja: str = ''       # solo en Excel: la hoja que se leyó
+    hojas: int = 1       # solo en Excel: cuántas hojas tiene el libro
 
 
 def leer_csv(texto, delimitador, max_filas):
@@ -125,7 +131,155 @@ def leer_csv(texto, delimitador, max_filas):
     return headers, filas
 
 
+_MAGIC_XLSX = b'PK\x03\x04'
+_MAGIC_OLE = b'\xd0\xcf\x11\xe0'          # .xls viejo (binario) o Excel protegido con contraseña
+
+# límites contra «bombas» ZIP (un .xlsx es un ZIP): ya hay un tope para lo que se sube (IMPORT_MAX_MB)
+XLSX_MAX_ENTRADAS = 2000
+XLSX_MAX_BYTES = 40 * 1024 * 1024          # todo lo descomprimido
+XLSX_MAX_RATIO = 500                        # una entrada de más de 1 MB no puede descomprimirse más de 500 veces
+XLSX_MAX_COLUMNAS = 60
+XLSX_MAX_VACIAS = 1000                      # tantas filas en blanco seguidas: ahí termina la hoja (lo que haya más abajo se ignora)
+
+
+def _a_minutos(segundos):
+    return int(round(segundos / 60))
+
+
+def _hmm(minutos):
+    return f'{minutos // 60}:{minutos % 60:02d}'
+
+
+def _es_formato_hora(formato):
+    f = re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', '', (formato or '').lower())      # sin textos entre comillas ni [h]
+    return 'h' in (formato or '').lower() and 'mm' in f and not re.search(r'[dy]', f)
+
+
+def _valor_excel(valor, formato=''):
+    """Celda de Excel -> texto, como lo escribiría una persona en un CSV: fechas dd/mm/aaaa, horas H:MM, enteros sin «.0»."""
+    if valor is None:
+        return ''
+    if isinstance(valor, bool):
+        return 'Sí' if valor else 'No'
+    if isinstance(valor, datetime.datetime):
+        if valor.date() in (datetime.date(1899, 12, 30), datetime.date(1899, 12, 31)):       # una hora sola
+            return _hmm(_a_minutos(valor.hour * 3600 + valor.minute * 60 + valor.second + valor.microsecond / 1e6))
+        return f'{valor:%d/%m/%Y}'
+    if isinstance(valor, datetime.date):
+        return f'{valor:%d/%m/%Y}'
+    if isinstance(valor, datetime.time):
+        return _hmm(_a_minutos(valor.hour * 3600 + valor.minute * 60 + valor.second + valor.microsecond / 1e6))
+    if isinstance(valor, datetime.timedelta):
+        return _hmm(_a_minutos(valor.total_seconds()))
+    if isinstance(valor, int):
+        return str(valor)
+    if isinstance(valor, float):
+        if valor != valor or valor in (float('inf'), float('-inf')):
+            return ''
+        if _es_formato_hora(formato) and 0 <= valor < 100000:
+            return _hmm(_a_minutos(valor * 86400))
+        if valor == int(valor):
+            return str(int(valor))
+        return format(Decimal(repr(valor)), 'f')
+    if isinstance(valor, Decimal):
+        return format(valor, 'f')
+    return re.sub(r'\s*[\r\n]+\s*', ' ', str(valor)).strip()
+
+
+def _leer_hoja(hoja, max_filas):
+    """Las filas de una hoja como listas de texto (una lista vacía = fila en blanco). Cuenta solo las filas con contenido
+    para el tope, y da por terminada la hoja después de XLSX_MAX_VACIAS filas en blanco seguidas: una celda suelta
+    muy abajo (p. ej. con formato) no cuenta como «millones de filas»."""
+    filas, ultima_con_datos, nuevas, vacias = [], 0, 0, 0
+    for n, fila in enumerate(hoja.iter_rows(max_col=XLSX_MAX_COLUMNAS), 1):
+        celdas = [_valor_excel(c.value, getattr(c, 'number_format', '')) for c in fila]
+        while celdas and not celdas[-1].strip():
+            celdas.pop()
+        if celdas:
+            nuevas += 1
+            vacias = 0
+            if nuevas > max_filas + 1:
+                texto = f'El archivo tiene más de {max_filas} filas. Dividilo en varios archivos.'
+                if n > 2 * nuevas:
+                    texto += ' Hay celdas con contenido muy abajo en la hoja: borrá las filas vacías de más.'
+                raise ErrorArchivo(texto)
+            ultima_con_datos = n
+        else:
+            vacias += 1
+            if vacias > XLSX_MAX_VACIAS:
+                break
+        filas.append(celdas)
+    return filas[:ultima_con_datos]
+
+
+def _filas_xlsx(crudo, max_filas):
+    """(filas, nombre de la hoja, cantidad de hojas) de la primera hoja VISIBLE con datos del .xlsx; las filas son listas de texto
+    (una lista vacía = fila en blanco). Nunca evalúa fórmulas. Las hojas ocultas y las de gráficos se saltean."""
+    from openpyxl import load_workbook
+    try:
+        with zipfile.ZipFile(io.BytesIO(crudo)) as z:
+            infos = z.infolist()
+            if len(infos) > XLSX_MAX_ENTRADAS:
+                raise ErrorArchivo('No pude leer el Excel: tiene demasiadas partes internas.')
+            if sum(i.file_size for i in infos) > XLSX_MAX_BYTES:
+                raise ErrorArchivo('No pude leer el Excel: pesa demasiado una vez descomprimido.')
+            for i in infos:
+                if i.flag_bits & 0x1:
+                    raise ErrorArchivo('No pude leer el Excel: está protegido con contraseña. Guardalo sin contraseña.')
+                if i.file_size > 1024 * 1024 and i.file_size > XLSX_MAX_RATIO * max(i.compress_size, 1):
+                    raise ErrorArchivo('No pude leer el Excel: el contenido es desproporcionado.')
+            if 'xl/workbook.xml' not in z.namelist():
+                raise ErrorArchivo('No pude leer el Excel: no es un libro de Excel (.xlsx).')
+    except zipfile.BadZipFile:
+        raise ErrorArchivo('No pude leer el Excel: el archivo está dañado o no es un .xlsx.')
+    try:
+        libro = load_workbook(io.BytesIO(crudo), read_only=True, data_only=True)
+        try:
+            visibles = [h for h in libro.worksheets if getattr(h, 'sheet_state', 'visible') == 'visible']
+            if not visibles:
+                raise ErrorArchivo('No pude leer el Excel: no tiene hojas con datos.')
+            filas, nombre = [], visibles[0].title
+            for hoja in visibles:
+                filas = _leer_hoja(hoja, max_filas)
+                if filas:
+                    nombre = hoja.title
+                    break
+            cantidad = len(libro.worksheets)
+        finally:
+            libro.close()
+    except ErrorArchivo:
+        raise
+    except Exception:           # openpyxl lanza muchas clases distintas según cómo esté roto el archivo
+        log.warning('No pude leer un .xlsx', exc_info=True)
+        raise ErrorArchivo('No pude leer el Excel: el archivo está dañado o tiene un formato que no reconozco. '
+                           'Probá guardarlo de nuevo como .xlsx o como CSV.')
+    for i, celdas in enumerate(filas):       # un título suelto arriba (p. ej. «Planilla de novedades» combinado) no es el encabezado
+        if sum(1 for c in celdas if c.strip()) >= 2:
+            break
+        filas[i] = []
+    return filas, nombre, cantidad
+
+
+def leer_xlsx(crudo, max_filas):
+    """Pasa la primera hoja visible con datos de un .xlsx a texto CSV (separador «;») y lo lee como cualquier CSV.
+    Las filas en blanco se conservan como líneas vacías: así el «Fila en el archivo» coincide con el número de fila de Excel."""
+    filas_hoja, nombre, cantidad = _filas_xlsx(crudo, max_filas)
+    salida = io.StringIO()
+    escritor = csv.writer(salida, delimiter=';', lineterminator='\r\n')
+    for celdas in filas_hoja:
+        escritor.writerow(celdas)
+    texto = salida.getvalue()
+    headers, filas = leer_csv(texto, ';', max_filas)
+    return texto, Lectura('xlsx', ';', headers, filas, nombre, cantidad)
+
+
 def leer_archivo(crudo, max_filas):
+    """(texto CSV, Lectura). Acepta CSV/texto y Excel .xlsx (que se convierte a CSV: el resto del proceso lee siempre el texto)."""
+    if crudo.startswith(_MAGIC_XLSX):
+        return leer_xlsx(crudo, max_filas)
+    if crudo.startswith(_MAGIC_OLE):
+        raise ErrorArchivo('Ese archivo es un Excel viejo (.xls) o está protegido con contraseña. '
+                           'Guardalo como .xlsx (sin contraseña) o como CSV.')
     texto, codificacion = decodificar(crudo)
     delimitador = detectar_delimitador(texto)
     headers, filas = leer_csv(texto, delimitador, max_filas)
@@ -207,26 +361,40 @@ CAMPOS_AUSENCIA = [
           ejemplo='Certificado médico'),
 ]
 
-CAMPOS_NOVEDAD = [
+CAMPOS_NOVEDAD = [   # en el mismo orden que la planilla de RRHH (Legajo, Tipo, Motivo, Desde, Hasta, Tiempo...)
+    Campo('employee_leg', 'Legajo', CAMPOS_LEGAJO[0].alias + ('legajo',), ejemplo='1025',
+          ayuda='Es lo que mejor reconoce a la persona. También se entiende el DNI o el correo.'),
+    Campo('novelty', 'Tipo de novedad', ('novedad', 'novedadainformar', 'novedadainformarmarcas', 'marcas', 'marca',
+                                         'tipodenovedad', 'tipo', 'concepto'),
+          requerido=True, ejemplo='Llegada Tarde',
+          ayuda='Nombre del tipo de novedad (o su código). «Entrada» y «Salida» cargan solo la hora de la marca.'),
+    Campo('reason', 'Motivo', ('motivodelanovedad', 'motivonovedad', 'motivo', 'causa', 'razon'), ejemplo='Problema de Transporte',
+          ayuda='Opcional. Tiene que ser un motivo de la lista. El motivo que pide detalle (por ejemplo «Otro Motivo») necesita el '
+                'texto en la columna «Detalle del motivo». Un motivo que no está en la lista se carga como ese motivo que pide '
+                'detalle, con el texto como detalle (o se crea, si activás esa opción).'),
+    Campo('date', 'Desde', ('fecha', 'fechanovedad', 'dia', 'fechadelanovedad', 'fechadia', 'desde', 'fechadesde', 'fechainicio'),
+          requerido=True, ejemplo='30/10/2026', ayuda='Día de la novedad (o primer día del período). Formato día/mes/año.'),
+    Campo('date_to', 'Hasta', ('hasta', 'fechahasta', 'fechafin', 'hastafecha'), ejemplo='',
+          ayuda='Opcional. Si es posterior a «Desde», se carga una novedad por cada día hábil del período (sin fines de semana '
+                'ni feriados). Vacío: un solo día.'),
+    Campo('time', 'Tiempo a justificar', ('tiempo', 'tiempoajustificar', 'tiempohhmm', 'hhmm', 'hora', 'horas', 'horario',
+                                          'entradasalida', 'minutos', 'minutosajustificar', 'demora'), ejemplo='0:04',
+          ayuda='Es un texto que se guarda en el comentario de la novedad (por ejemplo 0:04 o 8:00). Solo en «Entrada» y «Salida» '
+                'es la hora de la marca (hh:mm).'),
+    Campo('reason_detail', 'Detalle del motivo', ('detallemotivo', 'detalledelmotivo', 'motivodetalle', 'otromotivo', 'otrosmotivo',
+                                                 'motivootro'), ejemplo='',
+          ayuda='Obligatorio si el motivo pide detalle (por ejemplo «Otro Motivo»); en los demás es una aclaración opcional.'),
+    Campo('observations', 'Comentario', ('observaciones', 'observacion', 'detalle', 'comentarios', 'nota', 'notas', 'obs'),
+          ejemplo='', ayuda='Si hay «Tiempo a justificar», el comentario queda «tiempo · comentario».'),
     Campo('nombre_completo', 'Empleado / Persona', ('empleado', 'persona', 'empleadopersona', 'apellidoynombre', 'apellidonombre',
                                                      'nombrecompleto', 'apynom', 'colaborador', 'personal'),
           ejemplo='Pérez, Ana',
           ayuda='Solo se usa para reconocer a la persona si la fila no trae legajo, DNI ni correo (tiene que ser única).'),
-    Campo('employee_leg', 'Legajo', CAMPOS_LEGAJO[0].alias + ('legajo',), ejemplo='1025',
-          ayuda='Es lo que mejor reconoce a la persona. También se entiende el DNI o el correo.'),
     Campo('dni', 'DNI', CAMPOS_LEGAJO[1].alias, ejemplo=''),
     Campo('email', 'Correo electrónico', CAMPOS_LEGAJO[6].alias, ejemplo=''),
-    Campo('date', 'Fecha', ('fechanovedad', 'dia', 'fechadelanovedad', 'fechadia'), requerido=True, ejemplo='10/03/2025'),
-    Campo('novelty', 'Novedad a Informar (Marcas)', ('novedad', 'novedadainformar', 'novedadainformarmarcas', 'marcas', 'marca',
-                                                     'tipodenovedad', 'tipo', 'motivo', 'concepto'),
-          requerido=True, ejemplo='Llegada Tarde',
-          ayuda='Nombre del tipo de novedad (o su código). «Entrada» y «Salida» cargan solo la hora de la marca.'),
-    Campo('time', 'Tiempo (hh:mm)', ('tiempo', 'hora', 'horas', 'tiempohhmm', 'hhmm', 'horario', 'entradasalida'), ejemplo='09:25',
-          ayuda='Equivale a la entrada o a la salida: en «Entrada» y «Llegada tarde» es la hora de entrada, en «Salida» y '
-                '«Retiro antes de hora» la de salida; en otras novedades son las horas (hh:mm).'),
-    Campo('observations', 'Comentario', ('observaciones', 'observacion', 'detalle', 'comentarios', 'nota', 'notas', 'obs'),
-          ejemplo=''),
 ]
+# las columnas de la planilla y de la plantilla (sin DNI ni correo): la exportación a Excel usa exactamente estas
+COLUMNAS_NOVEDADES = [c for c in CAMPOS_NOVEDAD if c.clave not in ('dni', 'email')]
 
 TIPOS = {'employees': CAMPOS_LEGAJO, 'absences': CAMPOS_AUSENCIA, 'novelties': CAMPOS_NOVEDAD}
 
@@ -276,9 +444,9 @@ def validar_mapeo(kind, mapeo, headers):
         if not any(k in mapeo for k in ('employee_leg', 'dni', 'email', 'nombre_completo')):
             problemas.append('Asigná el legajo (o el DNI, el correo o el nombre) para saber de quién es cada novedad.')
         if 'date' not in mapeo:
-            problemas.append('Falta la fecha de la novedad.')
+            problemas.append('Falta la fecha de la novedad («Desde»).')
         if 'novelty' not in mapeo:
-            problemas.append('Falta la columna «Novedad a Informar (Marcas)».')
+            problemas.append('Falta la columna «Tipo de novedad».')
     else:
         if not any(k in mapeo for k in ('employee_leg', 'dni', 'email')):
             problemas.append('Asigná el legajo, el DNI o el correo para saber de quién es cada ausencia.')
@@ -447,6 +615,8 @@ def _mostrar(valor):
         return 'Sí' if valor else 'No'
     if isinstance(valor, datetime.date):
         return valor.strftime('%d/%m/%Y')
+    if isinstance(valor, datetime.time):
+        return valor.strftime('%H:%M')
     return str(valor)
 
 
@@ -772,18 +942,30 @@ def parsear_hora(texto):
     return int(m.group(1)), int(m.group(2))
 
 
-def _fusionar(actual, nuevo, reemplazar):
-    """Combina la novedad del archivo con la que ya hay ese día. Devuelve (resultado, error).
+def _n(texto):
+    """Un texto sin espacios de más ni saltos de línea, para comparar («a  b » = «a b»)."""
+    return ' '.join((texto or '').split())
 
-    `actual` y `nuevo` son dict {tipo, tipo_nombre, time_in, time_out, hours, comments}; actual es None si no hay nada.
-    Una marca sola (entrada/salida) completa las horas sin tocar el tipo. Un tipo distinto del que ya hay se pisa solo si se pidió."""
+
+def _fusionar(actual, nuevo, reemplazar, origen=''):
+    """Combina la novedad del archivo con la que ya hay ese día. Devuelve (resultado, error, avisos).
+
+    `actual` y `nuevo` son dict {tipo, tipo_nombre, reason, reason_nombre, reason_detail, time_in, time_out, hours, comments};
+    actual es None si no hay nada. Una marca sola (entrada/salida) completa las horas sin tocar el tipo. Un tipo distinto del que
+    ya hay se pisa solo si se pidió (y con él se va el motivo viejo). Un motivo o un comentario distinto del que ya hay, también;
+    pero una marca nunca da error por el comentario: se conserva el del día y se avisa. Los textos se comparan sin espacios de
+    más ni saltos de línea y, si son iguales, queda lo que ya estaba guardado. `origen` es un texto para los mensajes cuando
+    el día lo cargó una fila anterior del mismo archivo."""
+    avisos = []
     if actual is None:
-        return dict(nuevo), None
+        return dict(nuevo), None, avisos
     res = dict(actual)
     if nuevo['tipo'] is not None and actual['tipo'] not in (None, nuevo['tipo']):
         if not reemplazar:
-            return None, 'Ese día ya tiene otra novedad ({}). Activá «Reemplazar» para pisarla.'.format(actual['tipo_nombre'])
-        return dict(nuevo), None
+            return None, 'Ese día ya tiene otra novedad ({}){}. Activá «Reemplazar» para pisarla.'.format(
+                actual['tipo_nombre'], origen), avisos
+        return dict(nuevo), None, avisos
+    es_marca = nuevo['tipo'] is None and (nuevo['time_in'] is not None or nuevo['time_out'] is not None)
     if nuevo['tipo'] is not None:
         res['tipo'], res['tipo_nombre'] = nuevo['tipo'], nuevo['tipo_nombre']
     for k in ('time_in', 'time_out'):
@@ -791,14 +973,124 @@ def _fusionar(actual, nuevo, reemplazar):
             res[k] = nuevo[k]
     if nuevo['hours']:
         res['hours'] = nuevo['hours']
-    if nuevo['comments'] and not actual['comments']:
-        res['comments'] = nuevo['comments']
-    return res, None
+    if _n(nuevo['comments']):
+        if not _n(actual['comments']):
+            res['comments'] = nuevo['comments']
+        elif _n(nuevo['comments']) != _n(actual['comments']):
+            if es_marca:      # la hora se carga igual: el comentario del día manda
+                avisos.append(f'El día ya tiene comentario («{actual["comments"]}»): se conserva; el de esta fila no se cargó.')
+            elif actual['tipo'] is None and _n(nuevo['comments']).endswith(' · ' + _n(actual['comments'])):
+                res['comments'] = nuevo['comments']      # el día tenía solo marcas con ese comentario y ahora llega el tipo (con su tiempo)
+            elif not reemplazar:
+                # p. ej. se corrigió el tiempo en el Excel exportado: no se pisa sin pedirlo (igual que el tipo y el motivo)
+                return None, f'Ese día ya tiene otro comentario («{actual["comments"]}»){origen}. Activá «Reemplazar» para cambiarlo.', avisos
+            else:
+                res['comments'] = nuevo['comments']
+    if nuevo['reason'] is not None:
+        detalle_viejo, detalle_nuevo = _n(actual['reason_detail']), _n(nuevo['reason_detail'])
+        otro_detalle = bool(detalle_viejo and detalle_nuevo and detalle_viejo != detalle_nuevo)
+        if actual['reason'] not in (None, nuevo['reason']) or otro_detalle:
+            if not reemplazar:
+                viejo = actual['reason_nombre'] + (f' — {actual["reason_detail"]}' if actual['reason_detail'] else '')
+                return None, f'Ese día ya tiene otro motivo ({viejo}){origen}. Activá «Reemplazar» para pisarlo.', avisos
+            res['reason'], res['reason_nombre'], res['reason_detail'] = nuevo['reason'], nuevo['reason_nombre'], nuevo['reason_detail']
+        else:
+            res['reason'], res['reason_nombre'] = nuevo['reason'], nuevo['reason_nombre']
+            res['reason_detail'] = actual['reason_detail'] if (not detalle_nuevo or detalle_nuevo == detalle_viejo) \
+                else nuevo['reason_detail']
+    return res, None, avisos
 
 
 def _estado_actual(r):
-    return {'tipo': r.leave_type_id, 'tipo_nombre': r.leave_type.name if r.leave_type_id else 'Sin tipo', 'time_in': r.time_in,
-            'time_out': r.time_out, 'hours': r.hours, 'comments': r.comments}
+    return {'tipo': r.leave_type_id, 'tipo_nombre': r.leave_type.name if r.leave_type_id else 'Sin tipo',
+            'reason': r.reason_id, 'reason_nombre': r.reason.name if r.reason_id else '', 'reason_detail': r.reason_detail,
+            'time_in': r.time_in, 'time_out': r.time_out, 'hours': r.hours, 'comments': r.comments}
+
+
+_ROTULOS_NOVEDAD = {'tipo_nombre': 'Tipo de novedad', 'reason_nombre': 'Motivo', 'reason_detail': 'Detalle del motivo',
+                    'time_in': 'Entrada', 'time_out': 'Salida', 'hours': 'Horas', 'comments': 'Comentario'}
+
+
+def _motivo_otros(motivos):
+    """El motivo que pide detalle («Otro Motivo», «Otros»...): prefiere el llamado así y que esté en uso. None si no hay ninguno."""
+    pide = [m for m in motivos.values() if m.requires_detail]
+    return min(pide, key=lambda m: (norm(m.name) not in ('otros', 'otromotivo', 'otro'), not m.active, m.name), default=None)
+
+
+def _tiempo_texto(texto):
+    """El «tiempo a justificar» como texto del comentario: una hora se normaliza a H:MM (00:04 -> 0:04); lo demás queda como vino."""
+    try:
+        h, m = parsear_hora(texto)
+    except ValueError:
+        return texto.strip()
+    return f'{h}:{m:02d}'
+
+
+class _Dias:
+    """Lo que habría cada día: la base (se trae de una sola vez) más lo que ya anotó el archivo."""
+
+    def __init__(self):
+        self.base = {}              # (empleado, día) -> estado guardado
+        self.actual = {}            # (empleado, día) -> estado con lo que el archivo fue anotando
+        self.del_archivo = set()    # los días que ya cambió una fila del archivo
+
+    def cargar(self, empleados, desde, hasta, trozo=500):
+        empleados = sorted(empleados)
+        for i in range(0, len(empleados), trozo):
+            consulta = (AttendanceRecord.objects.select_related('leave_type', 'reason')
+                        .filter(employee_id__in=empleados[i:i + trozo], date__gte=desde, date__lte=hasta))
+            for r in consulta:
+                self.base[(r.employee_id, r.date)] = _estado_actual(r)
+
+    def estado(self, clave):
+        if clave not in self.actual:
+            self.actual[clave] = self.base.get(clave)
+        return self.actual[clave]
+
+
+def _revisar_dia(fila, dias, texto, texto_motivo, crear_tipo, crear_motivo, reemplazar, motivos_por_id, varios, problemas_fila=()):
+    """Revisa una novedad de un día: la combina con lo que ya hay (y con lo que el archivo anotó antes para ese día).
+    `problemas_fila` son los defectos de la fila entera (motivo sin detalle, detalle sin motivo): son errores solo si la fila
+    cambia algo; si el día ya está tal cual, quedan como avisos."""
+    d, err = fila.datos, fila.errores
+    clave = (d['employee_id'], d['date'])
+    antes = dias.estado(clave)
+    nuevo = {'tipo': d['tipo_id'] if not crear_tipo else ('nuevo', norm(texto)), 'tipo_nombre': d['tipo_nombre'],
+             'reason': d['reason_id'] if not crear_motivo else ('nuevo', norm(texto_motivo)),
+             'reason_nombre': d['reason_nombre'], 'reason_detail': d['reason_detail'],
+             'time_in': d['time_in'], 'time_out': d['time_out'], 'hours': d['hours'], 'comments': d['comments']}
+    origen = ' (lo cargó una fila anterior de este archivo)' if clave in dias.del_archivo else ''
+    res, problema, avisos = _fusionar(antes, nuevo, reemplazar, origen)
+    sin_cambios = not problema and antes is not None and res == antes          # «igual» no se guarda: no hace falta pedirle nada
+    errores = [f'{d["date"]:%d/%m/%Y}: {problema}' if varios else problema] if problema else []
+    if not problema and not sin_cambios:
+        errores = list(problemas_fila)
+        pide = motivos_por_id.get(res['reason']) if isinstance(res['reason'], int) else None
+        if not errores and pide is not None and pide.requires_detail and not (res['reason_detail'] or '').strip():
+            # p. ej. el día ya tenía «Mudanza» sin detalle y después a «Mudanza» se le marcó «Pide detalle»
+            errores = [f'Ese día tiene el motivo «{pide.name}», que pide detalle: completá «Detalle del motivo».']
+            if varios:
+                errores = [f'{d["date"]:%d/%m/%Y}: {errores[0]}']
+    if errores:
+        fila.estado = 'error'
+        err.extend(errores)
+    elif sin_cambios:
+        fila.estado = 'igual'
+        fila.avisos.append('Ya estaba cargada.')
+        fila.avisos.extend(f'{m} (el día ya está así: no se cambia nada)' for m in problemas_fila)
+        fila.avisos.extend(avisos)
+    else:
+        fila.estado = 'nuevo' if antes is None else 'actualiza'
+        fila.avisos.extend(avisos)
+        dias.actual[clave] = res
+        dias.del_archivo.add(clave)
+        if antes is not None:
+            fila.cambios = [(_ROTULOS_NOVEDAD[k], _mostrar(antes[k]), _mostrar(res[k]))
+                            for k in ('tipo_nombre', 'reason_nombre', 'reason_detail', 'time_in', 'time_out', 'hours', 'comments')
+                            if antes[k] != res[k]]
+
+
+MAX_NOVEDADES = 50000          # novedades (días) que puede abrir un archivo entre todas sus filas
 
 
 def planear_novedades(headers, filas, mapeo, opciones):
@@ -810,15 +1102,25 @@ def planear_novedades(headers, filas, mapeo, opciones):
     for e in existentes:
         for variante in (f'{e["last_name"]} {e["first_name"]}', f'{e["first_name"]} {e["last_name"]}'):
             por_nombre.setdefault(norm(variante), set()).add(e['id'])
-    tipos = {}
-    for t in LeaveType.objects.all():
-        tipos[norm(t.name)] = t
+    tipos, tipos_exactos = {}, {}          # por nombre sin mayúsculas ni acentos / por nombre tal cual (el exacto gana), y por código
+    catalogo_tipos = list(LeaveType.objects.order_by('pk'))
+    for t in catalogo_tipos:
+        tipos.setdefault(norm(t.name), t)
+        tipos_exactos.setdefault(t.name, t)
+    for t in catalogo_tipos:
         if t.code is not None:
             tipos.setdefault(str(t.code), t)
+    feriados = set(Holiday.objects.filter(active=True).values_list('date', flat=True))      # una sola consulta para todo el archivo
+    motivos = {norm(m.name): m for m in NoveltyReason.objects.all()}
+    motivos_por_id = {m.pk: m for m in motivos.values()}
+    otros = _motivo_otros(motivos)
     crear = bool(opciones.get('crear_tipos', True))
+    crear_motivos = bool(opciones.get('crear_motivos', False))
+    nuevos_motivos = {}
     reemplazar = bool(opciones.get('reemplazar'))
     nuevos_tipos = {}
-    estado = {}          # (empleado, día) -> lo que habría ese día (la base más lo que ya anotó el archivo)
+    pendientes = []      # lo que se revisa día por día cuando ya se leyó todo el archivo (así la base se consulta de una vez)
+    total_dias = 0
     resultado = []
 
     for nro, celdas in filas:
@@ -826,6 +1128,7 @@ def planear_novedades(headers, filas, mapeo, opciones):
         resultado.append(fila)
         v = _lector(col, celdas)
         err, avisos, d = fila.errores, fila.avisos, fila.datos
+        problemas_fila = []      # defectos de la fila que solo importan si la fila cambia algo (ver _revisar_dia)
         d['reemplazar'] = reemplazar
 
         buscado = {'leg': v('employee_leg').lower(), 'dni': solo_digitos(v('dni')), 'email': v('email').lower()}
@@ -850,29 +1153,39 @@ def planear_novedades(headers, filas, mapeo, opciones):
         fila.etiqueta = nombres.get(d.get('employee_id')) or f'Fila {nro}'
 
         if not v('date'):
-            err.append('Falta la fecha.')
+            err.append('Falta la fecha («Desde»).')
         else:
             try:
                 d['date'] = parsear_fecha(v('date'))
             except ValueError:
-                err.append(f'«Fecha» no es una fecha válida: «{v("date")}». Usá día/mes/año.')
+                err.append(f'«Desde» no es una fecha válida: «{v("date")}». Usá día/mes/año.')
+        hasta = None
+        if v('date_to'):
+            try:
+                hasta = parsear_fecha(v('date_to'))
+            except ValueError:
+                err.append(f'«Hasta» no es una fecha válida: «{v("date_to")}». Usá día/mes/año.')
+            else:
+                if d.get('date') and hasta < d['date']:
+                    err.append('«Hasta» es anterior a «Desde».')
 
         # --- qué novedad es y qué significa el tiempo
         texto = v('novelty')
         tipo, marca = None, None
         if not texto:
             err.append('Falta la novedad a informar.')
-        elif norm(texto) in _MARCA_ENTRADA:
-            marca = 'in'
-        elif norm(texto) in _MARCA_SALIDA:
-            marca = 'out'
         else:
-            tipo = tipos.get(norm(texto))
-            if tipo is None:
-                if crear:
-                    nuevos_tipos.setdefault(norm(texto), texto[:100])
-                else:
-                    err.append(f'No existe el tipo de novedad «{texto}».')
+            tipo = tipos_exactos.get(texto) or tipos.get(norm(texto))        # el catálogo gana a las palabras «Entrada» y «Salida»
+            if tipo is not None:
+                pass
+            elif norm(texto) in _MARCA_ENTRADA:
+                marca = 'in'
+            elif norm(texto) in _MARCA_SALIDA:
+                marca = 'out'
+            elif crear:
+                nuevos_tipos.setdefault(norm(texto), texto[:100])
+            else:
+                err.append(f'No existe el tipo de novedad «{texto}».')
         crear_tipo = bool(texto) and marca is None and tipo is None and crear
         d['tipo_id'] = tipo.pk if tipo else None
         d['tipo_nombre'] = tipo.name if tipo else (texto[:100] if marca is None else '')
@@ -880,53 +1193,107 @@ def planear_novedades(headers, filas, mapeo, opciones):
 
         d['time_in'] = d['time_out'] = None
         d['hours'] = ''
-        if v('time'):
+        comentario = v('observations')
+        if marca:         # en las marcas el tiempo es la hora de la entrada o de la salida
             try:
-                h, m = parsear_hora(v('time'))
+                h, m = parsear_hora(v('time')) if v('time') else (None, None)
             except ValueError:
-                err.append(f'«Tiempo» no es una hora válida: «{v("time")}». Usá hh:mm.')
+                err.append(f'«Tiempo a justificar» no es una hora válida: «{v("time")}». Usá hh:mm.')
             else:
-                como_salida = marca == 'out' or (tipo is not None and tipo.marks_early and not tipo.marks_late)
-                como_entrada = marca == 'in' or (tipo is not None and tipo.marks_late)
-                if como_salida or como_entrada:
-                    if h > 23:
-                        err.append(f'La hora «{v("time")}» no puede ser de 24 horas o más.')
-                    else:
-                        d['time_out' if como_salida else 'time_in'] = datetime.time(h, m)
+                if h is None:
+                    err.append(f'La marca de {"entrada" if marca == "in" else "salida"} necesita la hora en «Tiempo a justificar».')
+                elif h > 23:
+                    err.append(f'La hora «{v("time")}» no puede ser de 24 horas o más.')
                 else:
-                    d['hours'] = f'{h:02d}:{m:02d}'
-        elif marca:
-            err.append(f'La marca de {"entrada" if marca == "in" else "salida"} necesita la hora en «Tiempo».')
-        d['comments'] = v('observations')[:200]
+                    d['time_out' if marca == 'out' else 'time_in'] = datetime.time(h, m)
+        elif v('time'):   # en el resto es el tiempo a justificar: va al comentario (0:04, 8:00, «46 min»...)
+            comentario = _tiempo_texto(v('time')) + (f' · {comentario}' if comentario else '')
+        d['comments'] = comentario[:200]
 
+        # --- motivo (y su detalle)
+        texto_motivo, detalle = v('reason'), v('reason_detail')
+        motivo, crear_motivo, aviso_motivo = None, False, ''
+        if not texto_motivo:
+            if detalle:
+                problemas_fila.append('Hay detalle del motivo pero falta el motivo.')
+        else:
+            motivo = motivos.get(norm(texto_motivo))
+            if motivo is None and crear_motivos:
+                crear_motivo = True
+                nuevos_motivos.setdefault(norm(texto_motivo), texto_motivo[:100])
+                aviso_motivo = f'El motivo «{texto_motivo}» no existe: se va a crear.'
+            elif motivo is None and otros is not None:
+                motivo = otros
+                detalle = f'{texto_motivo} — {detalle}'[:200] if detalle else texto_motivo[:200]
+                aviso_motivo = f'«{texto_motivo}» no está en la lista de motivos: se carga como «{otros.name}» con ese texto como detalle.'
+            elif motivo is None:
+                err.append(f'No existe el motivo «{texto_motivo}» y no hay un motivo que pida detalle (por ejemplo «Otro Motivo») para cargarlo como detalle.')
+            if motivo is not None and not motivo.active:
+                avisos.append(f'El motivo «{motivo.name}» figura como fuera de uso.')
+            if motivo is not None and motivo.requires_detail and not detalle:
+                problemas_fila.append(f'El motivo «{motivo.name}» necesita el detalle (columna «Detalle del motivo»).')
+        d['reason_id'] = motivo.pk if motivo else None
+        d['reason_nombre'] = motivo.name if motivo else (texto_motivo[:100] if crear_motivo else '')
+        d['reason_detail'] = detalle[:200]
+        d['crear_motivo'] = crear_motivo
+
+        if not err and hasta is not None and hasta > d['date']:
+            if marca:
+                err.append('Las marcas de entrada y salida van de a un día.')
+            elif (hasta - d['date']).days > certificados.MAX_DIAS:
+                err.append('El período es demasiado largo: revisá el año.')
+            else:
+                dias = certificados.dias_del_periodo(d['date'], hasta, feriados)
+                if not dias:
+                    err.append('Todos los días del período son feriados o fin de semana: no hay días hábiles para cargar la novedad. '
+                               'Si corresponde, cargala día por día.')
+        else:
+            dias = [d.get('date')]
         if err:
+            err.extend(problemas_fila)
             fila.estado = 'error'
             continue
-        clave = (d['employee_id'], d['date'])
-        if clave not in estado:
-            r = AttendanceRecord.objects.select_related('leave_type').filter(employee_id=clave[0], date=clave[1]).first()
-            estado[clave] = _estado_actual(r) if r else None
-        antes = estado[clave]
-        nuevo = {'tipo': d['tipo_id'] if not crear_tipo else ('nuevo', norm(texto)), 'tipo_nombre': d['tipo_nombre'],
-                 'time_in': d['time_in'], 'time_out': d['time_out'], 'hours': d['hours'], 'comments': d['comments']}
-        res, motivo = _fusionar(antes, nuevo, reemplazar)
-        if motivo:
+        if total_dias + len(dias) > MAX_NOVEDADES:
+            err.append(f'El archivo genera demasiadas novedades (más de {MAX_NOVEDADES:,}): dividilo por fechas.'.replace(',', ' '))
             fila.estado = 'error'
-            err.append(motivo)
-        elif antes is not None and res == antes:
-            fila.estado = 'igual'
-            avisos.append('Ya estaba cargada.')
-        else:
-            fila.estado = 'nuevo' if antes is None else 'actualiza'
-            estado[clave] = res
-            if antes is not None:
-                fila.cambios = [(k, antes[k], res[k]) for k in ('tipo_nombre', 'time_in', 'time_out', 'hours', 'comments')
-                                if antes[k] != res[k]]
-        if crear_tipo and fila.estado != 'error':
-            avisos.append(f'El tipo de novedad «{texto}» no existe: se va a crear.')
+            continue
+        total_dias += len(dias)
+
+        # una fila con período se abre en una novedad por día (mismo número de fila): cada una se revisa y se aplica sola
+        varios = len(dias) > 1
+        if varios:
+            fila.etiqueta = f'{fila.etiqueta} · {dias[0]:%d/%m/%Y}'
+        grupo = [fila] + [Fila(nro=nro, celdas=celdas, etiqueta=f'{nombres[d["employee_id"]]} · {dia:%d/%m/%Y}',
+                               datos=dict(d, date=dia)) for dia in dias[1:]]
+        resultado.extend(grupo[1:])
+        pendientes.append((grupo, dias, texto, texto_motivo, crear_tipo, crear_motivo, tipo, aviso_motivo, problemas_fila))
+
+    # --- segunda pasada: cada día, contra lo que ya hay (una consulta por cada 500 personas) y lo que anotó el archivo
+    dias_estado = _Dias()
+    if pendientes:
+        fechas = [dia for _g, dias, *_resto in pendientes for dia in dias]
+        dias_estado.cargar({g[0].datos['employee_id'] for g, *_resto in pendientes}, min(fechas), max(fechas))
+    for grupo, dias, texto, texto_motivo, crear_tipo, crear_motivo, tipo, aviso_motivo, problemas_fila in pendientes:
+        varios = len(dias) > 1
+        for f_dia, dia in zip(grupo, dias):
+            f_dia.datos['date'] = dia
+            _revisar_dia(f_dia, dias_estado, texto, texto_motivo, crear_tipo, crear_motivo, reemplazar, motivos_por_id, varios,
+                         problemas_fila)
+        if varios:
+            grupo[0].avisos.insert(0, f'Período de {len(dias)} días hábiles ({dias[0]:%d/%m/%Y} al {dias[-1]:%d/%m/%Y}): '
+                                      'se carga una novedad por día.')
+        if crear_tipo and grupo[0].estado != 'error':
+            grupo[0].avisos.append(f'El tipo de novedad «{texto}» no existe: se va a crear.')
         if tipo is not None and not tipo.active:
-            avisos.append(f'El tipo «{tipo.name}» figura como fuera de uso.')
-    return Plan('novelties', resultado, {'Tipo de novedad': sorted(nuevos_tipos.values())} if nuevos_tipos else {})
+            grupo[0].avisos.append(f'El tipo «{tipo.name}» figura como fuera de uso.')
+        if aviso_motivo and grupo[0].estado != 'error':
+            grupo[0].avisos.append(aviso_motivo)
+    nuevos = {}
+    if nuevos_tipos:
+        nuevos['Tipo de novedad'] = sorted(nuevos_tipos.values())
+    if nuevos_motivos:
+        nuevos['Motivo de novedad'] = sorted(nuevos_motivos.values())
+    return Plan('novelties', resultado, nuevos)
 
 
 def _guardar_novedad(fila, cat):
@@ -935,17 +1302,28 @@ def _guardar_novedad(fila, cat):
     if d['tipo_id']:
         tipo = LeaveType.objects.get(pk=d['tipo_id'])
     elif d['crear_tipo']:
-        tipo = LeaveType.objects.filter(name__iexact=d['tipo_nombre']).first()
+        # como en la revisión: sin mayúsculas ni acentos («TRÁMITE» = «Tramite»); SQLite no ignora los acentos en iexact
+        tipo = next((t for t in LeaveType.objects.all() if norm(t.name) == norm(d['tipo_nombre'])), None)
         if tipo is None:
             tipo = LeaveType.objects.create(name=d['tipo_nombre'])
             cat.creados.setdefault('Tipo de novedad', []).append(tipo.name)
-    r = AttendanceRecord.objects.select_related('leave_type').filter(employee_id=d['employee_id'], date=d['date']).first()
+    motivo = None
+    if d['reason_id']:
+        motivo = NoveltyReason.objects.get(pk=d['reason_id'])
+    elif d['crear_motivo']:
+        motivo = next((m for m in NoveltyReason.objects.all() if norm(m.name) == norm(d['reason_nombre'])), None)
+        if motivo is None:
+            motivo = NoveltyReason.objects.create(name=d['reason_nombre'])
+            cat.creados.setdefault('Motivo de novedad', []).append(motivo.name)
+    r = AttendanceRecord.objects.select_related('leave_type', 'reason').filter(employee_id=d['employee_id'], date=d['date']).first()
     actual = _estado_actual(r) if r else None
-    nuevo = {'tipo': tipo.pk if tipo else None, 'tipo_nombre': tipo.name if tipo else '', 'time_in': d['time_in'],
+    nuevo = {'tipo': tipo.pk if tipo else None, 'tipo_nombre': tipo.name if tipo else '',
+             'reason': motivo.pk if motivo else None, 'reason_nombre': motivo.name if motivo else '',
+             'reason_detail': d['reason_detail'], 'time_in': d['time_in'],
              'time_out': d['time_out'], 'hours': d['hours'], 'comments': d['comments']}
-    res, motivo = _fusionar(actual, nuevo, d.get('reemplazar'))
-    if motivo:
-        raise ValidationError(motivo)
+    res, problema, _avisos = _fusionar(actual, nuevo, d.get('reemplazar'))
+    if problema:
+        raise ValidationError(problema)
     if r is None:
         r = AttendanceRecord(employee_id=d['employee_id'], date=d['date'], working_day=True)
     if tipo is not None and (actual is None or actual['tipo'] != tipo.pk):
@@ -956,6 +1334,7 @@ def _guardar_novedad(fila, cat):
             r.time_in = r.time_out = None
             r.hours = ''
     r.time_in, r.time_out, r.hours, r.comments = res['time_in'], res['time_out'], res['hours'], res['comments']
+    r.reason_id, r.reason_detail = res['reason'], res['reason_detail']
     r.full_clean(exclude=['employee'])
     r.save()
 
@@ -998,15 +1377,16 @@ def aplicar(job):
 # Archivos para descargar
 # =====================================================================================
 def plantilla_csv(kind):
-    """CSV de ejemplo con los encabezados que el importador reconoce solo."""
-    campos = [c for c in TIPOS[kind] if c.clave != 'nombre_completo' or kind == 'novelties']
-    if kind == 'novelties':      # como el formato que usa RRHH: Empleado, Legajo, Fecha, Novedad, Tiempo
-        campos = [c for c in campos if c.clave not in ('dni', 'email', 'observations')]
+    """CSV de ejemplo con los encabezados que el importador reconoce solos."""
+    if kind == 'novelties':      # las columnas de la planilla de RRHH (sin DNI ni correo)
+        campos = COLUMNAS_NOVEDADES
+    else:
+        campos = [c for c in TIPOS[kind] if c.clave != 'nombre_completo']
     salida = io.StringIO()
     escritor = csv.writer(salida, delimiter=';', lineterminator='\r\n')
     escritor.writerow([c.etiqueta for c in campos])
     escritor.writerow([c.ejemplo for c in campos])
-    return '﻿' + salida.getvalue()
+    return '\ufeff' + salida.getvalue()
 
 
 def _anti_formula(valor):
@@ -1023,3 +1403,15 @@ def errores_csv(headers, filas_error, delimitador=';'):
     for f in filas_error:
         escritor.writerow([f['nro'], ' | '.join(f['mensajes'])] + [_anti_formula(c) for c in f['celdas']])
     return '﻿' + salida.getvalue()
+
+
+def filas_con_error(plan):
+    """Las filas del archivo con problemas, una vez cada una aunque se haya abierto en varios días (período con «Hasta»):
+    [{'nro', 'etiqueta', 'mensajes', 'celdas'}]."""
+    por_nro = {}
+    for f in plan.filas:
+        if f.estado != 'error':
+            continue
+        item = por_nro.setdefault(f.nro, {'nro': f.nro, 'etiqueta': f.etiqueta, 'mensajes': [], 'celdas': f.celdas})
+        item['mensajes'].extend(m for m in f.errores if m not in item['mensajes'])
+    return list(por_nro.values())

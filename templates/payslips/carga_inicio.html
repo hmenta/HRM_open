@@ -61,7 +61,7 @@
             {% elif t.status == 'uploaded' %}<span class="badge warn">En revisión</span>
             {% else %}<span class="badge mut">Cancelada</span>{% endif %}
           </td>
-          <td>{{ t.created_by.get_full_name|default:t.created_by.username|default:"—" }}</td>
+          <td>{% if t.created_by %}{{ t.created_by.get_full_name|default:t.created_by.username }}{% else %}—{% endif %}</td>
           <td class="r">
             {% if t.status == 'applied' %}<a class="btn ghost sm" href="{% url 'payslip_load_result' t.pk %}">Ver resultado</a>
             {% elif t.status == 'uploaded' %}<a class="btn ghost sm" href="{% url 'payslip_load_review' t.pk %}">Continuar</a>{% endif %}

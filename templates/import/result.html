@@ -35,7 +35,7 @@
       <h2 style="margin:0">Filas que no se importaron</h2>
       <a class="btn sm" href="{% url 'import_errors' job.pk %}">{% include "partials/icon.html" with name="download" %}Descargar para corregir</a>
     </div>
-    <p class="muted small" style="margin:8px 0 0">El archivo descargado trae el motivo de cada error. Corregilo y volvé a subirlo: lo que ya se importó no se duplica.</p>
+    <p class="muted small" style="margin:8px 0 0">{{ resumen.errores_total }} fila{{ resumen.errores_total|pluralize }} del archivo{% if conteo.error != resumen.errores_total %} ({{ conteo.error }} novedad{{ conteo.error|pluralize:",es" }}, contando cada día de un período){% endif %}. El archivo descargado trae el motivo de cada error. Corregilo y volvé a subirlo: lo que ya se importó no se duplica.</p>
   </div>
   <div class="table-wrap">
     <table>
@@ -55,6 +55,6 @@
 
 <div class="actionbar">
   <a class="btn ghost" href="{% url 'import_home' %}">Importar otro archivo</a>
-  <a class="btn" href="{% if job.kind == 'employees' %}{% url 'employee_list' %}{% else %}{% url 'absence_list' %}{% endif %}">Ver {{ tipo_nombre }} {% include "partials/icon.html" with name="right" %}</a>
+  <a class="btn" href="{% if job.kind == 'employees' %}{% url 'employee_list' %}{% elif job.kind == 'novelties' %}{% url 'attendance_list' %}{% else %}{% url 'absence_list' %}{% endif %}">Ver {{ tipo_nombre }} {% include "partials/icon.html" with name="right" %}</a>
 </div>
 {% endblock %}

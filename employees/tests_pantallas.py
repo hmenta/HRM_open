@@ -365,7 +365,7 @@ class MediaTests(Base):
         self.assertEqual(tif.status_code, 200)
         self.assertTrue(tif['Content-Disposition'].startswith('attachment'))
         self.assertEqual(tif['Content-Type'], 'application/octet-stream')
-        self.assertIn('max-age', pdf['Cache-Control'])
+        self.assertIn('no-store', pdf['Cache-Control'])        # un documento del legajo no queda en la caché (PC compartida)
 
     def test_no_sale_de_la_carpeta_de_media(self):
         for url in ('/media/../db.sqlite3', '/media/legajos/101/documentos/../../../../manage.py', '/media/nada.pdf'):
@@ -489,9 +489,10 @@ class ListadosTests(Base):
         texto = b''.join(r.streaming_content).decode('utf-8-sig')
         filas = list(csv.reader(io.StringIO(texto), delimiter=';'))
         self.assertEqual(filas[0][:5], ['Legajo', 'Apellido', 'Nombre', 'Fecha', 'Tipo de novedad'])
+        self.assertEqual(filas[0][5:7], ['Motivo', 'Detalle del motivo'])
         self.assertEqual(len(filas), 1 + 3)                                         # solo lo de Ana
-        enfermedad = [f for f in filas if f[12] == 'nota-ana-enf'][0]
-        self.assertEqual((enfermedad[0], enfermedad[3], enfermedad[4], enfermedad[10], enfermedad[13]),
+        enfermedad = [f for f in filas if f[14] == 'nota-ana-enf'][0]
+        self.assertEqual((enfermedad[0], enfermedad[3], enfermedad[4], enfermedad[12], enfermedad[15]),
                          ('101', '10/02/2024', 'Enfermedad', 'Sí', '1'))
         # el CSV completo neutraliza lo que Excel tomaría como fórmula
         r = cliente(self.lector).get(reverse('attendance_list'), {'formato': 'csv'})

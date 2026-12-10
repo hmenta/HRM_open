@@ -12,10 +12,11 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import importer
+from . import importer, novedades_excel
 from .models import ImportJob
 
 log = logging.getLogger(__name__)
+TIPO_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 # Quien tiene permiso para dar de alta legajos puede importar (el superusuario siempre).
 def _puede_importar(vista):
@@ -38,9 +39,14 @@ OPCIONES = {
     'novelties': [
         ('crear_tipos', 'Crear los tipos de novedad que falten',
          'Si una novedad del archivo no coincide con ningún tipo existente, se crea. Si lo desactivás, esas filas se marcan con error.', True),
+        ('crear_motivos', 'Crear los motivos que no estén en la lista',
+         'Si el motivo de una fila no está en la lista de motivos, se crea. Si lo dejás sin activar, ese texto se carga como el motivo '
+         'que pide detalle (por ejemplo «Otro Motivo») con el texto como detalle (así no se llena la lista de variantes escritas distinto).', False),
         ('reemplazar', 'Reemplazar la novedad si ese día ya tiene otra distinta',
-         'Por defecto, si la persona ya tiene cargada otra novedad ese día, la fila se marca con error y no se pisa nada. '
-         'Las marcas de entrada y salida siempre completan las horas del día sin pisar el tipo.', False),
+         'Por defecto, si la persona ya tiene cargado ese día otro tipo, otro motivo u otro comentario, la fila se marca con error y '
+         'no se pisa nada. Si lo activás, se pisan los tres (el tipo, el motivo y el comentario) y vale para todo el archivo, no fila '
+         'por fila. Las marcas de entrada y salida siempre completan las horas del día sin pisar el tipo, y si el día ya tiene '
+         'comentario se conserva (se avisa).', False),
         ('detener_si_error', 'Si hay filas con errores, no importar nada',
          'Por defecto se importan las filas correctas y se te devuelve un archivo con las que hay que corregir.', False),
     ],
@@ -77,9 +83,11 @@ def _en_revision(request, job):
 # ------------------------------------------------------------------ inicio
 @_puede_importar
 def importar_inicio(request):
+    tipo = request.GET.get('tipo', '')          # «Importar desde Excel» de Novedades llega con ?tipo=novelties
     return render(request, 'import/home.html', {
         'trabajos': ImportJob.objects.select_related('created_by')[:15],
         'max_mb': settings.IMPORT_MAX_MB,
+        'tipo_inicial': tipo if tipo in importer.TIPOS else 'employees',
     })
 
 
@@ -87,6 +95,10 @@ def importar_inicio(request):
 def importar_plantilla(request, kind):
     if kind not in importer.TIPOS:
         return redirect('import_home')
+    if kind == 'novelties' and request.GET.get('formato') == 'xlsx':
+        respuesta = HttpResponse(novedades_excel.plantilla_xlsx(), content_type=TIPO_XLSX)
+        respuesta['Content-Disposition'] = 'attachment; filename="plantilla_novedades.xlsx"'
+        return respuesta
     respuesta = HttpResponse(importer.plantilla_csv(kind), content_type='text/csv; charset=utf-8')
     nombre = {'employees': 'plantilla_legajos.csv', 'absences': 'plantilla_ausencias.csv', 'novelties': 'plantilla_novedades.csv'}[kind]
     respuesta['Content-Disposition'] = f'attachment; filename="{nombre}"'
@@ -102,10 +114,14 @@ def importar_subir(request):
         messages.error(request, 'Elegí qué tipo de datos vas a importar.')
         return redirect('import_home')
     if not archivo:
-        messages.error(request, 'Elegí el archivo CSV que querés importar.')
+        messages.error(request, 'Elegí el archivo (Excel .xlsx o CSV) que querés importar.')
         return redirect('import_home')
-    if os.path.splitext(archivo.name)[1].lower() not in ('.csv', '.txt'):
-        messages.error(request, 'El archivo tiene que ser un CSV (.csv). En Excel: Guardar como > CSV.')
+    extension = os.path.splitext(archivo.name)[1].lower()
+    if extension == '.xls':
+        messages.error(request, 'Ese es un Excel viejo (.xls). Guardalo como .xlsx o CSV y subilo de nuevo.')
+        return redirect('import_home')
+    if extension not in ('.csv', '.txt', '.xlsx'):
+        messages.error(request, 'El archivo tiene que ser un Excel (.xlsx) o un CSV (.csv). En Excel: Guardar como > CSV.')
         return redirect('import_home')
     if archivo.size > settings.IMPORT_MAX_MB * 1024 * 1024:
         messages.error(request, f'El archivo pesa más de {settings.IMPORT_MAX_MB} MB. Dividilo en varios.')
@@ -115,6 +131,8 @@ def importar_subir(request):
     except importer.ErrorArchivo as e:
         messages.error(request, str(e))
         return redirect('import_home')
+    if lectura.encoding == 'xlsx' and lectura.hojas > 1:
+        messages.info(request, f'Se leyó la hoja «{lectura.hoja}» (el libro tiene {lectura.hojas} hojas).')
     job = ImportJob.objects.create(
         kind=kind, filename=os.path.basename(archivo.name)[:255], encoding=lectura.encoding, delimiter=lectura.delimiter,
         content=texto, headers=lectura.headers, row_count=len(lectura.filas),
@@ -171,6 +189,7 @@ def importar_revisar(request, pk):
         return redirect('import_columns', pk=job.pk)
     plan = importer.planear(job)
     conteo = plan.conteo()
+    errores_filas = len(importer.filas_con_error(plan)) if conteo['error'] else 0
     estado = request.GET.get('estado', '')
     filas = [f for f in plan.filas if not estado or f.estado == estado]
     q = request.GET.copy()
@@ -179,7 +198,8 @@ def importar_revisar(request, pk):
         'job': job, 'plan': plan, 'conteo': conteo, 'estado': estado, 'sin_p': q.urlencode(),
         'page': Paginator(filas, 50).get_page(request.GET.get('p')),
         'estados': [(k, t, cls, conteo[k]) for k, t, cls in ESTADOS],
-        'a_importar': conteo['nuevo'] + conteo['actualiza'],
+        'a_importar': conteo['nuevo'] + conteo['actualiza'], 'errores_filas': errores_filas,
+        'con_periodos': conteo['total'] != job.row_count,
         'detener': job.options.get('detener_si_error'),
         'tipo_nombre': NOMBRES_TIPO[job.kind],
     })
@@ -187,8 +207,7 @@ def importar_revisar(request, pk):
 
 # ------------------------------------------------------------------ aplicar
 def _resumen(plan, creados, abortado):
-    errores = [{'nro': f.nro, 'etiqueta': f.etiqueta, 'mensajes': f.errores, 'celdas': f.celdas}
-               for f in plan.filas if f.estado == 'error']
+    errores = importer.filas_con_error(plan)
     return {
         'conteo': plan.conteo(), 'catalogos_creados': creados, 'abortado': abortado,
         'errores_total': len(errores), 'filas_error': errores[:2000],
@@ -242,7 +261,7 @@ def importar_errores_csv(request, pk):
     job = _trabajo(pk)
     if job.status == 'uploaded':
         plan = importer.planear(job)
-        filas = [{'nro': f.nro, 'mensajes': f.errores, 'celdas': f.celdas} for f in plan.filas if f.estado == 'error']
+        filas = importer.filas_con_error(plan)
     elif job.status == 'applied':
         filas = job.summary.get('filas_error', [])
     else:

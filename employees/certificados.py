@@ -162,11 +162,14 @@ def sincronizar(cert, reemplazar=False):
 
     existentes = {r.date: r for r in AttendanceRecord.objects.filter(employee_id=cert.employee_id)
                   .filter(Q(date__in=dias) | Q(certificate=cert))}
+    # si se alarga el período, los días nuevos llevan el motivo que ya tienen los del certificado (si es uno solo)
+    motivos_propios = {(r.reason_id, r.reason_detail) for r in existentes.values() if r.certificate_id == cert.pk and r.reason_id}
+    heredado = dict(zip(('reason_id', 'reason_detail'), next(iter(motivos_propios)))) if len(motivos_propios) == 1 else {}
     for dia in dias:
         r = existentes.pop(dia, None)
         if r is None:
             AttendanceRecord.objects.create(employee_id=cert.employee_id, date=dia, certificate=cert, auto_generated=True,
-                                            comments='', **campos)
+                                            comments='', **campos, **heredado)
             creadas += 1
             continue
         propia = r.certificate_id == cert.pk
@@ -182,6 +185,7 @@ def sincronizar(cert, reemplazar=False):
                 setattr(r, clave, valor)
             r.time_in = r.time_out = None
             r.hours, r.comments = '', ''
+            r.reason, r.reason_detail = None, ''        # el motivo viejo era de la otra novedad
             # lo que ya era una novedad cargada a mano no pasa a «generada»: si se borra el certificado no desaparece
             r.auto_generated = r.auto_generated and r.certificate_id is not None
         r.certificate = cert
@@ -253,11 +257,17 @@ def _plural(n, singular, plural):
 
 
 @transaction.atomic
-def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), reemplazar=False):
+def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), reemplazar=False, motivo=None, detalle_motivo=''):
     """Carga una novedad (o un período) con sus comprobantes. Devuelve un texto con lo que se hizo.
     Si es una licencia con certificado se crea el certificado (y él genera las novedades); si no, las novedades van directas.
-    Lanza ErrorDeCarga si no se pudo (no queda nada a medias). Repetir la misma carga no duplica nada."""
+    Lanza ErrorDeCarga si no se pudo (no queda nada a medias). Repetir la misma carga no duplica nada.
+    `motivo` (NoveltyReason, opcional) y `detalle_motivo`: se ponen en las novedades creadas o reemplazadas; a las que ya estaban
+    (mismo tipo) solo se les completa si no tenían motivo. «Otros» (pide detalle) sin detalle es un error."""
     hasta = hasta or desde
+    detalle_motivo = (detalle_motivo or '').strip()[:200]
+    if motivo is not None and motivo.requires_detail and not detalle_motivo:
+        raise ErrorDeCarga(f'El motivo «{motivo.name}» necesita el detalle.')
+    campos_motivo = {'reason': motivo, 'reason_detail': detalle_motivo if motivo else ''}
     if hasta < desde:
         raise ErrorDeCarga('La fecha «hasta» es anterior a la fecha «desde».')
     if (hasta - desde).days > MAX_DIAS:
@@ -268,9 +278,23 @@ def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), ree
     if tipo.certificate_reason:       # un certificado idéntico ya cargado: se le agregan los archivos, no se duplica
         cert = AbsenceCertificate.objects.filter(employee=employee, leave_type=tipo, start_date=desde, end_date=hasta).first()
     malos = conflictos(employee.pk, tipo, desde, hasta, cert.pk if cert else None)
-    if malos and not reemplazar:
-        raise ErrorDeCarga('Ya hay otra novedad en: ' + ', '.join(f'{c.fecha:%d/%m/%Y} ({c.tipo})' for c in malos) +
-                           '. Tildá «Reemplazar» si querés pisarla.', malos)
+    otros = []
+    if motivo is not None:
+        # la misma novedad ya cargada pero con otro motivo: no se cambia sin pedirlo (igual que el tipo). Se calcula junto con
+        # los conflictos de tipo para avisar todo de una vez: «Reemplazar» pisa las dos cosas.
+        dias_motivo = [desde] if hasta == desde else dias_del_periodo(desde, hasta)
+        otros = [Conflicto(r.date, f'motivo {r.reason.name}', r.certificate_id)
+                 for r in (AttendanceRecord.objects.filter(employee=employee, date__in=dias_motivo, leave_type=tipo,
+                                                           reason__isnull=False).select_related('reason').order_by('date'))
+                 if r.reason_id != motivo.pk or (detalle_motivo and r.reason_detail and r.reason_detail != detalle_motivo)]
+    if (malos or otros) and not reemplazar:
+        partes = []
+        if malos:
+            partes.append('Ya hay otra novedad en: ' + ', '.join(f'{c.fecha:%d/%m/%Y} ({c.tipo})' for c in malos) + '.')
+        if otros:
+            partes.append('Ya hay otro motivo en: ' + ', '.join(f'{c.fecha:%d/%m/%Y} ({c.tipo})' for c in otros) + '.')
+        cola = ('si querés pisarla.' if not otros else 'si querés cambiarlo.' if not malos else 'si querés pisar todo eso.')
+        raise ErrorDeCarga(' '.join(partes) + ' Tildá «Reemplazar» ' + cola, malos + otros)
 
     if tipo.certificate_reason:
         nuevo = cert is None
@@ -280,6 +304,15 @@ def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), ree
             cert.full_clean()
             cert.save()
         sincronizar(cert, reemplazar=reemplazar)          # antes de guardar archivos: si algo falla no queda nada en el disco
+        con_motivo = 0
+        if motivo is not None:
+            de_este = AttendanceRecord.objects.filter(certificate=cert).exclude(**campos_motivo)
+            if not reemplazar:          # sin «Reemplazar»: solo lo que no tenía motivo o le faltaba el detalle
+                vacio = Q(reason__isnull=True)
+                if campos_motivo['reason_detail']:
+                    vacio |= Q(reason=motivo, reason_detail='')
+                de_este = de_este.filter(vacio)
+            con_motivo = de_este.update(**campos_motivo)
         guardados, repetidos = _adjuntar(AbsenceCertificateDocument, archivos, list(cert.documents.all()), certificate=cert)
         if nuevo:
             texto = 'Certificado cargado' + (f' ({_plural(guardados, "archivo", "archivos")}).' if guardados else '.')
@@ -288,6 +321,8 @@ def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), ree
             return texto
         if guardados:
             return f'Archivos agregados al certificado ({guardados}).'
+        if con_motivo:
+            return 'Motivo cargado en el certificado.'
         return 'Ya estaba cargado.'
 
     campos = _campos_del_tipo(tipo)
@@ -297,11 +332,11 @@ def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), ree
                            'Si corresponde, cargala día por día.')
     existentes ={r.date: r for r in AttendanceRecord.objects.filter(employee=employee, date__in=dias)}
     primera = None
-    creadas = 0
+    creadas = actualizadas = 0
     for dia in dias:
         r = existentes.get(dia)
         if r is None:
-            r = AttendanceRecord.objects.create(employee=employee, date=dia, comments=comentario[:200], **campos)
+            r = AttendanceRecord.objects.create(employee=employee, date=dia, comments=comentario[:200], **campos, **campos_motivo)
             creadas += 1
         elif r.leave_type_id != tipo.pk or r.certificate_id is not None:       # solo llega acá con «reemplazar»
             for clave, valor in campos.items():
@@ -309,20 +344,37 @@ def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), ree
             r.time_in = r.time_out = None
             r.hours = ''
             r.certificate, r.auto_generated, r.comments = None, False, comentario[:200]
+            r.reason, r.reason_detail = motivo, campos_motivo['reason_detail']
             r.save()
             creadas += 1
-        elif comentario and not r.comments:
-            r.comments = comentario[:200]
-            r.save(update_fields=['comments'])
+        else:
+            cambios = []
+            if comentario and not r.comments:
+                r.comments = comentario[:200]
+                cambios.append('comments')
+            nuevo_motivo = (motivo.pk, campos_motivo['reason_detail']) if motivo is not None else None
+            falta_detalle = nuevo_motivo and r.reason_id == motivo.pk and not r.reason_detail and nuevo_motivo[1]
+            if nuevo_motivo and (r.reason_id is None or falta_detalle
+                                 or (reemplazar and (r.reason_id, r.reason_detail) != nuevo_motivo)):
+                r.reason, r.reason_detail = motivo, campos_motivo['reason_detail']
+                cambios += ['reason', 'reason_detail']
+                actualizadas += 1
+            if cambios:
+                r.save(update_fields=cambios)
         primera = primera or r
     guardados = 0
     if archivos:
         previos = list(AttendanceDocument.objects.filter(employee=employee, record=primera))
         guardados, _repetidos = _adjuntar(AttendanceDocument, archivos, previos, employee=employee, record=primera,
                                           date=primera.date, order=len(previos) + 1)
-    if not creadas and not guardados:
+    if not creadas and not actualizadas and not guardados:
         return 'Ya estaba cargada.'
-    texto = _plural(creadas, 'novedad cargada', 'novedades cargadas') if creadas else 'Novedad ya cargada'
+    if creadas:
+        texto = _plural(creadas, 'novedad cargada', 'novedades cargadas')
+    elif actualizadas:
+        texto = 'Motivo cargado en ' + _plural(actualizadas, 'novedad', 'novedades')
+    else:
+        texto = 'Novedad ya cargada'
     return texto + (f' con {_plural(guardados, "comprobante", "comprobantes")}.' if guardados else '.')
 
 

@@ -45,11 +45,11 @@ class PerfilesTests(TestCase):
         c = claves(Group.objects.get(name=perfiles.PERFIL_OPERACION))
         for esperado in ('employees.view_employee', 'employees.add_employee', 'employees.change_employee',
                          'employees.add_attendancerecord', 'employees.change_attendancerecord', 'employees.add_absencecertificate',
-                         'employees.add_expensebatch', 'employees.add_expensereport', 'employees.view_leavetype', 'core.view_reports'):
+                         'employees.add_expensebatch', 'employees.add_expensereport', 'employees.view_leavetype', 'employees.view_noveltyreason', 'core.view_reports'):
             self.assertIn(esperado, c)
         for prohibido in ('employees.view_sensitive', 'employees.view_payslips', 'employees.export_data',
                           'employees.view_payslip', 'employees.add_payslip', 'employees.delete_employee',
-                          'employees.change_leavetype'):
+                          'employees.change_leavetype', 'employees.change_noveltyreason', 'employees.add_noveltyreason'):
             self.assertNotIn(prohibido, c)
         self.assertFalse([k for k in c if k.startswith('recruitment.')])
         self.assertFalse([k for k in c if k.split('.')[1].startswith('delete_')])

@@ -185,9 +185,10 @@ def _hojas(empleados, ve_reservados, ve_recibos, patron_reservado):
                                  ('Tipo de licencia', 24, lambda o: _nombre(o.leave_type)),
                                  ('Fecha de inicio', 14, attrgetter('start_date')), ('Fecha de fin', 14, attrgetter('end_date')),
                                  ('Observaciones', 40, attrgetter('observations')), ('Cargado el', 16, attrgetter('created_at'))]))
-    hojas.append(Hoja('Novedades', AttendanceRecord.objects.filter(employee__in=ids).select_related('employee', 'leave_type')
+    hojas.append(Hoja('Novedades', AttendanceRecord.objects.filter(employee__in=ids).select_related('employee', 'leave_type', 'reason')
                       .order_by(*de_la_persona, 'date'),
                       persona + [('Fecha', 12, attrgetter('date')), ('Tipo de novedad', 26, lambda o: _nombre(o.leave_type)),
+                                 ('Motivo', 22, lambda o: _nombre(o.reason)), ('Detalle del motivo', 30, attrgetter('reason_detail')),
                                  ('Entrada', 9, lambda o: _hora(o.time_in)), ('Salida', 9, lambda o: _hora(o.time_out)),
                                  ('Horas', 8, attrgetter('hours')), ('Llegó tarde', 9, attrgetter('late_arrival')),
                                  ('Se retiró antes', 9, attrgetter('early_departure')), ('Ausencia', 9, attrgetter('absence')),

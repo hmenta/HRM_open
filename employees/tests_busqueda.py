@@ -253,7 +253,8 @@ class ExportacionAExcel(TestCase):
         self.assertEqual(ana[1], '30110001')
         self.assertEqual(ana[4].date(), datetime.date(2025, 1, 10))
         self.assertEqual(ana[5], 'Vacaciones')
-        self.assertEqual(ana[6], '09:05')
+        self.assertEqual(novedades[0][6:8], ['Motivo', 'Detalle del motivo'])
+        self.assertEqual(ana[8], '09:05')
         ingreso = self.filas(libro['Historial de ingresos'])[1]
         self.assertEqual((ingreso[2], ingreso[4]), ('Gómez', '55'))
         self.assertEqual(self.filas(libro['Anotaciones de casos'])[1][-1], 'Anotación del caso')

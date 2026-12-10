@@ -41,7 +41,7 @@
   <div class="table-wrap sp">
     <table>
       {% if vista == 'agrupada' %}
-      <thead><tr><th>Fecha</th><th>Tipo</th><th>Marcas</th><th>Comentario</th><th>Comprobantes</th></tr></thead>
+      <thead><tr><th>Fecha</th><th>Tipo</th><th>Motivo</th><th>Marcas</th><th>Comentario</th><th>Comprobantes</th></tr></thead>
       <tbody>
       {% for f in page %}
         <tr>
@@ -51,28 +51,30 @@
             {% if f.varios %}<details class="dias"><summary>Ver los días</summary><ul>{% for d in f.dias %}<li>{{ d.date|date:"D d/m/Y" }}</li>{% endfor %}</ul></details>{% endif %}
           </td>
           <td>{% if f.tipo %}<span class="tipo">{% if f.color %}<span class="dot" style="background:{{ f.color }}"></span>{% endif %}{{ f.tipo.name }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>{% for nombre, detalle in f.motivos %}{{ nombre }}{% if detalle %}<br><span class="muted small">{{ detalle }}</span>{% endif %}{% if not forloop.last %}<br>{% endif %}{% empty %}<span class="muted">—</span>{% endfor %}</td>
           <td>{% if f.ausencia %}<span class="badge err">Ausencia</span> {% endif %}{% if f.tarde %}<span class="badge warn">Tarde</span> {% endif %}{% if f.temprano %}<span class="badge warn">Se retiró antes</span>{% endif %}</td>
           <td>{{ f.comentario|truncatechars:90 }}{% if f.certificado %} <a class="small" href="{% url 'absence_update' f.certificado.pk %}">Ver o editar el certificado</a>{% endif %}</td>
           <td>{% for c in f.comprobantes %}{% include "partials/archivo.html" with url=c.url en_pantalla=c.en_pantalla nombre=c.nombre|truncatechars:18 %} {% endfor %}</td>
         </tr>
       {% empty %}
-        <tr><td colspan="5"><div class="empty"><b>No hay novedades con ese filtro</b></div></td></tr>
+        <tr><td colspan="6"><div class="empty"><b>No hay novedades con ese filtro</b></div></td></tr>
       {% endfor %}
       </tbody>
       {% else %}
-      <thead><tr><th>Fecha</th><th>Tipo</th><th>Entrada / salida</th><th>Marcas</th><th>Comentario</th><th>Comprobantes</th></tr></thead>
+      <thead><tr><th>Fecha</th><th>Tipo</th><th>Motivo</th><th>Entrada / salida</th><th>Marcas</th><th>Comentario</th><th>Comprobantes</th></tr></thead>
       <tbody>
       {% for r in page %}
         <tr>
           <td class="nowrap">{{ r.date|date:"D d/m/Y" }}</td>
           <td>{% if r.leave_type %}<span class="tipo">{% if r.color %}<span class="dot" style="background:{{ r.color }}"></span>{% endif %}{{ r.leave_type.name }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>{% if r.reason %}{{ r.reason.name }}{% if r.reason_detail %}<br><span class="muted small">{{ r.reason_detail }}</span>{% endif %}{% elif r.reason_detail %}<span class="muted small">{{ r.reason_detail }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
           <td class="nowrap">{% if r.time_in or r.time_out %}{{ r.time_in|time:"H:i"|default:"—" }} a {{ r.time_out|time:"H:i"|default:"—" }}{% if r.hours %}<small>{{ r.hours }} h</small>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td>{% if r.absence %}<span class="badge err">Ausencia</span> {% endif %}{% if r.late_arrival %}<span class="badge warn">Tarde</span> {% endif %}{% if r.early_departure %}<span class="badge warn">Se retiró antes</span>{% endif %}</td>
           <td>{{ r.comments|default:"" }}</td>
           <td>{% for c in r.comprobantes %}{% include "partials/archivo.html" with url=c.url en_pantalla=c.en_pantalla nombre=c.nombre|truncatechars:18 %} {% endfor %}</td>
         </tr>
       {% empty %}
-        <tr><td colspan="6"><div class="empty"><b>No hay novedades con ese filtro</b></div></td></tr>
+        <tr><td colspan="7"><div class="empty"><b>No hay novedades con ese filtro</b></div></td></tr>
       {% endfor %}
       </tbody>
       {% endif %}

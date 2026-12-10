@@ -24,15 +24,20 @@ from django.utils.dateparse import parse_date
 
 from recruitment.permissions import get_user_role
 
-from . import certificados, exportar
+from . import certificados, exportar, novedades_excel
 from .busqueda import SinTildes, palabras_de_busqueda, sin_tildes
 from .forms import (AbsenceCertificateForm, CAMPOS_SENSIBLES, EmployeeDocumentFormSet, EmployeeForm, PARENTESCOS, PERMISO_SENSIBLES,
                     RehireForm, familia_formset)
 from .importer import parsear_fecha
 from .models import (AbsenceCertificate, AbsenceCertificateDocument, AttendanceDocument, AttendanceRecord, CARPETA_RECIBOS,
-                     Employee, EmployeeDocument, EmploymentPeriod, ExpenseBatch, ExpenseReport, FamilyMember, Holiday, LeaveType)
+                     Employee, EmployeeDocument, EmploymentPeriod, ExpenseBatch, ExpenseReport, FamilyMember, Holiday, LeaveType, NoveltyReason)
 
 log = logging.getLogger(__name__)
+
+
+def _es_id(texto):
+    """Un id numérico razonable de un parámetro: solo dígitos ASCII y no más de 9 («²» o 30 dígitos no llegan a int())."""
+    return bool(texto) and texto.isascii() and texto.isdigit() and len(texto) <= 9
 
 POR_PAGINA = 25
 
@@ -593,6 +598,7 @@ def _agrupar_novedades(registros):
             continue
         ultima = filas[-1] if filas else None
         if (ultima and not ultima['certificado'] and r.leave_type_id and ultima['dias'][-1].leave_type_id == r.leave_type_id
+                and (r.reason_id, r.reason_detail) == (ultima['dias'][-1].reason_id, ultima['dias'][-1].reason_detail)
                 and r.absence and ultima['dias'][-1].absence        # solo los días de ausencia seguidos (vacaciones, licencias)
                 and not (r.late_arrival or r.early_departure or ultima['dias'][-1].late_arrival or ultima['dias'][-1].early_departure)
                 and certificados.son_consecutivos(ultima['dias'][-1].date, r.date, feriados)):
@@ -611,6 +617,7 @@ def _agrupar_novedades(registros):
         f['ausencia'] = any(d.absence for d in dias)
         f['tarde'] = any(d.late_arrival for d in dias)
         f['temprano'] = any(d.early_departure for d in dias)
+        f['motivos'] = list(dict.fromkeys((d.reason.name, d.reason_detail) for d in dias if d.reason_id))   # sin repetir, en orden
         vistos, archivos = set(), []
         for d in dias:
             for c in _comprobantes(d):
@@ -656,11 +663,11 @@ def _sec_asistencia(request, employee, filas_legacy):
     filtradas = del_anio
     if tipo == 'sin':
         filtradas = filtradas.filter(leave_type__isnull=True)
-    elif tipo.isdigit():
+    elif _es_id(tipo):
         filtradas = filtradas.filter(leave_type_id=int(tipo))
     else:
         tipo = ''
-    filtradas = (filtradas.select_related('leave_type', 'certificate')
+    filtradas = (filtradas.select_related('leave_type', 'certificate', 'reason')
                  .prefetch_related('documents', 'certificate__documents'))
     if vista == 'agrupada':
         page = _pagina(request, _agrupar_novedades(list(filtradas.order_by('date', 'pk'))), _POR_PAGINA_ASISTENCIA)
@@ -770,9 +777,9 @@ def _mensaje_certificado(cert, accion):
 def absence_create_view(request):
     """Alta de un certificado con adjuntos. Genera las novedades de cada día hábil en el legajo. Se guarda todo junto o nada."""
     initial = {}
-    if request.GET.get('employee_id', '').isdigit():
+    if _es_id(request.GET.get('employee_id', '')):
         initial['employee'] = get_object_or_404(Employee, id=int(request.GET['employee_id']))
-    if request.GET.get('tipo', '').isdigit():
+    if _es_id(request.GET.get('tipo', '')):
         initial['leave_type'] = int(request.GET['tipo'])
     if request.method == 'POST':
         form = AbsenceCertificateForm(request.POST, request.FILES)
@@ -830,7 +837,7 @@ _CONDICIONES = [
 
 def _novedades_filtradas(request):
     """Aplica los filtros de la pantalla de novedades. Devuelve (consulta sin el filtro de tipo, consulta final, filtros, avisos)."""
-    filtros = {k: request.GET.get(k, '').strip() for k in ('q', 'tipo', 'desde', 'hasta', 'cond', 'estado')}
+    filtros = {k: request.GET.get(k, '').strip() for k in ('q', 'tipo', 'motivo', 'desde', 'hasta', 'cond', 'estado')}
     avisos = []
     consulta = AttendanceRecord.objects.all()
     if filtros['q']:
@@ -859,10 +866,16 @@ def _novedades_filtradas(request):
                                    Exists(AbsenceCertificateDocument.objects.filter(certificate=OuterRef('certificate_id'))))
     else:
         filtros['cond'] = ''
+    if filtros['motivo'] == 'sin':
+        consulta = consulta.filter(reason__isnull=True)
+    elif _es_id(filtros['motivo']):
+        consulta = consulta.filter(reason_id=int(filtros['motivo']))
+    else:
+        filtros['motivo'] = ''
     sin_tipo = consulta
     if filtros['tipo'] == 'sin':
         consulta = consulta.filter(leave_type__isnull=True)
-    elif filtros['tipo'].isdigit():
+    elif _es_id(filtros['tipo']):
         consulta = consulta.filter(leave_type_id=int(filtros['tipo']))
     else:
         filtros['tipo'] = ''
@@ -870,10 +883,10 @@ def _novedades_filtradas(request):
 
 
 def _exportar_novedades(consulta):
-    consulta = (consulta.select_related('employee', 'leave_type')
+    consulta = (consulta.select_related('employee', 'leave_type', 'reason')
                 .annotate(n_propios=Count('documents', distinct=True), n_del_certificado=Count('certificate__documents', distinct=True))
                 .order_by('-date', 'employee__last_name', 'employee__first_name'))
-    encabezado = ['Legajo', 'Apellido', 'Nombre', 'Fecha', 'Tipo de novedad', 'Entrada', 'Salida', 'Horas', 'Llegó tarde',
+    encabezado = ['Legajo', 'Apellido', 'Nombre', 'Fecha', 'Tipo de novedad', 'Motivo', 'Detalle del motivo', 'Entrada', 'Salida', 'Horas', 'Llegó tarde',
                   'Se retiró antes', 'Ausencia', 'Día laborable', 'Comentario', 'Comprobantes']
 
     def filas():
@@ -881,6 +894,7 @@ def _exportar_novedades(consulta):
             yield [_anti_formula(r.employee.employee_leg), _anti_formula(r.employee.last_name),
                    _anti_formula(r.employee.first_name), f'{r.date:%d/%m/%Y}',
                    _anti_formula(r.leave_type.name if r.leave_type else ''),
+                   _anti_formula(r.reason.name if r.reason_id else ''), _anti_formula(r.reason_detail),
                    f'{r.time_in:%H:%M}' if r.time_in else '', f'{r.time_out:%H:%M}' if r.time_out else '',
                    _anti_formula(r.hours), _si_no(r.late_arrival), _si_no(r.early_departure), _si_no(r.absence),
                    _si_no(r.working_day), _anti_formula(r.comments), max(r.n_propios, r.n_del_certificado)]
@@ -894,6 +908,8 @@ def attendance_list_view(request):
     sin_tipo, consulta, filtros, avisos = _novedades_filtradas(request)
     if request.GET.get('formato') == 'csv':
         return _exportar_novedades(consulta)
+    if request.GET.get('formato') == 'xlsx':
+        return novedades_excel.exportar_xlsx(consulta)
     hoy = timezone.localdate()
     ini_mes = hoy.replace(day=1)
     ini_anio = datetime.date(hoy.year, 1, 1)
@@ -902,6 +918,9 @@ def attendance_list_view(request):
               ('Año pasado', f'desde={hoy.year - 1}-01-01&hasta={hoy.year - 1}-12-31')]
     por_tipo = list(sin_tipo.values('leave_type_id', 'leave_type__name', 'leave_type__color').annotate(n=Count('id'))
                     .order_by('-n', 'leave_type__name'))
+    sin_formato = request.GET.copy()
+    sin_formato.pop('formato', None)
+    base_formato = sin_formato.urlencode()
     otros = request.GET.copy()
     for k in ('p', 'tipo', 'formato'):
         otros.pop(k, None)
@@ -912,7 +931,7 @@ def attendance_list_view(request):
         totales.append({'id': ident, 'nombre': fila['leave_type__name'] or 'Sin tipo', 'color': _color(fila['leave_type__color']),
                         'n': fila['n'], 'activo': str(ident) == filtros['tipo'],
                         'url': f'?{base_qs + "&" if base_qs else ""}tipo={ident}'})
-    page = _pagina(request, consulta.select_related('employee', 'leave_type', 'certificate')
+    page = _pagina(request, consulta.select_related('employee', 'leave_type', 'certificate', 'reason')
                    .prefetch_related('documents', 'certificate__documents')
                    .order_by('-date', 'employee__last_name', 'employee__first_name'), 50)
     for r in page:
@@ -920,9 +939,10 @@ def attendance_list_view(request):
         r.comprobantes = _comprobantes(r)
     return render(request, 'attendance/attendance_list.html', {
         'page': page, 'filtros': filtros, 'avisos': avisos, 'sin_p': _sin_p(request), 'tipos': LeaveType.objects.all(),
-        'condiciones': _CONDICIONES, 'atajos': atajos, 'totales': totales[:12], 'hay_mas_tipos': len(totales) > 12,
+        'motivos': NoveltyReason.objects.order_by('-active', 'name'), 'condiciones': _CONDICIONES, 'atajos': atajos, 'totales': totales[:12], 'hay_mas_tipos': len(totales) > 12,
         'total_sin_tipo': sum(t['n'] for t in totales), 'base_qs': base_qs,
-        'csv_qs': f'{request.GET.urlencode()}&formato=csv' if request.GET else 'formato=csv',
+        'csv_qs': f'{base_formato}&formato=csv' if base_formato else 'formato=csv',
+        'xlsx_qs': f'{base_formato}&formato=xlsx' if base_formato else 'formato=xlsx',
         'hay_filtros': any(filtros.values()),
     })
 
@@ -974,7 +994,7 @@ def novedades_cargar_view(request):
                 for p in Employee.objects.only('employee_leg', 'last_name', 'first_name', 'is_active')
                 .order_by('-is_active', 'last_name', 'first_name')]
     return render(request, 'attendance/attendance_load.html', {
-        'licencias': [t for t in tipos if t.certificate_reason], 'otros': [t for t in tipos if not t.certificate_reason],
+        'motivos': NoveltyReason.objects.filter(active=True), 'licencias': [t for t in tipos if t.certificate_reason], 'otros': [t for t in tipos if not t.certificate_reason],
         'personas': personas, 'max_mb': settings.SUBIDA_MAX_MB, 'max_archivos': _MAX_ARCHIVOS_POR_FILA,
     })
 
@@ -988,7 +1008,7 @@ def novedades_cargar_fila_view(request):
     datos = request.POST
     try:
         persona = _resolver_persona(datos.get('persona', ''))
-        if not str(datos.get('tipo', '')).isdigit():
+        if not _es_id(str(datos.get('tipo', ''))):
             raise certificados.ErrorDeCarga('Elegí el tipo de novedad.')
         tipo = LeaveType.objects.filter(pk=int(datos['tipo']), active=True).first()
         if tipo is None:
@@ -1009,8 +1029,16 @@ def novedades_cargar_fila_view(request):
         archivos = request.FILES.getlist('archivos')
         if len(archivos) > _MAX_ARCHIVOS_POR_FILA:
             raise certificados.ErrorDeCarga(f'Son demasiados archivos para una fila (máximo {_MAX_ARCHIVOS_POR_FILA}).')
+        motivo = None
+        texto_motivo = str(datos.get('motivo', '')).strip()
+        if texto_motivo:
+            if _es_id(texto_motivo):
+                motivo = NoveltyReason.objects.filter(pk=int(texto_motivo), active=True).first()
+            if motivo is None:
+                raise certificados.ErrorDeCarga('El motivo no existe o ya no está en uso.')
         mensaje = certificados.registrar(persona, tipo, desde, hasta, datos.get('comentario', ''), archivos,
-                                         reemplazar=datos.get('reemplazar') in ('1', 'on', 'true'))
+                                         reemplazar=datos.get('reemplazar') in ('1', 'on', 'true'),
+                                         motivo=motivo, detalle_motivo=datos.get('detalle_motivo', ''))
     except certificados.ErrorDeCarga as error:
         return JsonResponse({'ok': False, 'error': error.mensaje, 'conflicto': bool(error.conflictos)})
     except ValidationError as error:
@@ -1096,5 +1124,7 @@ def media_view(request, path):
     en_pantalla = tipo in _VER_EN_PANTALLA
     respuesta = FileResponse(open(ruta, 'rb'), content_type=tipo if en_pantalla else 'application/octet-stream',
                              as_attachment=not en_pantalla, filename=os.path.basename(ruta))
-    respuesta['Cache-Control'] = 'private, no-store' if (es_recibo or es_cv) else 'private, max-age=300'
+    # documentos del legajo, certificados médicos, recibos y CV: que no queden en la caché de una PC compartida.
+    # Solo el logo de la empresa (company/...) se puede guardar un rato.
+    respuesta['Cache-Control'] = 'private, max-age=300' if rel.startswith('company/') else 'private, no-store'
     return respuesta

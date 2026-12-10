@@ -7,6 +7,11 @@
     <p class="lead">Llegadas tarde, vacaciones, enfermedad, trabajo remoto y demás novedades de todo el personal.</p>
   </div>
   <div class="row">
+    {% if perms.employees.add_employee %}
+    <a class="btn ghost" href="{% url 'import_template' 'novelties' %}?formato=xlsx" title="Excel con las columnas y las listas de tipos y motivos, para completar e importar">{% include "partials/icon.html" with name="download" %}Plantilla para importar</a>
+    <a class="btn ghost" href="{% url 'import_home' %}?tipo=novelties" title="Subí la planilla (Excel o CSV): antes de guardar se revisa todo">{% include "partials/icon.html" with name="upload" %}Importar desde Excel</a>
+    {% endif %}
+    <a class="btn ghost" href="?{{ xlsx_qs }}" title="Mismas columnas que la plantilla de importación: se puede corregir y volver a importar">{% include "partials/icon.html" with name="download" %}Exportar a Excel</a>
     <a class="btn ghost" href="?{{ csv_qs }}">{% include "partials/icon.html" with name="download" %}Exportar a CSV</a>
     <a class="btn" href="{% url 'attendance_load' %}">{% include "partials/icon.html" with name="plus" %}Cargar novedades</a>
   </div>
@@ -25,6 +30,14 @@
       <option value="">Todos los tipos</option>
       <option value="sin"{% if filtros.tipo == 'sin' %} selected{% endif %}>Sin tipo</option>
       {% for t in tipos %}<option value="{{ t.pk }}"{% if filtros.tipo == t.pk|stringformat:"s" %} selected{% endif %}>{{ t.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label for="motivo">Motivo</label>
+    <select id="motivo" name="motivo" data-autosubmit>
+      <option value="">Todos los motivos</option>
+      <option value="sin"{% if filtros.motivo == 'sin' %} selected{% endif %}>Sin motivo</option>
+      {% for m in motivos %}<option value="{{ m.pk }}"{% if filtros.motivo == m.pk|stringformat:"s" %} selected{% endif %}>{{ m.name }}{% if not m.active %} (fuera de uso){% endif %}</option>{% endfor %}
     </select>
   </div>
   <div>
@@ -64,7 +77,7 @@
 <div class="card flush sp">
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Fecha</th><th>Legajo</th><th>Persona</th><th>Tipo</th><th>Entrada / salida</th><th>Marcas</th><th>Comentario</th><th>Comprobantes</th></tr></thead>
+      <thead><tr><th>Fecha</th><th>Legajo</th><th>Persona</th><th>Tipo</th><th>Motivo</th><th>Entrada / salida</th><th>Marcas</th><th>Comentario</th><th>Comprobantes</th></tr></thead>
       <tbody>
       {% for r in page %}
         <tr>
@@ -72,13 +85,14 @@
           <td class="nowrap">{{ r.employee.employee_leg|default:"—" }}</td>
           <td><a href="{% url 'employee_section' r.employee.pk 'asistencia' %}?anio={{ r.date.year }}">{{ r.employee.last_name }}, {{ r.employee.first_name }}</a></td>
           <td>{% if r.leave_type %}<span class="tipo">{% if r.color %}<span class="dot" style="background:{{ r.color }}"></span>{% endif %}{{ r.leave_type.name }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>{% if r.reason %}{{ r.reason.name }}{% if r.reason_detail %}<br><span class="muted small">{{ r.reason_detail }}</span>{% endif %}{% elif r.reason_detail %}<span class="muted small">{{ r.reason_detail }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
           <td class="nowrap">{% if r.time_in or r.time_out %}{{ r.time_in|time:"H:i"|default:"—" }} a {{ r.time_out|time:"H:i"|default:"—" }}{% if r.hours %}<small>{{ r.hours }} h</small>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td>{% if r.absence %}<span class="badge err">Ausencia</span> {% endif %}{% if r.late_arrival %}<span class="badge warn">Tarde</span> {% endif %}{% if r.early_departure %}<span class="badge warn">Se retiró antes</span>{% endif %}</td>
           <td>{{ r.comments|default:"" }}</td>
           <td>{% for c in r.comprobantes %}{% include "partials/archivo.html" with url=c.url en_pantalla=c.en_pantalla nombre=c.nombre|truncatechars:16 %} {% endfor %}</td>
         </tr>
       {% empty %}
-        <tr><td colspan="8"><div class="empty"><b>No hay novedades para mostrar</b>{% if hay_filtros %}Probá con otros filtros.{% else %}Todavía no se cargaron novedades.{% endif %}</div></td></tr>
+        <tr><td colspan="9"><div class="empty"><b>No hay novedades para mostrar</b>{% if hay_filtros %}Probá con otros filtros.{% else %}Todavía no se cargaron novedades.{% endif %}</div></td></tr>
       {% endfor %}
       </tbody>
     </table>

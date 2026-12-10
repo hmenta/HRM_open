@@ -17,10 +17,13 @@ DEBUG = config('DEBUG', default=False, cast=bool)
 
 _CLAVE_INSEGURA = 'django-insecure-cambiar-esta-clave-en-produccion'
 SECRET_KEY = config('SECRET_KEY', default=_CLAVE_INSEGURA)
-if not DEBUG and SECRET_KEY in (_CLAVE_INSEGURA, 'django-insecure-key', ''):
+# también el texto de ejemplo de .env.example (si alguien copia el archivo sin cambiarlo)
+if not DEBUG and SECRET_KEY in (_CLAVE_INSEGURA, 'django-insecure-key', 'generar-una-clave-larga-y-secreta', ''):
     raise ImproperlyConfigured('Falta SECRET_KEY en el archivo .env (con DEBUG apagado no se puede usar la clave de ejemplo).')
 
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='127.0.0.1,localhost', cast=Csv())
+if not DEBUG and '*' in ALLOWED_HOSTS:
+    raise ImproperlyConfigured('ALLOWED_HOSTS no puede ser «*» con DEBUG apagado: poné los nombres reales (por ejemplo portal.cronon.local).')
 # Orígenes confiables para los formularios (CSRF) cuando se entra por un nombre: http://portal.cronon.local
 CSRF_TRUSTED_ORIGINS = config('CSRF_TRUSTED_ORIGINS', default='', cast=Csv())
 
@@ -140,6 +143,7 @@ CSRF_COOKIE_NAME = 'rrhh_csrftoken'
 SESSION_COOKIE_PATH = PREFIJO or '/'
 CSRF_COOKIE_PATH = PREFIJO or '/'
 SESSION_COOKIE_HTTPONLY = True
+CSRF_COOKIE_HTTPONLY = True          # ningún JS lee la cookie: el token va en el formulario
 SESSION_COOKIE_SAMESITE = 'Lax'
 # Poner COOKIES_SEGURAS=True cuando el portal se publique con HTTPS.
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = config('COOKIES_SEGURAS', default=False, cast=bool)

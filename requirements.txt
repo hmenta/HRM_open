@@ -8,3 +8,4 @@ pillow
 openpyxl>=3.1,<4
 pypdf>=5,<7
 python-docx>=1.1,<2
+defusedxml>=0.7,<1

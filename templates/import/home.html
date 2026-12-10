@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Importar datos desde un CSV</h1>
+    <h1>Importar datos desde Excel o CSV</h1>
     <p class="lead">Migrá legajos y certificados de ausencia del sistema anterior. Antes de guardar nada vas a poder revisar qué se va a crear, qué se actualiza y qué filas tienen errores.</p>
   </div>
 </div>
@@ -16,15 +16,15 @@
     <h2>1. Subí el archivo</h2>
     <p class="lbl" id="tipo-l">¿Qué datos trae?</p>
     <div class="choice" role="radiogroup" aria-labelledby="tipo-l">
-      <label><input type="radio" name="kind" value="employees" checked><div><b>Legajos</b><span>Personas: datos personales, domicilio, puesto, área, ingreso y egreso.</span></div></label>
-      <label><input type="radio" name="kind" value="absences"><div><b>Certificados de ausencia</b><span>Licencias y ausencias. Importá primero los legajos.</span></div></label>
-      <label><input type="radio" name="kind" value="novelties"><div><b>Novedades de asistencia</b><span>Llegadas tarde, vacaciones, entradas y salidas de períodos viejos. Importá primero los legajos.</span></div></label>
+      <label><input type="radio" name="kind" value="employees"{% if tipo_inicial == 'employees' %} checked{% endif %}><div><b>Legajos</b><span>Personas: datos personales, domicilio, puesto, área, ingreso y egreso.</span></div></label>
+      <label><input type="radio" name="kind" value="absences"{% if tipo_inicial == 'absences' %} checked{% endif %}><div><b>Certificados de ausencia</b><span>Licencias y ausencias. Importá primero los legajos.</span></div></label>
+      <label><input type="radio" name="kind" value="novelties"{% if tipo_inicial == 'novelties' %} checked{% endif %}><div><b>Novedades de asistencia</b><span>Llegadas tarde, vacaciones, entradas y salidas de períodos viejos. Importá primero los legajos.</span></div></label>
     </div>
     <div class="drop sp" data-drop>
       {% include "partials/icon.html" with name="upload" %}
-      <b>Elegí el archivo CSV</b>
-      <input type="file" name="archivo" id="archivo" accept=".csv,.txt,text/csv" required aria-label="Archivo CSV">
-      <span class="muted small">Hasta {{ max_mb }} MB. Se detecta solo el separador (; o ,) y los acentos.</span>
+      <b>Elegí el archivo Excel (.xlsx) o CSV</b>
+      <input type="file" name="archivo" id="archivo" accept=".csv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required aria-label="Archivo Excel o CSV">
+      <span class="muted small">Hasta {{ max_mb }} MB. Con Excel se lee la primera hoja; con CSV se detecta solo el separador (; o ,) y los acentos.</span>
     </div>
     <div class="actionbar"><span class="muted small">Todavía no se guarda nada.</span><button class="btn" type="submit">Subir y continuar {% include "partials/icon.html" with name="right" %}</button></div>
   </form>
@@ -33,7 +33,7 @@
     <h2>Cómo preparar el archivo</h2>
     <ul class="muted" style="padding-left:20px;margin:0 0 16px">
       <li>La primera fila tiene que ser la de los nombres de columnas.</li>
-      <li>Desde Excel: <b style="color:var(--tx)">Guardar como › CSV (delimitado por comas)</b> o «CSV UTF-8».</li>
+      <li>Podés subir el Excel tal cual (<b style="color:var(--tx)">.xlsx</b>, se lee la primera hoja) o guardarlo como <b style="color:var(--tx)">CSV</b> o «CSV UTF-8». Un .xls viejo hay que guardarlo como .xlsx.</li>
       <li>Fechas como día/mes/año (por ejemplo 15/03/2022).</li>
       <li>Para legajos hacen falta nombre, apellido, correo, puesto y fecha de ingreso. Si el correo no existe, podés pedir que se cree uno provisorio.</li>
       <li>Podés volver a subir el mismo archivo: las personas que ya están cargadas no se duplican.</li>
@@ -42,7 +42,8 @@
     <div class="row">
       <a class="btn ghost sm" href="{% url 'import_template' 'employees' %}">{% include "partials/icon.html" with name="download" %}Plantilla de legajos</a>
       <a class="btn ghost sm" href="{% url 'import_template' 'absences' %}">{% include "partials/icon.html" with name="download" %}Plantilla de ausencias</a>
-      <a class="btn ghost sm" href="{% url 'import_template' 'novelties' %}">{% include "partials/icon.html" with name="download" %}Plantilla de novedades</a>
+      <a class="btn ghost sm" href="{% url 'import_template' 'novelties' %}?formato=xlsx">{% include "partials/icon.html" with name="download" %}Plantilla de novedades (Excel)</a>
+      <a class="btn ghost sm" href="{% url 'import_template' 'novelties' %}">{% include "partials/icon.html" with name="download" %}Plantilla de novedades (CSV)</a>
     </div>
   </div>
 </div>
@@ -63,7 +64,7 @@
             {% elif t.status == 'uploaded' %}<span class="badge warn">En revisión</span>
             {% else %}<span class="badge mut">Cancelado</span>{% endif %}
           </td>
-          <td>{{ t.created_by.get_full_name|default:t.created_by.username|default:"—" }}</td>
+          <td>{% if t.created_by %}{{ t.created_by.get_full_name|default:t.created_by.username }}{% else %}—{% endif %}</td>
           <td class="r">
             {% if t.status == 'applied' %}<a class="btn ghost sm" href="{% url 'import_result' t.pk %}">Ver resultado</a>
             {% elif t.status == 'uploaded' %}<a class="btn ghost sm" href="{% url 'import_columns' t.pk %}">Continuar</a>{% endif %}

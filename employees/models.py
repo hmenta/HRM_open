@@ -2,6 +2,7 @@ import os
 import uuid
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.signals import pre_delete
 from django.dispatch import receiver
@@ -509,12 +510,41 @@ class LeaveType(models.Model):
         return self.name
 
 
+class NoveltyReason(models.Model):
+    """Motivo de una novedad («Enfermedad», «Mudanza»...): lista administrable. «Otros» pide un detalle escrito."""
+    name = models.CharField(max_length=100, unique=True, verbose_name="Motivo")
+    active = models.BooleanField(default=True, verbose_name="Activo",
+                                 help_text="Los motivos inactivos no se ofrecen para cargas nuevas, pero las novedades viejas los conservan.")
+    requires_detail = models.BooleanField(default=False, verbose_name="Pide detalle",
+                                          help_text="Por ejemplo «Otros»: obliga a escribir el detalle de la novedad.")
+
+    class Meta:
+        verbose_name = "Motivo de novedad"
+        verbose_name_plural = "Motivos de novedad"
+        ordering = ['name']
+
+    def clean(self):
+        # SQLite distingue mayúsculas en el unique: acá se evita «enfermedad» junto a «Enfermedad»
+        # (y tampoco ignora los acentos: «TRÁMITE» y «Trámite» se comparan acá, en Python)
+        if self.name:
+            from .busqueda import sin_tildes
+            buscado = sin_tildes(self.name)
+            if any(sin_tildes(n) == buscado for n in NoveltyReason.objects.exclude(pk=self.pk).values_list('name', flat=True)):
+                raise ValidationError({'name': 'Ya existe un motivo con ese nombre.'})
+
+    def __str__(self):
+        return self.name
+
+
 class AttendanceRecord(models.Model):
     """Una novedad de asistencia de un día (una por persona y día, como en el sistema anterior)."""
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='attendance', verbose_name="Legajo")
     date = models.DateField(verbose_name="Fecha", db_index=True)
     leave_type = models.ForeignKey(LeaveType, on_delete=models.PROTECT, null=True, blank=True, related_name='records',
                                    verbose_name="Tipo de novedad")
+    reason = models.ForeignKey(NoveltyReason, on_delete=models.PROTECT, null=True, blank=True, related_name='records',
+                               verbose_name="Motivo")
+    reason_detail = models.CharField(max_length=200, blank=True, default='', verbose_name="Detalle del motivo")
     time_in = models.TimeField(blank=True, null=True, verbose_name="Entrada")
     time_out = models.TimeField(blank=True, null=True, verbose_name="Salida")
     hours = models.CharField(max_length=8, blank=True, default='', verbose_name="Horas (hh:mm)")
@@ -537,6 +567,10 @@ class AttendanceRecord(models.Model):
         ordering = ['-date', 'employee']
         constraints = [models.UniqueConstraint(fields=['employee', 'date'], name='novedad_unica_por_dia')]
         indexes = [models.Index(fields=['leave_type', 'date'], name='novedad_tipo_fecha')]
+
+    def clean(self):
+        if self.reason_id and self.reason.requires_detail and not (self.reason_detail or '').strip():
+            raise ValidationError({'reason_detail': f'El motivo «{self.reason.name}» necesita el detalle.'})
 
     def __str__(self):
         return f"{self.date:%d/%m/%Y} · {self.leave_type or 'Novedad'}"

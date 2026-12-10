@@ -1,6 +1,8 @@
 ﻿from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 
 from .roles import ALL_ROLES, ROLE_LABELS, get_user_role
 
@@ -89,6 +91,9 @@ class ManagedUserUpdateForm(forms.ModelForm):
         if p1 or p2:
             if p1 != p2:
                 self.add_error('new_password_confirm', 'Las contraseñas no coinciden.')
-            elif len(p1) < 8:
-                self.add_error('new_password', 'La contraseña debe tener al menos 8 caracteres.')
+            elif p1:
+                try:
+                    validate_password(p1, user=self.instance)
+                except DjangoValidationError as exc:
+                    self.add_error('new_password', exc)
         return cleaned

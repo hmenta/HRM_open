@@ -4,8 +4,8 @@
 <div class="container my-4">
     <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
         <div>
-            <h2 class="mb-1">Reportes</h2>
-            <p class="text-muted mb-0">Indicadores de nómina, rotación, contratación y ausentismo</p>
+            <h2 class="mb-1">Reportes Básicos</h2>
+            <p class="text-muted mb-0">Indicadores de nómina, rotación, contrataciones y ausentismo</p>
         </div>
         <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary btn-sm">← Volver al panel</a>
     </div>
@@ -95,6 +95,7 @@
     </div>
 </div>
 
+{{ chart_data|json_script:"chart-data" }}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
 (function () {
@@ -103,13 +104,14 @@
         '#20c997', '#fd7e14', '#6610f2', '#0dcaf0', '#6c757d'
     ];
 
-    const months = {{ chart_months|safe }};
-    const activeData = {{ chart_active|safe }};
-    const inactiveData = {{ chart_inactive|safe }};
-    const areaLabels = {{ chart_area_labels|safe }};
-    const areaValues = {{ chart_area_values|safe }};
-    const recruitmentLabels = {{ chart_recruitment_labels|safe }};
-    const recruitmentValues = {{ chart_recruitment_values|safe }};
+    const chartData = JSON.parse(document.getElementById('chart-data').textContent);
+    const months = chartData.months || [];
+    const activeData = chartData.active || [];
+    const inactiveData = chartData.inactive || [];
+    const areaLabels = chartData.area_labels || [];
+    const areaValues = chartData.area_values || [];
+    const recruitmentLabels = chartData.recruitment_labels || [];
+    const recruitmentValues = chartData.recruitment_values || [];
 
     new Chart(document.getElementById('chartNominaLineas'), {
         type: 'line',

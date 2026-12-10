@@ -1,80 +1,110 @@
-# HRM_open
-Human Resourses Management for Small and Medium Businesses
+# HRM Open
 
-**Requirements:**
-    Django>=4.2,<5.0  pip install django 
-    psycopg2-binary>=2.9.0
-    python-decouple>=3.8 pip install python-decouple
-    dj-database-url>=2.1.0
-    gunicorn>=21.2.0
-    whitenoise>=6.5.0  pip install dj_database_url whitenoise
+### Sistema modular de Gestión de Recursos Humanos
 
-**How to install on local virtual enviroment for programming:**
+HRM Open es un sistema de gestión de Recursos Humanos desarrollado con Django y Python, diseñado para facilitar la administración integral del capital humano mediante una arquitectura modular, escalable y adaptable a diferentes organizaciones.
 
+El proyecto busca ofrecer una solución flexible, con un núcleo funcional de acceso libre y la posibilidad de incorporar módulos adicionales según las necesidades de cada empresa.
 
+> [!IMPORTANT]
+> **Política de desarrollo y distribución**
+>
+> HRM Open mantiene un flujo de desarrollo separado de sus modalidades
+> de instalación:
+>
+> `develop` → `main` → ramas de distribución (Linux / Windows).
+>
+> `main` contiene la versión estable del producto. Las ramas de
+> distribución reciben sus actualizaciones, pero mantienen sus propias
+> configuraciones e instaladores.
+>
+> Antes de contribuir, consultar [CONTRIBUTING.md](CONTRIBUTING.md).
 
-**How to apply changes on database: (Execute on Powershell these commands)**
-    python manage.py makemigrations employees
-    python manage.py migrate
-    python manage.py runserver
+## Objetivos del proyecto
 
+- Digitalizar y centralizar los procesos de Recursos Humanos.
+- Facilitar la administración de empleados y sus legajos.
+- Mejorar el seguimiento de ausentismo, permisos y licencias.
+- Incorporar herramientas de selección y reclutamiento.
+- Facilitar el análisis de información y la toma de decisiones.
+- Incorporar progresivamente herramientas de inteligencia artificial.
+- Permitir la evolución del sistema mediante módulos independientes.
 
-**Sistema HRM de código abierto, adaptable a escritorio y móvil, preparado para entornos locales y productivos.**
+## Funcionalidades
 
-## Requisitos Previos en Windows
-1. Tener instalado **Python 3.10+** (marcar la opción de añadir Python al PATH).
-2. (Opcional para Docker) **Docker Desktop** instalado y activo.
+El sistema se desarrolla bajo una arquitectura modular. Entre sus principales componentes se encuentran:
+
+| Módulo | Funcionalidad |
+|---|---|
+| Accesos y usuarios | Administración de usuarios y permisos |
+| Legajos | Gestión de información de empleados |
+| Ausentismo | Administración y seguimiento de novedades |
+| Permisos y licencias | Registro y gestión de certificados de ausencias |
+| Reclutamiento | Gestión de candidatos y procesos de selección |
+| Recibos de sueldo | Administración de documentación salarial |
+| Inteligencia artificial | Integración de herramientas de IA para procesos de RR. HH. |
+
+Los módulos se encuentran en diferentes etapas de desarrollo y evolución.
+
+## Tecnologías utilizadas
+
+- **Python:** lenguaje principal de desarrollo.
+- **Django:** framework web.
+- **SQLite:** base de datos predeterminada para instalaciones locales.
+- **PostgreSQL:** alternativa prevista para instalaciones empresariales.
+- **HTML, CSS y JavaScript:** interfaz de usuario.
+- **Bootstrap:** herramientas de diseño responsive.
+- **WhiteNoise:** gestión de archivos estáticos.
+- **Ollama:** integración opcional con modelos de inteligencia artificial.
+
+## Arquitectura y despliegue
+
+HRM Open está diseñado para evolucionar hacia diferentes modalidades de implementación:
+
+- Instalación local en Windows.
+- Instalación en servidores.
+- Despliegue mediante Docker.
+- Acceso desde diferentes dispositivos.
+- Arquitectura modular para facilitar la incorporación de funcionalidades.
+
+La instalación local utiliza SQLite por defecto. Las instalaciones empresariales podrán utilizar PostgreSQL y una infraestructura de servidor apropiada.
+
+## Instalación
+
+Para instalar HRM Open en una computadora con Windows, consultar:
+
+**[Guía de instalación paso a paso](README_INSTALACION.md)**
+
+La guía explica los requisitos previos, la instalación de Python, la descarga del proyecto y la puesta en marcha del sistema.
+
+## Modelo de desarrollo
+
+HRM Open busca desarrollar un modelo de software modular que permita:
+
+- Disponer de funcionalidades básicas de acceso libre.
+- Incorporar módulos adicionales.
+- Adaptar el sistema a diferentes tamaños y necesidades organizacionales.
+- Facilitar implementaciones personalizadas.
+- Evolucionar progresivamente hacia una solución integral de HRM.
+
+## Estado del proyecto
+
+HRM Open se encuentra en desarrollo activo.
+
+Las funcionalidades, los módulos y la arquitectura se amplían progresivamente.
+
+Las contribuciones, sugerencias y reportes de errores son bienvenidos.
+
+## Repositorio
+
+Código fuente:
+
+https://github.com/hmenta/HRM_open
+
+## Licencia
+
+Consultar el archivo `LICENSE` incluido en este repositorio para conocer las condiciones de uso, modificación y distribución del software.
 
 ---
 
-## Instrucciones de Instalación Local (Desarrollo con SQLite)
-
-0. **Clonar o descargar** el repositorio y abrir una terminal (PowerShell o CMD) en la carpeta HRM_Open (o donde se haya descomprimido el paquete).
-
-1. **Instalar dependencias**
-pip install -r requirements.txt
-
-2. **Crear y activar un entorno virtual (ejecutar en Powershell)**:
-   python -m venv venv
-   .\venv\Scripts\Activate.ps1
-
-   Si no se tiene instalado Django, ejecutar: pip install django en Powershell
-
-3. **Aplicar migraciones y crear superusuario**
-    python manage.py makemigrations
-    python manage.py migrate
-    python manage.py createsuperuser
-
-4. **Ejecutar servidor de desarrollo**
-    python manage.py runserver
-    Acceder desde el navegador a: http://127.0.0.1:8000/
-
-## Ejecución con Docker Compose (Producción / PostgreSQL)
-
-1. Instalar Docker Desktop y asegurarse de tenerlo abierto.
-
-2. Ejecutar el siguiente comando en la raíz:
-
-    2. 1- PowerShell
-        docker-compose up --build
-        En otra terminal, realizar las migraciones dentro del contenedor:
-
-    2. 2- PowerShell
-        docker-compose exec web python manage.py migrate
-        docker-compose exec web python manage.py createsuperuser
-        El sistema estará disponible en http://localhost:8000.
-
-## Copias de Seguridad y Restauración
-
-**SQLite (Desarrollo)**
-Backup: Copiar el archivo db.sqlite3 a una ubicación segura.
-Restauración: Sobrescribir el archivo db.sqlite3 con la copia de respaldo.
-
-## PostgreSQL (Producción / Docker)
-Backup:
-en PowerShell
-docker-compose exec db pg_dump -U hrm_user hrm_open > backup.sql
-
-Restauración:
-en PowerShell
-docker-compose exec -T db psql -U hrm_user hrm_open < backup.sql
+**HRM Open – Gestión de Recursos Humanos, tecnología y datos.**

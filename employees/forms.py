@@ -4,7 +4,22 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.db.models import Q
 from django.forms import inlineformset_factory, TextInput, ClearableFileInput
-from .models import AbsenceCertificate, AbsenceCertificateDocument, Employee, EmployeeDocument, Payslip
+
+from accounts.roles import ROLE_ADMIN, ROLE_OPERATOR, user_has_role
+from core.validators import (
+    validate_document_file,
+    validate_image_file,
+    validate_pdf_file,
+    validate_zip_file,
+)
+from .models import (
+    AbsenceCertificate,
+    AbsenceCertificateDocument,
+    Employee,
+    EmployeeDocument,
+    Payslip,
+    EmployeeFamilyMember,
+)
 
 User = get_user_model()
 
@@ -17,7 +32,8 @@ class EmployeeForm(forms.ModelForm):
         fields = [
             'employee_leg', 'dni', 'cuil', 'first_name', 'last_name', 
             'email', 'phone', 'street', 'street_number', 'floor', 
-            'apartment', 'postal_code', 'city', 'state', 'is_active', 'hire_date',
+            'apartment', 'postal_code', 'city', 'state', 
+            'education_level', 'career_or_specialization', 'is_active', 'hire_date',
             'area_rel', 'sector_rel', 'position', 'social_work_rel', 'agreement_rel',
             'termination_date', 'termination_reason_rel', 'photo', 'user',
         ]
@@ -35,6 +51,8 @@ class EmployeeForm(forms.ModelForm):
             'postal_code': forms.TextInput(attrs={'class': 'form-control'}),
             'city': forms.TextInput(attrs={'class': 'form-control'}),
             'state': forms.TextInput(attrs={'class': 'form-control'}),
+            'education_level': forms.Select(attrs={'class': 'form-select'}),
+            'career_or_specialization': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: Lic. en Administración, Tecn. en Informática, etc.'}),
             'position': forms.TextInput(attrs={'class': 'form-control'}),
             'area_rel': forms.Select(attrs={'class': 'form-select'}),
             'sector_rel': forms.Select(attrs={'class': 'form-select'}),
@@ -47,6 +65,7 @@ class EmployeeForm(forms.ModelForm):
             'is_active': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'photo': forms.ClearableFileInput(attrs={'class': 'form-control'}),
             'user': forms.Select(attrs={'class': 'form-select'}),
+            
         }
 
     def __init__(self, *args, **kwargs):
@@ -63,19 +82,54 @@ class EmployeeForm(forms.ModelForm):
         self.fields['user'].required = False
         self.fields['user'].help_text = 'Vinculá un usuario para que pueda ver sus recibos de sueldo.'
 
+    def clean_photo(self):
+        photo = self.cleaned_data.get('photo')
+        if photo:
+            validate_image_file(photo)
+        return photo
+
+
+class EmployeeDocumentForm(forms.ModelForm):
+    class Meta:
+        model = EmployeeDocument
+        fields = ['title', 'document']
+        widgets = {
+            'title': TextInput(
+                attrs={'class': 'form-control', 'placeholder': 'Ej: DNI, Título Secundario, Examen Médico'}
+            ),
+            'document': ClearableFileInput(attrs={'class': 'form-control', 'accept': '.pdf,.jpg,.jpeg,.png'}),
+        }
+
+    def clean_document(self):
+        document = self.cleaned_data.get('document')
+        if document:
+            validate_document_file(document)
+        return document
+
 
 EmployeeDocumentFormSet = inlineformset_factory(
     Employee,
     EmployeeDocument,
+    form=EmployeeDocumentForm,
     fields=['title', 'document'],
     extra=1,
     can_delete=True,
-    widgets={
-        'title': TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: DNI, Título Secundario, Examen Médico'}),
-        'document': ClearableFileInput(attrs={'class': 'form-control'}),
-    }
 )
 
+EmployeeFamilyFormSet = inlineformset_factory(
+    Employee,
+    EmployeeFamilyMember,
+    fields=['relationship', 'first_name', 'last_name', 'birth_date', 'dni'],
+    extra=0,
+    can_delete=True,
+    widgets={
+        'relationship': forms.Select(attrs={'class': 'form-select'}),
+        'first_name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Nombre'}),
+        'last_name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Apellido'}),
+        'birth_date': forms.DateInput(format='%Y-%m-%d', attrs={'class': 'form-control', 'type': 'date'}),
+        'dni': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Sin puntos o con formato estándar'}),
+    }
+)
 
 # --- FORMULARIO Y FORMSETS PARA LOS CERTIFICADOS DE AUSENCIA ---
 
@@ -91,6 +145,29 @@ class AbsenceCertificateForm(forms.ModelForm):
             'observations': forms.Textarea(attrs={'class': 'form-control', 'rows': 3, 'placeholder': 'Detalles adicionales...'}),
         }
 
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        if user and not user_has_role(user, ROLE_ADMIN, ROLE_OPERATOR):
+            emp = getattr(user, 'employee_profile', None)
+            if emp:
+                self.fields['employee'].queryset = Employee.objects.filter(pk=emp.pk)
+                self.fields['employee'].initial = emp.pk
+                self.fields['employee'].widget = forms.HiddenInput()
+            else:
+                self.fields['employee'].queryset = Employee.objects.none()
+
+    def clean_employee(self):
+        employee = self.cleaned_data.get('employee')
+        if self.user and not user_has_role(self.user, ROLE_ADMIN, ROLE_OPERATOR):
+            emp = getattr(self.user, 'employee_profile', None)
+            if not emp:
+                raise forms.ValidationError(
+                    'Tu usuario no está vinculado a un legajo. Pedile a RR.HH. que lo asocie.'
+                )
+            return emp
+        return employee
+
 
 class AbsenceDocumentForm(forms.ModelForm):
     class Meta:
@@ -99,6 +176,12 @@ class AbsenceDocumentForm(forms.ModelForm):
         widgets = {
             'file': forms.FileInput(attrs={'class': 'form-control', 'accept': '.pdf,.jpg,.jpeg,.png'}),
         }
+
+    def clean_file(self):
+        uploaded = self.cleaned_data.get('file')
+        if uploaded:
+            validate_document_file(uploaded)
+        return uploaded
 
 
 AbsenceDocumentFormSet = inlineformset_factory(
@@ -161,6 +244,12 @@ class PayslipUploadForm(forms.ModelForm):
         self.fields['month'].initial = today.month
         self.fields['file'].help_text = 'Solo PDF.'
 
+    def clean_file(self):
+        uploaded = self.cleaned_data.get('file')
+        if uploaded:
+            validate_pdf_file(uploaded)
+        return uploaded
+
 
 class PayslipBulkUploadForm(forms.Form):
     year = forms.IntegerField(
@@ -201,6 +290,21 @@ class PayslipBulkUploadForm(forms.Form):
         today = date.today()
         self.fields['year'].initial = today.year
         self.fields['month'].initial = today.month
+
+    def clean_pdf_files(self):
+        files = self.cleaned_data.get('pdf_files') or []
+        if not isinstance(files, (list, tuple)):
+            files = [files] if files else []
+        for uploaded in files:
+            if uploaded:
+                validate_pdf_file(uploaded)
+        return files
+
+    def clean_zip_file(self):
+        zip_file = self.cleaned_data.get('zip_file')
+        if zip_file:
+            validate_zip_file(zip_file)
+        return zip_file
 
     def clean(self):
         cleaned = super().clean()

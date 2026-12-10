@@ -3,15 +3,18 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Q
 from accounts.decorators import capability_required
 from accounts.roles import (
+    ROLE_ADMIN,
+    ROLE_OPERATOR,
     can_manage_absences,
     can_manage_employees,
     can_import_export_employees,
     can_view_reports,
     can_view_payslips,
     can_upload_payslips,
+    user_has_role,
 )
-from .models import Employee, Payslip
-from .forms import EmployeeForm, EmployeeDocumentFormSet
+from .models import Employee, Holiday, Payslip
+from .forms import EmployeeForm, EmployeeDocumentFormSet, EmployeeFamilyFormSet
 from .models import AbsenceCertificate, AbsenceCertificateDocument
 from .forms import (
     AbsenceCertificateForm,
@@ -20,6 +23,7 @@ from .forms import (
     PayslipBulkUploadForm,
 )
 from .payslip_matching import build_employee_lookup, iter_pdf_uploads, match_employee_for_filename
+from datetime import date, timedelta
 
 # ESPECIFICOS PARA EXPORTACION E IMPORTACION DE DATOS #
 import csv
@@ -30,6 +34,31 @@ from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.core.exceptions import PermissionDenied
 from .forms import CSVImportForm
+
+
+def _user_employee(user):
+    return getattr(user, 'employee_profile', None)
+
+
+def _is_hr_staff(user):
+    return user_has_role(user, ROLE_ADMIN, ROLE_OPERATOR)
+
+
+def _absence_queryset_for(user):
+    qs = AbsenceCertificate.objects.select_related('employee').prefetch_related('documents')
+    if _is_hr_staff(user):
+        return qs
+    emp = _user_employee(user)
+    if not emp:
+        return qs.none()
+    return qs.filter(employee=emp)
+
+
+def _can_access_absence(user, certificate):
+    if _is_hr_staff(user):
+        return True
+    emp = _user_employee(user)
+    return bool(emp and certificate.employee_id == emp.id)
 
 
 # ==========================================
@@ -46,26 +75,71 @@ def dashboard_view(request):
 # ==========================================
 # 1. VISTA DE LISTADO Y BUSCADOR DE LEGAJOS
 # ==========================================
+EMPLOYEE_SORT_FIELDS: dict[str, str] = {
+    "leg": "employee_leg",
+    "-leg": "-employee_leg",
+    "name": "last_name",
+    "-name": "-last_name",
+    "position": "position",
+    "-position": "-position",
+    "hire_date": "hire_date",
+    "-hire_date": "-hire_date",
+    "status": "is_active",
+    "-status": "-is_active",
+}
+
+EMPLOYEE_SORT_OPTIONS: list[tuple[str, str]] = [
+    ("name", "Apellido y Nombre (A-Z)"),
+    ("-name", "Apellido y Nombre (Z-A)"),
+    ("leg", "Legajo (ascendente)"),
+    ("-leg", "Legajo (descendente)"),
+    ("-hire_date", "Fecha de ingreso (recientes primero)"),
+    ("hire_date", "Fecha de ingreso (antiguas primero)"),
+    ("position", "Cargo (A-Z)"),
+    ("-position", "Cargo (Z-A)"),
+    ("-status", "Estado (Activos primero)"),
+    ("status", "Estado (Inactivos primero)"),
+]
+
+
 @capability_required(can_manage_employees)
 def employee_list_view(request):
     """
-    Muestra la lista de todos los empleados y permite filtrar 
-    según el término de búsqueda ingresado (nombre, apellido, cargo, DNI, legajo).
+    Muestra la lista de empleados con búsqueda, filtro por estado y ordenamiento seguro.
     """
-    query = request.GET.get('q', '')
-    
+    query = request.GET.get("q", "").strip()
+    status_filter = request.GET.get("status", "").strip()
+    current_sort = request.GET.get("sort", "name").strip()
+
+    employees = Employee.objects.all()
+
     if query:
-        employees = Employee.objects.filter(
+        employees = employees.filter(
             Q(first_name__icontains=query) |
             Q(last_name__icontains=query) |
             Q(position__icontains=query) |
             Q(dni__icontains=query) |
             Q(employee_leg__icontains=query)
         )
+
+    if status_filter == "active":
+        employees = employees.filter(is_active=True)
+    elif status_filter == "inactive":
+        employees = employees.filter(is_active=False)
+
+    order_field = EMPLOYEE_SORT_FIELDS.get(current_sort, "last_name")
+    if order_field in ("last_name", "-last_name"):
+        employees = employees.order_by(order_field, "first_name")
     else:
-        employees = Employee.objects.all()
-        
-    return render(request, 'employees/employee_list.html', {'employees': employees, 'query': query})
+        employees = employees.order_by(order_field, "last_name", "first_name")
+
+    return render(request, "employees/employee_list.html", {
+        "employees": employees,
+        "query": query,
+        "status_filter": status_filter,
+        "current_sort": current_sort,
+        "sort_options": EMPLOYEE_SORT_OPTIONS,
+    })
 
 
 # ==========================================
@@ -80,19 +154,24 @@ def employee_create_view(request):
     if request.method == 'POST':
         form = EmployeeForm(request.POST, request.FILES)
         formset = EmployeeDocumentFormSet(request.POST, request.FILES)
+        family_formset = EmployeeFamilyFormSet(request.POST)
         
         if form.is_valid() and formset.is_valid():
             employee = form.save()          # Guardamos primero el empleado principal
             formset.instance = employee     # Vinculamos el formset con el empleado recién creado
             formset.save()                  # Guardamos los documentos adjuntos
+            family_formset.instance = employee
+            family_formset.save()
             return redirect('employee_detail', pk=employee.pk)
     else:
         form = EmployeeForm()
         formset = EmployeeDocumentFormSet()
+        family_formset = EmployeeFamilyFormSet()
         
     return render(request, 'employees/employee_form.html', {
         'form': form, 
         'formset': formset, 
+        'family_formset': family_formset,
         'action': 'Crear'
     })
 
@@ -111,18 +190,22 @@ def employee_update_view(request, pk):
     if request.method == 'POST':
         form = EmployeeForm(request.POST, request.FILES, instance=employee)
         formset = EmployeeDocumentFormSet(request.POST, request.FILES, instance=employee)
+        family_formset = EmployeeFamilyFormSet(request.POST, instance=employee)
         
-        if form.is_valid() and formset.is_valid():
+        if form.is_valid() and formset.is_valid() and family_formset.is_valid():
             form.save()
             formset.save()
+            family_formset.save()
             return redirect('employee_detail', pk=employee.pk)
     else:
         form = EmployeeForm(instance=employee)
         formset = EmployeeDocumentFormSet(instance=employee)
+        family_formset = EmployeeFamilyFormSet(instance=employee)
         
     return render(request, 'employees/employee_form.html', {
         'form': form, 
         'formset': formset,
+        'family_formset': family_formset,
         'action': 'Editar', 
         'employee': employee
     })
@@ -144,11 +227,43 @@ def employee_detail_view(request, pk):
 # 5. VISTA GRAL. DEL PANEL DE AUSENCIAS
 # ==========================================
 
+### -------- FILTRADO DE CERTIFICADOS DE AUSENCIAS ------ ###
+
+ABSENCE_SORT_FIELDS: dict[str, str] = {
+    "created_at": "created_at",
+    "-created_at": "-created_at",
+    "employee": "employee__last_name",
+    "-employee": "-employee__last_name",
+    "reason": "reason",
+    "-reason": "-reason",
+    "start_date": "start_date",
+    "-start_date": "-start_date",
+    "end_date": "end_date",
+    "-end_date": "-end_date",
+}
+
+ABSENCE_SORT_OPTIONS: list[tuple[str, str]] = [
+    ("-created_at", "Fecha de carga (recientes primero)"),
+    ("created_at", "Fecha de carga (antiguas primero)"),
+    ("-start_date", "Inicio ausencia (recientes primero)"),
+    ("start_date", "Inicio ausencia (antiguas primero)"),
+    ("-end_date", "Fin ausencia (recientes primero)"),
+    ("end_date", "Fin ausencia (antiguas primero)"),
+    ("employee", "Empleado (A-Z)"),
+    ("-employee", "Empleado (Z-A)"),
+    ("reason", "Motivo (A-Z)"),
+    ("-reason", "Motivo (Z-A)"),
+]
+
+
 @capability_required(can_manage_absences)
 def absence_list_view(request):
-    """Panel principal de ausencias con búsqueda por Legajo (ID) o Nombre/Apellido"""
+    """Panel principal de ausencias con búsqueda por Legajo (ID) o Nombre/Apellido y ordenamiento."""
     query = request.GET.get('q', '').strip()
-    certificates = AbsenceCertificate.objects.select_related('employee').all()
+    current_sort = request.GET.get('sort', '-created_at').strip()
+
+    # Colaborador: solo sus certificados. Admin/Operador: todos.
+    certificates = _absence_queryset_for(request.user)
 
     if query:
         certificates = certificates.filter(
@@ -158,22 +273,33 @@ def absence_list_view(request):
             Q(employee__dni__icontains=query)
         )
 
+    order_field = ABSENCE_SORT_FIELDS.get(current_sort, '-created_at')
+    if order_field in ('employee__last_name', '-employee__last_name'):
+        certificates = certificates.order_by(order_field, 'employee__first_name', '-created_at')
+    else:
+        certificates = certificates.order_by(order_field, '-id')
+
     context = {
         'certificates': certificates,
         'query': query,
+        'current_sort': current_sort,
+        'sort_options': ABSENCE_SORT_OPTIONS,
     }
     return render(request, 'absences/absence_list.html', context)
 
-# Ver detalle del certificado.
-@capability_required(can_manage_absences)
-def absence_detail_view(request, pk):
-    certificate = get_object_or_404(AbsenceCertificate, pk=pk)
-    return render(request, 'absences/absence_detail.html', {'certificate': certificate})
+
 
 
 # ==========================================
 # 5. VISTA DEL PANEL DE CARGA DE CERTIFICADOS DE AUSENCIAS
 # ==========================================
+
+@capability_required(can_manage_absences)
+def absence_detail_view(request, pk):
+    certificate = get_object_or_404(AbsenceCertificate, pk=pk)
+    if not _can_access_absence(request.user, certificate):
+        raise PermissionDenied
+    return render(request, 'absences/absence_detail.html', {'certificate': certificate})
 
 '''OLD 
 # Editar el detalle.
@@ -234,8 +360,11 @@ def absence_create_view(request):
 
 @capability_required(can_manage_absences)
 def absence_create_view(request):
+    if not _is_hr_staff(request.user) and not _user_employee(request.user):
+        raise PermissionDenied('Tu usuario no está vinculado a un legajo.')
+
     if request.method == 'POST':
-        form = AbsenceCertificateForm(request.POST, request.FILES)
+        form = AbsenceCertificateForm(request.POST, request.FILES, user=request.user)
         formset = AbsenceDocumentFormSet(request.POST, request.FILES)
         if form.is_valid() and formset.is_valid():
             certificate = form.save()
@@ -248,9 +377,9 @@ def absence_create_view(request):
                 pass
             return redirect('absence_list')
     else:
-        form = AbsenceCertificateForm()
+        form = AbsenceCertificateForm(user=request.user)
         formset = AbsenceDocumentFormSet()
-        
+
     return render(request, 'absences/absence_form.html', {
         'form': form,
         'formset': formset
@@ -259,17 +388,21 @@ def absence_create_view(request):
 @capability_required(can_manage_absences)
 def absence_update_view(request, pk):
     certificate = get_object_or_404(AbsenceCertificate, pk=pk)
+    if not _can_access_absence(request.user, certificate):
+        raise PermissionDenied
     if request.method == 'POST':
-        form = AbsenceCertificateForm(request.POST, request.FILES, instance=certificate)
+        form = AbsenceCertificateForm(
+            request.POST, request.FILES, instance=certificate, user=request.user
+        )
         formset = AbsenceDocumentFormSet(request.POST, request.FILES, instance=certificate)
         if form.is_valid() and formset.is_valid():
             form.save()
             formset.save()
             return redirect('absence_detail', pk=certificate.pk)
     else:
-        form = AbsenceCertificateForm(instance=certificate)
+        form = AbsenceCertificateForm(instance=certificate, user=request.user)
         formset = AbsenceDocumentFormSet(instance=certificate)
-        
+
     return render(request, 'absences/absence_form.html', {
         'form': form,
         'formset': formset,
@@ -434,7 +567,6 @@ def _add_one_month(d):
 @capability_required(can_view_reports)
 def reports_view(request):
     """Panel de reportes: KPIs de nómina, rotación, contratación y ausentismo + gráficos."""
-    import json
     from calendar import monthrange
     from collections import defaultdict
     from datetime import date
@@ -485,7 +617,15 @@ def reports_view(request):
                     hire_days.append(delta)
     avg_time_to_hire = round(sum(hire_days) / len(hire_days), 1) if hire_days else None
 
-    # Ausentismo: días de ausencia YTD / (activos * días corridos del año) * 100
+    
+    # Ausentismo: días de ausencia YTD / (activos * días hábiles del año) * 100
+    # Cuenta días hábiles (lun-vie) transcurridos en el año hasta hoy (today).
+    
+    holidays = set(
+    Holiday.objects.filter(
+        date__gte=year_start,
+        date__lte=today,).values_list("date", flat=True)
+    )
     absences = AbsenceCertificate.objects.filter(
         start_date__lte=today,
         end_date__gte=year_start,
@@ -496,9 +636,19 @@ def reports_view(request):
         end = min(abs_cert.end_date, today)
         if end >= start:
             absence_days += (end - start).days + 1
-    days_elapsed = (today - year_start).days + 1
-    possible_days = max(active_count, 1) * days_elapsed
-    absenteeism_rate = round((absence_days / possible_days) * 100, 2)
+
+    business_days_elapsed = 0
+    current_day = year_start
+    while current_day <= today:
+        if current_day.weekday() < 5:  # 0=lunes ... 4=viernes
+            business_days_elapsed += 1
+        current_day += timedelta(days=1)
+
+    if active_count > 0 and business_days_elapsed > 0:
+        possible_days = active_count * business_days_elapsed
+        absenteeism_rate = round((absence_days / possible_days) * 100, 2)
+    else:
+        absenteeism_rate = 0.0
 
     # --- Serie mensual: activos vs inactivos (últimos 12 meses) ---
     month_names_es = [
@@ -558,13 +708,16 @@ def reports_view(request):
         'kpi_time_to_hire': avg_time_to_hire,
         'kpi_absenteeism': absenteeism_rate,
         'kpi_absence_days': absence_days,
-        'chart_months': json.dumps(month_labels, ensure_ascii=False),
-        'chart_active': json.dumps(active_series),
-        'chart_inactive': json.dumps(inactive_series),
-        'chart_area_labels': json.dumps(area_labels, ensure_ascii=False),
-        'chart_area_values': json.dumps(area_values),
-        'chart_recruitment_labels': json.dumps(recruitment_labels, ensure_ascii=False),
-        'chart_recruitment_values': json.dumps(recruitment_values),
+        # Objetos Python: el template usa json_script (evita XSS con |safe)
+        'chart_data': {
+            'months': month_labels,
+            'active': active_series,
+            'inactive': inactive_series,
+            'area_labels': area_labels,
+            'area_values': area_values,
+            'recruitment_labels': recruitment_labels,
+            'recruitment_values': recruitment_values,
+        },
     }
     return render(request, 'reports/reports.html', context)
 
@@ -572,10 +725,6 @@ def reports_view(request):
 # ==========================================
 # RECIBOS DE SUELDO
 # ==========================================
-
-def _user_employee(user):
-    return getattr(user, 'employee_profile', None)
-
 
 def _can_access_payslip(user, payslip):
     if can_upload_payslips(user):

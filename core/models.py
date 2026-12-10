@@ -59,7 +59,12 @@ class EmailSettings(models.Model):
     host = models.CharField('Servidor SMTP', max_length=255, blank=True, default='smtp.gmail.com')
     port = models.PositiveIntegerField('Puerto', default=587)
     username = models.CharField('Usuario SMTP', max_length=255, blank=True)
-    password = models.CharField('Contraseña / App Password', max_length=255, blank=True)
+    password = models.CharField(
+        'Contraseña / App Password',
+        max_length=512,
+        blank=True,
+        help_text='Se almacena cifrada en la base de datos.',
+    )
     use_tls = models.BooleanField('Usar TLS', default=True)
     use_ssl = models.BooleanField('Usar SSL', default=False)
     html_template = models.TextField(
@@ -83,7 +88,33 @@ class EmailSettings(models.Model):
     @classmethod
     def load(cls):
         obj, _ = cls.objects.get_or_create(pk=1)
+        # Migra automáticamente passwords legacy en claro → cifrado
+        try:
+            obj.ensure_password_encrypted(save=True)
+        except Exception:
+            pass
         return obj
+
+    def set_smtp_password(self, plaintext: str, save: bool = False):
+        from .crypto import encrypt_secret
+        self.password = encrypt_secret(plaintext or '')
+        if save:
+            self.save(update_fields=['password', 'updated_at'])
+
+    def get_smtp_password(self) -> str:
+        from .crypto import decrypt_secret
+        return decrypt_secret(self.password or '')
+
+    def ensure_password_encrypted(self, save: bool = True) -> bool:
+        """Migra plaintext legacy a cifrado. Devuelve True si hubo cambio."""
+        from .crypto import ENC_PREFIX, encrypt_secret
+        raw = self.password or ''
+        if not raw or raw.startswith(ENC_PREFIX):
+            return False
+        self.password = encrypt_secret(raw)
+        if save:
+            self.save(update_fields=['password', 'updated_at'])
+        return True
 
     def __str__(self):
         return 'Configuración de correo'
@@ -113,7 +144,14 @@ class ApiCredential(models.Model):
         ordering = ['-created_at']
 
     def __str__(self):
-        return f'{self.name} ({self.api_key[:12]}…)'
+        return f'{self.name} ({self.api_key_masked})'
+
+    @property
+    def api_key_masked(self) -> str:
+        key = self.api_key or ''
+        if len(key) <= 8:
+            return '****'
+        return f'{key[:4]}…{key[-4:]}'
 
     @staticmethod
     def hash_token(raw_token: str) -> str:

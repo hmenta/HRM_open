@@ -1,21 +1,26 @@
-# Usamos una imagen oficial y ligera de Python
-FROM python:3.12-slim
+﻿FROM python:3.12-slim
 
-# Directorio de trabajo dentro del contenedor
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
 WORKDIR /app
 
-# Instalamos dependencias del sistema necesarias si hiciera falta
-RUN apt-get update && apt-get install -y libpq-dev gcc
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libpq-dev gcc \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1000 appuser
 
-# Actualizamos pip e instalamos las dependencias del proyecto
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip install --no-cache-dir gunicorn==23.0.0
 
-# Copiamos todo el código del proyecto al contenedor
 COPY . .
 
-# Puerto por defecto en el que corre Django
+RUN mkdir -p /app/media /app/staticfiles \
+    && chown -R appuser:appuser /app
+
+USER appuser
+
 EXPOSE 8000
 
-# Comando por defecto para iniciar el servidor de desarrollo
-CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+CMD ["gunicorn", "hrm_open.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3"]

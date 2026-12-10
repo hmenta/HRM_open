@@ -11,12 +11,15 @@ class CompanySettingsAdmin(admin.ModelAdmin):
 @admin.register(EmailSettings)
 class EmailSettingsAdmin(admin.ModelAdmin):
     list_display = ('from_email', 'host', 'port', 'updated_at')
+    # No exponer el secreto SMTP en el admin de Django
+    exclude = ('password',)
 
 
 @admin.register(ApiCredential)
 class ApiCredentialAdmin(admin.ModelAdmin):
-    list_display = ('name', 'api_key', 'is_active', 'created_at', 'last_used_at')
-    readonly_fields = ('api_key', 'token_hash', 'token_prefix', 'created_at', 'last_used_at')
+    list_display = ('name', 'api_key_masked', 'is_active', 'created_at', 'last_used_at')
+    readonly_fields = ('api_key_masked', 'token_hash', 'token_prefix', 'created_at', 'last_used_at')
+    exclude = ('api_key',)
 
 
 @admin.register(NotificationRule)

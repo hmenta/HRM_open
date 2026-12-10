@@ -1,5 +1,17 @@
+﻿import os
+import uuid
+from datetime import date
+
 from django.conf import settings
 from django.db import models
+
+
+def cv_upload_to(instance, filename):
+    base = os.path.basename(filename or 'cv')
+    _, ext = os.path.splitext(base)
+    ext = (ext or '').lower()[:10]
+    today = date.today()
+    return f'cvs/{today.year}/{today.month:02d}/{uuid.uuid4().hex}{ext}'
 
 
 class Position(models.Model):
@@ -15,6 +27,9 @@ class Position(models.Model):
     description = models.TextField("Descripción", blank=True)
     requirements = models.TextField("Requisitos", blank=True)
     status = models.CharField("Estado", max_length=10, choices=Status.choices, default=Status.OPEN)
+    start_date = models.DateField("Fecha de inicio", null=True, blank=True)
+    closing_date = models.DateField("Fecha de cierre", null=True, blank=True)
+    vacancies = models.PositiveSmallIntegerField("Vacantes", default=1)
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, verbose_name="Responsable", on_delete=models.SET_NULL,
         null=True, blank=True, related_name="positions",
@@ -47,7 +62,7 @@ class Candidate(models.Model):
     skills = models.TextField("Habilidades", blank=True)
     education = models.TextField("Formación", blank=True)
     summary = models.TextField("Resumen profesional", blank=True)
-    cv_file = models.FileField("CV", upload_to="cvs/%Y/%m/", blank=True)
+    cv_file = models.FileField("CV", upload_to=cv_upload_to, blank=True)
     cv_text = models.TextField("Texto del CV (para búsquedas)", blank=True)
     source = models.CharField("Origen", max_length=10, choices=Source.choices, default=Source.MANUAL)
     consent_given = models.BooleanField("Consentimiento de datos", default=False)
@@ -68,10 +83,10 @@ class Application(models.Model):
     class Stage(models.TextChoices):
         NEW = "nuevo", "Nuevo"
         REVIEW = "en_revision", "En revisión"
-        INTERVIEW_1 = "entrevista_1", "Entrevista 1"
-        INTERVIEW_2 = "entrevista_2", "Entrevista 2"
+        INTERVIEW_1 = "entrevista_1", "1° Entrevista"
+        INTERVIEW_2 = "entrevista_2", "2° Entrevista"
         PSICO = "psico", "Psicotécnico"
-        MEDICAL = "medico", "Médico"
+        MEDICAL = "medico", "En Médico"
         OFFER = "oferta", "Oferta"
         HIRED = "contratado", "Contratado"
         NO_APLICA = "no_aplica", "No Aplica"
@@ -80,6 +95,7 @@ class Application(models.Model):
     candidate = models.ForeignKey(Candidate, on_delete=models.CASCADE, related_name="applications")
     position = models.ForeignKey(Position, on_delete=models.CASCADE, related_name="applications")
     stage = models.CharField("Etapa", max_length=20, choices=Stage.choices, default=Stage.NEW)
+    stage_notes = models.JSONField("Notas por etapa", default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

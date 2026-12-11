@@ -13,7 +13,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, SuspiciousFileOperation, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, OperationalError, transaction
-from django.db.models import Count, Exists, Max, OuterRef, Prefetch, Q, Sum
+from django.db.models import Count, Exists, F, Max, OuterRef, Prefetch, Q, Sum
 from django.db.models.functions import Length
 from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -25,7 +25,7 @@ from django.utils.dateparse import parse_date
 from recruitment.permissions import get_user_role
 
 from . import certificados, exportar, novedades_excel
-from .busqueda import SinTildes, palabras_de_busqueda, sin_tildes
+from .busqueda import Binario, SinTildesOrden, palabras_de_busqueda, sin_tildes
 from .forms import (AbsenceCertificateForm, CAMPOS_SENSIBLES, EmployeeDocumentFormSet, EmployeeForm, PARENTESCOS, PERMISO_SENSIBLES,
                     RehireForm, familia_formset)
 from .importer import parsear_fecha
@@ -204,18 +204,20 @@ def dashboard_view(request):
 # 1. LISTADO Y BUSCADOR DE LEGAJOS
 # ==========================================
 # Los apellidos se ordenan sin distinguir tildes ni mayúsculas (si no, «Álvarez» quedaría después de «Zárate»).
+# Los vacíos se ubican igual en SQLite y en PostgreSQL (que por defecto los ordenan al revés): las fechas vacías van
+# al final y el legajo vacío al principio. Los textos se comparan byte a byte, como hace SQLite.
 _ORDENES = {
-    'apellido': (SinTildes('last_name'), SinTildes('first_name')),
-    'legajo': (Length('employee_leg'), 'employee_leg'),
-    'ingreso': ('-hire_date', SinTildes('last_name')),
-    'egreso': ('-termination_date', SinTildes('last_name')),
+    'apellido': (SinTildesOrden('last_name'), SinTildesOrden('first_name')),
+    'legajo': (Length('employee_leg').asc(nulls_first=True), Binario('employee_leg').asc(nulls_first=True)),
+    'ingreso': (F('hire_date').desc(nulls_last=True), SinTildesOrden('last_name')),
+    'egreso': (F('termination_date').desc(nulls_last=True), SinTildesOrden('last_name')),
 }
 
 
 def _legajos_filtrados(request, consulta):
     """Aplica a `consulta` (legajos) lo que se pidió en la lista: texto, estado y orden. Devuelve (consulta, texto, estado, orden).
     Lo usan la lista y la exportación a Excel, para que el Excel traiga lo mismo que se está viendo."""
-    query = request.GET.get('q', '').strip()
+    query = request.GET.get('q', '').replace('\x00', '').strip()      # PostgreSQL rechaza NUL
     estado = request.GET.get('estado', '')
     orden = request.GET.get('orden', '') if request.GET.get('orden', '') in _ORDENES else 'apellido'
     if query:
@@ -243,7 +245,8 @@ def employee_list_view(request):
         for palabra in numeros:
             coincide |= Q(employee_leg__icontains=palabra)
         for persona, legajo in (EmploymentPeriod.objects.filter(employee_id__in=[e.pk for e in page]).filter(coincide)
-                                .exclude(employee_leg='').order_by('-hire_date').values_list('employee_id', 'employee_leg')):
+                                .exclude(employee_leg='').order_by(F('hire_date').desc(nulls_last=True))
+                                .values_list('employee_id', 'employee_leg')):
             anteriores.setdefault(persona, []).append(legajo)
     for emp in page:
         emp.legajos_anteriores = anteriores.get(emp.pk, [])
@@ -408,7 +411,7 @@ def _texto_legacy(valor):
     if isinstance(valor, bool):
         return 'Sí' if valor else 'No'
     if isinstance(valor, (dict, list)):
-        return json.dumps(valor, ensure_ascii=False)
+        return json.dumps(valor, ensure_ascii=False, sort_keys=True)     # jsonb no conserva el orden de las claves
     return str(valor)
 
 
@@ -694,7 +697,7 @@ def _sec_licencias(request, employee, filas_legacy):
 
 
 def _sec_viaticos(request, employee, filas_legacy):
-    rendiciones = list(employee.expense_reports.select_related('batch').order_by('-batch__date', '-batch__number'))
+    rendiciones = list(employee.expense_reports.select_related('batch').order_by(F('batch__date').desc(nulls_last=True), '-batch__number'))
     return {'rendiciones': rendiciones, 'total': sum((r.amount for r in rendiciones), 0)}
 
 
@@ -728,7 +731,7 @@ _SECCION_VISTAS = {
 @login_required
 def absence_list_view(request):
     """Historial de certificados con búsqueda por legajo, nombre, apellido, DNI o CUIL."""
-    query = request.GET.get('q', '').strip()
+    query = request.GET.get('q', '').replace('\x00', '').strip()
     solo = request.GET.get('ver', '')
     certificados_qs = (AbsenceCertificate.objects.select_related('employee', 'leave_type').prefetch_related('documents')
                        .order_by('-start_date', '-created_at'))
@@ -837,7 +840,7 @@ _CONDICIONES = [
 
 def _novedades_filtradas(request):
     """Aplica los filtros de la pantalla de novedades. Devuelve (consulta sin el filtro de tipo, consulta final, filtros, avisos)."""
-    filtros = {k: request.GET.get(k, '').strip() for k in ('q', 'tipo', 'motivo', 'desde', 'hasta', 'cond', 'estado')}
+    filtros = {k: request.GET.get(k, '').replace('\x00', '').strip() for k in ('q', 'tipo', 'motivo', 'desde', 'hasta', 'cond', 'estado')}
     avisos = []
     consulta = AttendanceRecord.objects.all()
     if filtros['q']:
@@ -1058,7 +1061,7 @@ def novedades_cargar_fila_view(request):
 # ==========================================
 @login_required
 def expense_list_view(request):
-    q = request.GET.get('q', '').strip()
+    q = request.GET.get('q', '').replace('\x00', '').strip()
     desde, hasta = _fecha(request.GET.get('desde')), _fecha(request.GET.get('hasta'))
     lotes = ExpenseBatch.objects.all()
     if q:
@@ -1071,7 +1074,7 @@ def expense_list_view(request):
     if hasta:
         lotes = lotes.filter(date__lte=hasta)
     suma = ExpenseReport.objects.filter(batch__in=lotes.order_by().values('pk')).aggregate(n=Count('id'), total=Sum('amount'))
-    page = _pagina(request, lotes.order_by('-date', '-number').prefetch_related(
+    page = _pagina(request, lotes.order_by(F('date').desc(nulls_last=True), '-number').prefetch_related(
         Prefetch('items', queryset=ExpenseReport.objects.select_related('employee')
                  .order_by('employee__last_name', 'employee__first_name'))), 20)
     coinciden = set()

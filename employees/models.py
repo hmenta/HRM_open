@@ -253,7 +253,7 @@ class EmploymentPeriod(models.Model):
     class Meta:
         verbose_name = "Ingreso anterior"
         verbose_name_plural = "Historial de ingresos"
-        ordering = ['employee', '-hire_date']
+        ordering = ['employee', models.F('hire_date').desc(nulls_last=True)]
 
     def __str__(self):
         desde = f"{self.hire_date:%d/%m/%Y}" if self.hire_date else "¿?"
@@ -353,7 +353,7 @@ class EmployeeDocument(models.Model):
     class Meta:
         verbose_name = "Documento del legajo"
         verbose_name_plural = "Documentos del legajo"
-        ordering = ['doc_type', '-document_date', 'title']
+        ordering = ['doc_type', models.F('document_date').desc(nulls_last=True), 'title']
 
     def __str__(self):
         return f"{self.title} - {self.employee}"
@@ -424,7 +424,7 @@ class EmployeeCertification(models.Model):
     class Meta:
         verbose_name = "Certificación"
         verbose_name_plural = "Certificaciones"
-        ordering = ['employee', '-date']
+        ordering = ['employee', models.F('date').desc(nulls_last=True)]
 
     def __str__(self):
         return self.name
@@ -456,7 +456,7 @@ class EmployeeCase(models.Model):
     class Meta:
         verbose_name = "Caso"
         verbose_name_plural = "Casos"
-        ordering = ['employee', '-opened_on']
+        ordering = ['employee', models.F('opened_on').desc(nulls_last=True)]
         constraints = [models.UniqueConstraint(fields=['employee', 'number'], name='caso_unico_por_legajo')]
 
     def __str__(self):
@@ -613,7 +613,7 @@ class PaySlip(models.Model):
     class Meta:
         verbose_name = "Recibo de sueldo"
         verbose_name_plural = "Recibos de sueldo"
-        ordering = ['employee', '-period', 'label']
+        ordering = ['employee', models.F('period').desc(nulls_last=True), 'label']
         constraints = [models.UniqueConstraint(fields=['employee', 'label'], name='recibo_unico_por_liquidacion')]
 
     def __str__(self):
@@ -660,7 +660,7 @@ class ExpenseBatch(models.Model):
     class Meta:
         verbose_name = "Lote de viáticos"
         verbose_name_plural = "Lotes de viáticos"
-        ordering = ['-date', '-number']
+        ordering = [models.F('date').desc(nulls_last=True), '-number']
 
     def __str__(self):
         return f"Lote {self.number}" + (f" · {self.detail}" if self.detail else "")
@@ -677,7 +677,7 @@ class ExpenseReport(models.Model):
     class Meta:
         verbose_name = "Rendición de viáticos"
         verbose_name_plural = "Rendiciones de viáticos"
-        ordering = ['-date_from']
+        ordering = [models.F('date_from').desc(nulls_last=True)]
         constraints = [models.UniqueConstraint(fields=['batch', 'employee'], name='rendicion_unica_por_lote')]
 
 # --- MODULO PARA GESTIONAR CERTIFICADOS DE AUSENCIAS ---

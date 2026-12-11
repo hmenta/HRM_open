@@ -11,6 +11,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
+# Por si el proyecto se copió desde Windows: un script de shell con fin de línea CRLF no corre en el contenedor.
+RUN sed -i 's/\r$//' entrypoint.sh
 
 # Los archivos estáticos (CSS, fuentes, logo) se juntan al construir la imagen.
 # La clave de este paso es solo para que Django arranque; no se usa en producción.

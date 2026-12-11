@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from operator import attrgetter
 
+from django.db.models import F
 from django.http import FileResponse
 from django.utils import timezone
 from openpyxl import Workbook
@@ -150,7 +151,7 @@ def _hojas(empleados, ve_reservados, ve_recibos, patron_reservado):
     persona = _persona(attrgetter('employee'))
     hojas.append(Hoja('Historial de ingresos',
                       EmploymentPeriod.objects.filter(employee__in=ids).select_related('employee', 'termination_reason_rel')
-                      .order_by(*de_la_persona, '-hire_date'),
+                      .order_by(*de_la_persona, F('hire_date').desc(nulls_last=True)),
                       persona + [('Nº de legajo en ese período', 14, attrgetter('employee_leg')),
                                  ('Fecha de ingreso', 14, attrgetter('hire_date')), ('Fecha de egreso', 14, attrgetter('termination_date')),
                                  ('Motivo de baja', 22, lambda o: _nombre(o.termination_reason_rel)),
@@ -172,7 +173,7 @@ def _hojas(empleados, ve_reservados, ve_recibos, patron_reservado):
                       .order_by(*de_la_persona, 'title'),
                       persona + [('Título', 34, attrgetter('title')), ('Institución', 30, attrgetter('institution'))]))
     hojas.append(Hoja('Certificaciones', EmployeeCertification.objects.filter(employee__in=ids).select_related('employee')
-                      .order_by(*de_la_persona, '-date'),
+                      .order_by(*de_la_persona, F('date').desc(nulls_last=True)),
                       persona + [('Certificación', 34, attrgetter('name')), ('Fecha', 14, attrgetter('date'))]))
     hojas.append(Hoja('Idiomas', EmployeeLanguage.objects.filter(employee__in=ids).select_related('employee')
                       .order_by(*de_la_persona, 'language'),
@@ -206,14 +207,14 @@ def _hojas(empleados, ve_reservados, ve_recibos, patron_reservado):
                           ('Usuario', 14, attrgetter('user')), ('Detalle', 60, attrgetter('detail'))]))
 
     hojas.append(Hoja('Viáticos', ExpenseReport.objects.filter(employee__in=ids).select_related('employee', 'batch')
-                      .order_by(*de_la_persona, '-date_from'),
+                      .order_by(*de_la_persona, F('date_from').desc(nulls_last=True)),
                       persona + [('Nº de lote', 9, lambda o: o.batch.number), ('Fecha del lote', 13, lambda o: o.batch.date),
                                  ('Detalle del lote', 26, lambda o: o.batch.detail), ('Desde', 12, attrgetter('date_from')),
                                  ('Hasta', 12, attrgetter('date_to')), ('Monto', 14, attrgetter('amount')),
                                  ('Detalle', 36, attrgetter('detail'))]))
 
     hojas.append(Hoja('Documentos', EmployeeDocument.objects.filter(employee__in=ids).select_related('employee')
-                      .order_by(*de_la_persona, 'doc_type', '-document_date'),
+                      .order_by(*de_la_persona, 'doc_type', F('document_date').desc(nulls_last=True)),
                       persona + [('Tipo de documento', 22, attrgetter('doc_type')), ('Título', 30, attrgetter('title')),
                                  ('Fecha del documento', 14, attrgetter('document_date')),
                                  ('Nombre original', 30, attrgetter('original_name')),
@@ -221,7 +222,7 @@ def _hojas(empleados, ve_reservados, ve_recibos, patron_reservado):
                                  ('Cargado el', 16, attrgetter('uploaded_at'))]))
     if ve_recibos:
         hojas.append(Hoja('Recibos', PaySlip.objects.filter(employee__in=ids).select_related('employee')
-                          .order_by(*de_la_persona, '-period', 'label'),
+                          .order_by(*de_la_persona, F('period').desc(nulls_last=True), 'label'),
                           persona + [('Liquidación', 28, attrgetter('label')), ('Período (mes)', 13, attrgetter('period')),
                                      ('Archivo (ruta en el servidor)', 50, lambda o: o.file.name),
                                      ('Cargado el', 16, attrgetter('uploaded_at'))]))

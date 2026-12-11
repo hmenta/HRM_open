@@ -281,6 +281,9 @@ def leer_archivo(crudo, max_filas):
         raise ErrorArchivo('Ese archivo es un Excel viejo (.xls) o está protegido con contraseña. '
                            'Guardalo como .xlsx (sin contraseña) o como CSV.')
     texto, codificacion = decodificar(crudo)
+    if '\x00' in texto:             # PostgreSQL no guarda el carácter NUL en un texto; en un CSV de verdad no debería haber
+        raise ErrorArchivo('El archivo tiene caracteres nulos (bytes 00): no parece un CSV de texto. '
+                           'Guardalo de nuevo como CSV desde el programa de donde lo exportaste.')
     delimitador = detectar_delimitador(texto)
     headers, filas = leer_csv(texto, delimitador, max_filas)
     return texto, Lectura(codificacion, delimitador, headers, filas)

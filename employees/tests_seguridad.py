@@ -8,6 +8,8 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 
+from .tests_pantallas import cerrar
+
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -25,10 +27,10 @@ class CacheDeAdjuntosTests(TestCase):
                 r = self.client.get('/media/legajos/23/licencias/cert.pdf')
                 self.assertEqual(r.status_code, 200)
                 self.assertIn('no-store', r['Cache-Control'])
-                r.close()
+                cerrar(r)
                 r = self.client.get('/media/company/logo.png')
                 self.assertIn('max-age=300', r['Cache-Control'])
-                r.close()
+                cerrar(r)
 
     def test_la_cookie_csrf_no_la_lee_javascript(self):
         self.assertTrue(settings.CSRF_COOKIE_HTTPONLY)

@@ -708,3 +708,43 @@ class LectorDeCvTests(Base):
             r = self.client.post(self.url(), follow=True)
         parse.assert_not_called()
         self.assertContains(r, "no está habilitado")
+
+
+class TextoLibreEnPostgresTests(Base):
+    """PostgreSQL rechaza NUL y los textos más largos que el campo (SQLite no): nada de eso puede dar 500 ni dejar la etapa a medias."""
+
+    def test_buscadores_con_nul(self):
+        self.entrar(self.reclutador)
+        for nombre in ("recruitment:candidate_list", "recruitment:position_list"):
+            for q in ("\x00", "ana\x00"):
+                with self.subTest(nombre=nombre, q=q):
+                    self.assertEqual(self.client.get(reverse(nombre), {"q": q}).status_code, 200)
+        r = self.client.get(reverse("recruitment:candidate_list"), {"q": "an\x00a"})
+        self.assertContains(r, "Prueba")
+
+    def test_comentario_largo_y_con_nul_se_recorta_y_limpia(self):
+        self.entrar(self.reclutador)
+        r = self.client.post(reverse("recruitment:application_move", args=[self.app.pk]),
+                             {"to_stage": "en_revision", "comment": "x" * 500 + "\x00"})
+        self.assertEqual(r.status_code, 302)
+        self.app.refresh_from_db()
+        self.assertEqual(self.app.stage, "en_revision")
+        log = StageLog.objects.get(application=self.app)
+        self.assertEqual(log.comment, "x" * 300)
+
+    def test_comentario_con_nul(self):
+        self.entrar(self.reclutador)
+        self.client.post(reverse("recruitment:application_move", args=[self.app.pk]),
+                         {"to_stage": "en_revision", "comment": "a\x00b"})
+        self.assertEqual(StageLog.objects.get(application=self.app).comment, "ab")
+
+    def test_si_falla_el_historial_la_etapa_no_se_mueve(self):
+        from unittest import mock
+        self.entrar(self.reclutador)
+        with mock.patch.object(StageLog.objects, "create", side_effect=RuntimeError("falla")):
+            with self.assertRaises(RuntimeError):
+                self.client.post(reverse("recruitment:application_move", args=[self.app.pk]), {"to_stage": "en_revision"})
+            with self.assertRaises(RuntimeError):
+                self.client.post(reverse("recruitment:update_stage_ajax", args=[self.app.pk]), {"new_stage": "en_revision"})
+        self.app.refresh_from_db()
+        self.assertEqual(self.app.stage, "nuevo")

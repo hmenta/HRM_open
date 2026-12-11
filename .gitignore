@@ -7,3 +7,4 @@ staticfiles/
 data/
 media/
 _local_demo/
+.claude/

@@ -85,12 +85,21 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'hrm_open.wsgi.application'
 
+# Base de datos: SQLite por defecto (db.sqlite3 en DATA_DIR) o la que indique DATABASE_URL, por ejemplo
+#   DATABASE_URL=postgres://usuario:clave@servidor:5432/rrhh
+# Con PostgreSQL hace falta PostgreSQL 13 o más y una base UTF8 (la búsqueda sin tildes usa normalize()). Para pasar los
+# datos de una base SQLite a PostgreSQL: python manage.py migrar_a_postgres <ruta del db.sqlite3>.
 DATABASES = {
     'default': dj_database_url.config(
         default=f"sqlite:///{(DATA_DIR / 'db.sqlite3').as_posix()}",
-        conn_max_age=600,
+        conn_max_age=config('DB_CONN_MAX_AGE', default=600, cast=int),
     )
 }
+if DATABASES['default']['ENGINE'] == 'django.db.backends.postgresql':
+    # Las conexiones se reusan hasta CONN_MAX_AGE segundos; si el servidor las cortó (reinicio, red) se detecta al
+    # empezar el pedido y se abre una nueva en vez de dar error. Si PostgreSQL no responde, no se queda esperando para siempre.
+    DATABASES['default']['CONN_HEALTH_CHECKS'] = True
+    DATABASES['default'].setdefault('OPTIONS', {}).setdefault('connect_timeout', 10)
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},

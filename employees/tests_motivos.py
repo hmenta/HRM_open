@@ -1,6 +1,8 @@
 """Pruebas del «Motivo» de las novedades: catálogo, importación CSV, listado, exportación, carga rápida y agrupación."""
 import datetime
+import unittest
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.test import Client, TestCase
@@ -114,11 +116,12 @@ class ColumnasTests(Base):
         m = importer.sugerir_mapeo(importer.TIPOS['novelties'], h)
         self.assertEqual((m['reason_detail'], m['observations'], m['reason']), ('Detalle del motivo', 'Detalle', 'Motivo'))
 
+    @unittest.skipUnless((settings.BASE_DIR / 'ejemplos' / 'novedades_ejemplo.csv').exists(),
+                         'falta la carpeta ejemplos/ (la imagen de Docker no la incluye)')
     def test_plantilla_y_ejemplo(self):
         plantilla = importer.plantilla_csv('novelties')
         self.assertTrue(plantilla.startswith('﻿Legajo;Tipo de novedad;Motivo;Desde;Hasta;Tiempo a justificar;Detalle del motivo;'
                                              'Comentario;Empleado / Persona\r\n'))
-        from django.conf import settings
         with open(settings.BASE_DIR / 'ejemplos' / 'novedades_ejemplo.csv', 'rb') as f:
             crudo = f.read()
         texto, _ = importer.decodificar(crudo)

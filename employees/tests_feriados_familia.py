@@ -7,6 +7,7 @@ import datetime
 import os
 import shutil
 import tempfile
+import unittest
 from decimal import Decimal
 from io import StringIO
 
@@ -119,6 +120,9 @@ class FeriadoModeloYComandoTests(BaseFeriados):
         with self.assertRaises(CommandError):
             self.cargar(os.path.join(tempfile.gettempdir(), 'no-existe-feriados.csv'))
 
+    @unittest.skipUnless(os.path.exists(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'ejemplos',
+                                                     'feriados_ejemplo.csv')),
+                         'falta la carpeta ejemplos/ (la imagen de Docker no la incluye)')
     def test_el_ejemplo_del_repositorio_se_carga(self):
         ruta = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'ejemplos', 'feriados_ejemplo.csv')
         self.cargar(ruta)

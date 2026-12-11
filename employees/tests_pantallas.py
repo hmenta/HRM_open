@@ -14,7 +14,8 @@ from decimal import Decimal
 
 from django.contrib.auth.models import Permission, User
 from django.core.cache import cache
-from django.db import connection
+from django.core.signals import request_finished
+from django.db import close_old_connections, connection
 from django.test import Client, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -56,6 +57,17 @@ def cliente(user):
     c = Client()
     c.force_login(user)
     return c
+
+
+def cerrar(respuesta):
+    """Cierra una respuesta de archivo sin que el «fin del pedido» cierre también la conexión a la base: el cliente de pruebas
+    evita eso solo con las respuestas comunes. En PostgreSQL esa conexión es la de la transacción de la prueba y, si se
+    cierra, todas las pruebas siguientes fallan (en SQLite en memoria cerrarla no hace nada)."""
+    request_finished.disconnect(close_old_connections)
+    try:
+        respuesta.close()
+    finally:
+        request_finished.connect(close_old_connections)
 
 
 def legajo(**extra):
@@ -226,7 +238,7 @@ class FichaConMuchosDatosTests(Base):
         cls.ana = legajo_completo()
         cls.vacaciones = LeaveType.objects.create(name='Vacaciones', code=1, color='#112233')
         cls.enfermedad = LeaveType.objects.create(name='Enfermedad', code=2, color='#aa0000')
-        cls.remoto = LeaveType.objects.create(name='Teletrabajo', code=3, color='no-es-un-color')
+        cls.remoto = LeaveType.objects.create(name='Teletrabajo', code=3, color='azul')
         tipos = [cls.vacaciones, cls.enfermedad, cls.remoto]
         inicio = datetime.date(2023, 1, 1)
         AttendanceRecord.objects.bulk_create([

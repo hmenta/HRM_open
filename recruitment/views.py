@@ -55,15 +55,16 @@ def update_stage_ajax(request, pk):
 
     if new_stage != application.stage and can_move(application.stage, new_stage):
         old_stage = application.stage
-        application.stage = new_stage
-        application.save()
-        StageLog.objects.create(
-            application=application,
-            from_stage=old_stage,
-            to_stage=new_stage,
-            changed_by=request.user,
-            comment="Movido en el tablero",
-        )
+        with transaction.atomic():      # la etapa y su historial van juntos o no va ninguno
+            application.stage = new_stage
+            application.save()
+            StageLog.objects.create(
+                application=application,
+                from_stage=old_stage,
+                to_stage=new_stage,
+                changed_by=request.user,
+                comment="Movido en el tablero",
+            )
         return JsonResponse({"status": "success", "message": "Etapa actualizada."})
     return JsonResponse({"status": "error", "message": "Transición no permitida."}, status=400)
 
@@ -91,7 +92,7 @@ def position_list(request):
         n_apps=Count("applications"),
         n_hired=Count("applications", filter=Q(applications__stage=Application.Stage.HIRED)),
     )
-    q = request.GET.get("q", "").strip()[:100]
+    q = request.GET.get("q", "").replace("\x00", "").strip()[:100]      # PostgreSQL rechaza NUL
     status = request.GET.get("status", "")
     sort = request.GET.get("sort", "")
 
@@ -178,7 +179,7 @@ def position_detail(request, pk):
 @role_required(*ALL_ROLES)
 def candidate_list(request):
     qs = Candidate.objects.all()
-    q = request.GET.get("q", "").strip()
+    q = request.GET.get("q", "").replace("\x00", "").strip()
     position = request.GET.get("position", "")
     stage = request.GET.get("stage", "")
 
@@ -451,7 +452,8 @@ def assign_candidate_position(request, pk):
 def application_move(request, pk):
     application = get_object_or_404(Application, pk=pk)
     to_stage = request.POST.get("to_stage")
-    comment = request.POST.get("comment", "").strip()
+    # Se limita al largo del campo y se quita NUL: PostgreSQL rechaza lo que SQLite dejaba pasar.
+    comment = request.POST.get("comment", "").replace("\x00", "").strip()[:StageLog._meta.get_field("comment").max_length]
 
     current_stage = str(application.stage).strip().lower()
     target_stage = str(to_stage).strip().lower()
@@ -460,16 +462,16 @@ def application_move(request, pk):
         messages.info(request, "La postulación ya está en esa etapa.")
     elif target_stage and can_move(current_stage, target_stage):
         old_stage = application.stage
-        application.stage = target_stage
-        application.save()
-
-        StageLog.objects.create(
-            application=application,
-            from_stage=old_stage,
-            to_stage=target_stage,
-            changed_by=request.user,
-            comment=comment,
-        )
+        with transaction.atomic():      # la etapa y su historial van juntos o no va ninguno
+            application.stage = target_stage
+            application.save()
+            StageLog.objects.create(
+                application=application,
+                from_stage=old_stage,
+                to_stage=target_stage,
+                changed_by=request.user,
+                comment=comment,
+            )
         messages.success(request, "¡Etapa actualizada con éxito!")
     else:
         messages.error(request, f"Transición no permitida de '{current_stage}' a '{target_stage}'.")

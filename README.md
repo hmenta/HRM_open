@@ -40,9 +40,11 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
-Abrir http://127.0.0.1:8000. La base es SQLite (`db.sqlite3`) y los archivos subidos van a `media/`, dentro de `DATA_DIR`.
+Abrir http://127.0.0.1:8000. Sin más configuración la base es SQLite (`db.sqlite3`) y los archivos subidos van a `media/`,
+dentro de `DATA_DIR`.
 
-**Pruebas:** `python manage.py test` (más de 600 pruebas). `employees/tests_js/carga_pegar.js` prueba el pegado desde Excel de la
+**Pruebas:** `python manage.py test` (más de 600 pruebas; pasan igual con SQLite y con PostgreSQL:
+`DATABASE_URL=postgres://... python manage.py test`, con un usuario que pueda crear bases). `employees/tests_js/carga_pegar.js` prueba el pegado desde Excel de la
 carga rápida con Node, si está instalado.
 
 ## Instalación con Docker
@@ -58,6 +60,33 @@ El sistema se niega a arrancar con `DEBUG` apagado si falta la clave secreta, si
 Para publicarlo debajo de una ruta (por ejemplo `/rrhh/`) se usa `URL_PREFIX`. Todas las variables están explicadas en `.env.example`.
 
 **Respaldo:** la base (`data/db.sqlite3`, por ejemplo con la API de copia de SQLite) y la carpeta `data/media/`.
+
+## Base de datos: SQLite o PostgreSQL
+
+Por defecto usa **SQLite**. Para usar **PostgreSQL** (13 o más, base UTF8) alcanza con definir `DATABASE_URL`, por ejemplo
+`DATABASE_URL=postgres://rrhh:CLAVE@servidor:5432/rrhh`. El sistema se comporta igual con las dos:
+
+- La búsqueda que ignora tildes y mayúsculas usa la función `sin_tildes()`, que en PostgreSQL crea la migración `employees.0025`
+  (el usuario de la base necesita poder crear funciones en el esquema `public`; el dueño de la base puede).
+- Fechas vacías al final y lista de legajos (apellido, legajo) comparada byte a byte, en las dos bases (migración `employees.0026`).
+  El resto de los listados (catálogos, desplegables, exportaciones) ordena **idéntico a SQLite solo si la base PostgreSQL se crea con la
+  configuración regional `C.UTF-8` del proveedor builtin** (PostgreSQL 17: `initdb --encoding=UTF8 --locale-provider=builtin
+  --builtin-locale=C.UTF-8`), que es lo recomendado. Con otra configuración regional esos listados ordenan alfabéticamente según el idioma.
+- Al arrancar, `entrypoint.sh` espera a que PostgreSQL responda antes de migrar (`DB_ESPERA_INTENTOS`, `DB_ESPERA_PAUSA`).
+- Se usa un solo proceso de gunicorn: el freno de intentos de clave vive en la memoria del proceso.
+
+**Pasar los datos de SQLite a PostgreSQL**, con el sistema detenido:
+
+1. Hacer una **copia** de `db.sqlite3` y migrarla con esta versión:
+   `DATABASE_URL=sqlite:////ruta/copia.sqlite3 python manage.py migrate`.
+2. Con `DATABASE_URL` apuntando a la base PostgreSQL nueva: `python manage.py migrate` y después
+   `python manage.py migrar_a_postgres /ruta/copia.sqlite3`.
+
+El comando revisa antes los datos (textos más largos que el máximo, caracteres nulos, fechas inválidas, referencias rotas,
+repetidos) y no copia nada si encuentra un problema. Copia todo en una sola transacción conservando los identificadores, reinicia
+las secuencias y compara fila por fila; si algo difiere, no guarda nada. Opciones: `--solo-revisar` (solo controla) y `--vaciar`
+(si el destino ya tiene datos). No copia las sesiones (hay que volver a iniciar sesión) ni los archivos de `media/`, que se copian
+aparte.
 
 ## Usuarios y permisos
 

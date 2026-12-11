@@ -14,7 +14,7 @@ from openpyxl import load_workbook
 from .busqueda import palabras_de_busqueda, sin_tildes
 from .models import (AbsenceCertificate, AttendanceRecord, CaseEntry, Employee, EmployeeCase, EmployeeDocument,
                      EmploymentPeriod, ExpenseBatch, ExpenseReport, FamilyMember, LeaveType, PaySlip)
-from .tests_pantallas import cliente, usuario
+from .tests_pantallas import cerrar, cliente, usuario
 
 
 def persona(n, nombre, apellido, **extra):
@@ -212,7 +212,7 @@ class ExportacionAExcel(TestCase):
         self.assertEqual(self.descargar(self.lector).status_code, 403)
         permitido = self.descargar(self.exporta)
         self.assertEqual(permitido.status_code, 200)
-        permitido.close()
+        cerrar(permitido)
 
     def test_el_boton_solo_lo_ve_quien_puede_exportar(self):
         self.assertNotContains(cliente(self.lector).get(reverse('employee_list')), 'Exportar a Excel')
@@ -225,7 +225,7 @@ class ExportacionAExcel(TestCase):
         self.assertEqual(r['Content-Type'], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         self.assertRegex(r['Content-Disposition'], r'^attachment; filename="legajos_\d{4}-\d{2}-\d{2}\.xlsx"$')
         self.assertIn('no-store', r['Cache-Control'])
-        r.close()
+        cerrar(r)
 
     # --- qué trae ---
     def test_hojas_y_cantidades(self):
@@ -351,3 +351,24 @@ class ExportacionAExcel(TestCase):
         titulos = [c.value for c in libro[1]]
         largo = [f for f in libro.iter_rows() if f[3].value == 'Nota'][0][titulos.index('Contacto de emergencia')].value
         self.assertLessEqual(len(largo), 32767)
+
+
+class TextoConNul(TestCase):
+    """PostgreSQL rechaza el carácter NUL en un texto (SQLite no): un ?q=%00 no puede dar error 500 en ningún buscador."""
+
+    def test_las_palabras_descartan_el_nul(self):
+        self.assertEqual(palabras_de_busqueda('ana\x00 pé\x00rez'), ['ana', 'perez'])
+        self.assertEqual(palabras_de_busqueda('\x00'), [])
+
+    def test_ningun_buscador_falla_con_nul(self):
+        c = cliente(usuario('lector_nul'))
+        for nombre in ('employee_list', 'absence_list', 'attendance_list', 'expense_list'):
+            for parametros in ({'q': '\x00'}, {'q': 'a\x00b', 'tipo': '\x00', 'motivo': '\x00', 'estado': '\x00', 'ver': '\x00'}):
+                with self.subTest(nombre=nombre, parametros=parametros):
+                    self.assertEqual(c.get(reverse(nombre), parametros).status_code, 200)
+
+    def test_un_nul_no_cambia_el_resultado(self):
+        persona(1, 'Martín', 'Gómez')
+        c = cliente(usuario('lector_nul2'))
+        r = c.get(reverse('employee_list'), {'q': 'gom\x00ez'})
+        self.assertEqual(nombres(r), ['Gómez, Martín'])

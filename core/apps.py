@@ -1,3 +1,4 @@
+"""Configuración de la app `core`: reportes de RRHH y perfiles de permisos (ver core/perfiles.py)."""
 from django.apps import AppConfig
 from django.db.models.signals import post_migrate
 
@@ -8,6 +9,7 @@ class CoreConfig(AppConfig):
     verbose_name = 'Núcleo'
 
     def ready(self):
+        """Engancha la creación automática de perfiles al final de cada `migrate` (solo para esta app, sin duplicar el aviso)."""
         post_migrate.connect(_al_migrar, sender=self, dispatch_uid='core.perfiles_al_migrar')
 
 

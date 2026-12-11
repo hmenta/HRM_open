@@ -1,6 +1,8 @@
+{# Pantalla de ingreso. La sirve accounts.views.LoginSeguro (URL login). Variables: form, next, bloqueado (minutos de espera cuando hubo demasiados intentos fallidos), portal_url. #}
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Ingresar{% endblock %}
+{# Sin menú ni encabezado: esta pantalla se ve sin sesión. #}
 {% block topbar %}{% endblock %}
 {% block main %}
 <main id="main" class="login-shell">
@@ -9,6 +11,7 @@
     <h1>Recursos <b>Humanos</b></h1>
     <p class="lead">Ingresá con tu usuario para ver los legajos.</p>
     <div class="card">
+      {# Se muestra el bloqueo por intentos fallidos o, si no, el error de credenciales (el mensaje no distingue usuario de contraseña). #}
       {% if bloqueado %}
         <div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>Hubo demasiados intentos fallidos. Esperá {{ bloqueado }} minutos y volvé a probar.</div></div>
       {% elif form.errors %}
@@ -16,6 +19,7 @@
       {% endif %}
       <form method="post" data-once>
         {% csrf_token %}
+        {# next: a dónde volver después de ingresar. #}
         <input type="hidden" name="next" value="{{ next }}">
         <div class="field">
           <label for="id_username">Usuario</label>

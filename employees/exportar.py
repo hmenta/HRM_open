@@ -37,9 +37,10 @@ _LIMITE_CELDA = 32000          # Excel no admite más de 32 767 caracteres en un
 
 @dataclass
 class Hoja:
+    """Definición de una hoja del Excel: su nombre, qué filas lleva y cómo se calcula cada columna."""
     nombre: str                                    # hasta 31 caracteres, sin [ ] : * ? / \
     consulta: object                               # QuerySet; una fila por objeto
-    columnas: list = field(default_factory=list)   # (título, ancho, función objeto -> valor)
+    columnas: list = field(default_factory=list)   # (título, ancho, función objeto -> valor); cada función recibe una fila de `consulta`
 
 
 # ------------------------------------------------------------------------------------------------
@@ -49,6 +50,7 @@ def _celda(ws, valor):
     """Valor de Python -> celda de Excel. Nunca deja que un texto se tome como fórmula ni que un carácter de control rompa el archivo."""
     if valor is None or valor == '':
         return None
+    # Según el tipo se elige el formato de celda; los valores de otros tipos (números) pasan tal cual.
     formato = None
     if isinstance(valor, bool):
         valor = 'Sí' if valor else 'No'
@@ -80,16 +82,19 @@ _TITULO_ALINEACION = Alignment(vertical='center', wrap_text=True)
 
 
 def _titulo(ws, texto):
+    """Celda de título: negrita, letra blanca sobre azul."""
     celda = WriteOnlyCell(ws, value=texto)
     celda.font, celda.fill, celda.alignment = _TITULO_FUENTE, _TITULO_RELLENO, _TITULO_ALINEACION
     return celda
 
 
 def _hora(valor):
+    """Hora como «HH:MM»; vacío si no hay."""
     return f'{valor:%H:%M}' if valor else ''
 
 
 def _nombre(objeto):
+    """Nombre de un catálogo opcional (área, obra social...) o vacío si no está asignado."""
     return objeto.name if objeto else ''
 
 
@@ -103,6 +108,8 @@ def _persona(obtener):
 
 
 def _datos_del_sistema_anterior(patron_reservado, ve_reservados):
+    """Columna con el JSON de legacy_data. Si quien exporta no ve datos reservados, se sacan las claves que coinciden con
+    `patron_reservado` (columnas viejas de sueldo, banco o salud que se guardaron ahí)."""
     def valor(empleado):
         datos = empleado.legacy_data if isinstance(empleado.legacy_data, dict) else {}
         if not ve_reservados:
@@ -112,11 +119,17 @@ def _datos_del_sistema_anterior(patron_reservado, ve_reservados):
 
 
 def _hojas(empleados, ve_reservados, ve_recibos, patron_reservado):
+    """Devuelve la lista de Hoja del libro. La primera es «Legajos»; las demás son detalle de las mismas personas.
+
+    `empleados` ya viene filtrado: las hojas de detalle usan `ids` (una subconsulta) para quedarse con las filas de esas
+    personas. Los datos reservados y los recibos solo se agregan si el usuario tiene el permiso.
+    """
     ids = empleados.order_by().values('pk')
     de_la_persona = ('employee__last_name', 'employee__first_name')
 
     legajos = empleados.select_related('area_rel', 'sector_rel', 'social_work_rel', 'agreement_rel', 'termination_reason_rel')
     if not ve_reservados:
+        # defer: ni siquiera se leen de la base los campos sensibles.
         legajos = legajos.defer(*CAMPOS_SENSIBLES)
     columnas = [
         ('Nº de legajo', 12, attrgetter('employee_leg')), ('DNI', 12, attrgetter('dni')), ('CUIL / NIF', 15, attrgetter('cuil')),
@@ -233,23 +246,27 @@ def _hojas(empleados, ve_reservados, ve_recibos, patron_reservado):
 # El libro
 # ------------------------------------------------------------------------------------------------
 def _hoja_de_datos(libro, hoja, total):
+    """Agrega al libro la hoja de datos: títulos, anchos, filtro automático y una fila por cada objeto de la consulta."""
     ws = libro.create_sheet(hoja.nombre)
     for i, (_, ancho, _) in enumerate(hoja.columnas, 1):
         ws.column_dimensions[get_column_letter(i)].width = ancho
     ws.freeze_panes = 'A2'
     ws.auto_filter.ref = f'A1:{get_column_letter(len(hoja.columnas))}{max(total, 1) + 1}'
     ws.append([_titulo(ws, titulo) for titulo, _, _ in hoja.columnas])
+    # iterator() trae las filas de a tandas para no cargar todo en memoria.
     for objeto in hoja.consulta.iterator(chunk_size=1000):
         ws.append([_celda(ws, obtener(objeto)) for _, _, obtener in hoja.columnas])
 
 
 def _hoja_de_resumen(libro, cantidades, usuario, filtros, ve_reservados, ve_recibos):
+    """Primera hoja del libro: quién y cuándo exportó, qué incluye y cuántas filas tiene cada hoja."""
     ws = libro.create_sheet('Exportación')
     ws.column_dimensions['A'].width = 36
     ws.column_dimensions['B'].width = 70
     negrita = Font(bold=True)
 
     def fila(a, b=None):
+        # Una fila «etiqueta en negrita / valor».
         celda = WriteOnlyCell(ws, value=a)
         celda.font = negrita
         ws.append([celda, _celda(ws, b)])
@@ -273,6 +290,7 @@ def armar_libro(empleados, ve_reservados, ve_recibos, usuario, filtros, patron_r
     """Arma el libro de Excel con los legajos de `empleados` (un QuerySet de Employee) y todo lo que cuelga de ellos.
     Devuelve (libro, {nombre de hoja: cantidad de filas})."""
     hojas = _hojas(empleados, ve_reservados, ve_recibos, patron_reservado)
+    # Las cantidades se calculan antes: el resumen va primero en el libro y el filtro automático necesita el total de filas.
     cantidades = {hoja.nombre: hoja.consulta.count() for hoja in hojas}
     libro = Workbook(write_only=True)
     _hoja_de_resumen(libro, cantidades, usuario, filtros, ve_reservados, ve_recibos)

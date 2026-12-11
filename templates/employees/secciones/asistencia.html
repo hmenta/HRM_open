@@ -1,3 +1,5 @@
+{# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html (variable plantilla) y su contexto lo arma _sec_asistencia. Variables: anios, anio, tipo (filtro), vista ("agrupada" o "dia"), cifras, totales (por tipo), page, sin_p, sueltos (comprobantes sin novedad), feriados. #}
+{# Se ve de a un año por vez (?anio=), filtrable por tipo (?tipo=) y en dos vistas (?vista=): agrupada junta certificados y días seguidos en una fila; "dia" muestra una fila por día. #}
 <div class="card">
   <div class="row between">
     <h2 style="margin:0">Novedades de asistencia</h2>
@@ -11,6 +13,7 @@
   </div>
 
   {% if feriados %}
+  {# Feriados activos del año: no cuentan como días hábiles al cargar certificados. #}
   <details class="anio sp">
     <summary><b>Feriados de {{ anio }}</b> <span class="badge mut">{{ feriados|length }}</span> <span class="muted small">no cuentan como días hábiles al cargar o editar certificados</span></summary>
     <div class="chips" style="margin-top:10px">{% for h in feriados %}<span class="chip" title="{{ h.name }}">{{ h.date|date:"d/m" }} · {{ h.name }}</span>{% endfor %}</div>
@@ -39,6 +42,7 @@
   </div>
 
   <div class="table-wrap sp">
+    {# La tabla cambia de columnas según la vista: agrupada (f = fila con período, días y comprobantes) o día por día (r = una novedad). #}
     <table>
       {% if vista == 'agrupada' %}
       <thead><tr><th>Fecha</th><th>Tipo</th><th>Motivo</th><th>Marcas</th><th>Comentario</th><th>Comprobantes</th></tr></thead>
@@ -83,6 +87,7 @@
   {% if page.paginator.count %}<div class="count">{{ page.paginator.count }} {% if vista == 'agrupada' %}fila{{ page.paginator.count|pluralize }} (los períodos seguidos van juntos){% else %}novedad{{ page.paginator.count|pluralize:",es" }}{% endif %}</div>{% endif %}
   {% include "partials/pager.html" %}
 
+  {# Archivos subidos para una fecha pero sin novedad asociada; solo aparecen sin filtro de tipo. #}
   {% if sueltos %}
   <h3 class="grupo">Comprobantes de {{ anio }} sin novedad asociada</h3>
   <div class="files">

@@ -1,3 +1,5 @@
+{# Importar datos, paso 4 (resultado). Viene de employees.import_views.importar_resultado (URL import_result). #}
+{# Variables: job, conteo (nuevo, actualiza, igual, omitida, error), resumen (catalogos_creados, errores_total), errores (primeras filas con error, con sus mensajes), tipo_nombre. #}
 {% extends "base.html" %}
 {% block title %}Resultado de la importación{% endblock %}
 {% block content %}
@@ -55,6 +57,7 @@
 
 <div class="actionbar">
   <a class="btn ghost" href="{% url 'import_home' %}">Importar otro archivo</a>
+  {# El botón final lleva al listado de lo que se importó, según el tipo de datos. #}
   <a class="btn" href="{% if job.kind == 'employees' %}{% url 'employee_list' %}{% elif job.kind == 'novelties' %}{% url 'attendance_list' %}{% else %}{% url 'absence_list' %}{% endif %}">Ver {{ tipo_nombre }} {% include "partials/icon.html" with name="right" %}</a>
 </div>
 {% endblock %}

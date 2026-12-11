@@ -1,6 +1,12 @@
 """Pruebas de la carga masiva de recibos: emparejamiento exacto por nombre de archivo, simulación sin efectos, aplicar
 (todo o nada), reemplazo, límites de ZIP, validación de PDF y permisos. Todos los datos son inventados.
 
+Prueban `recibos_carga.py` y sus pantallas (`recibos_views.py`) de punta a punta con el cliente de pruebas: subir PDF o ZIP,
+revisar (no se escribe nada), corregir a mano y aplicar. Dos reglas que se cuidan especialmente: el emparejamiento solo
+acepta coincidencias EXACTAS (nunca por subcadena ni por números sueltos, para no asignar un recibo a la persona
+equivocada) y aplicar es todo o nada (si algo falla no queda ningún recibo ni archivo huérfano). Cada prueba usa carpetas
+temporales propias para media y para la carpeta de subidas.
+
 Correr:  DEBUG=True python manage.py test employees.tests_recibos_carga
 """
 import datetime
@@ -25,10 +31,12 @@ PDF = b'%PDF-1.4 recibo de prueba'
 
 
 def pdf(texto=''):
+    """Bytes de un PDF mínimo válido para las pruebas; `texto` lo hace distinto de otro."""
     return PDF + texto.encode()
 
 
 def usuario(nombre, *permisos, superusuario=False):
+    """Usuario con solo esos permisos (por `codename`)."""
     u = User.objects.create_user(nombre, password=CLAVE, is_superuser=superusuario)
     for codigo in permisos:
         u.user_permissions.add(Permission.objects.get(codename=codigo))
@@ -36,11 +44,13 @@ def usuario(nombre, *permisos, superusuario=False):
 
 
 def persona(leg, dni, cuil, nombre='Ana', apellido='Pérez', **extra):
+    """Crea un legajo con esos identificadores (los que usa el emparejador)."""
     return Employee.objects.create(first_name=nombre, last_name=apellido, employee_leg=leg, dni=dni, cuil=cuil,
                                    email=f'{leg}@x.com', hire_date=datetime.date(2022, 3, 1), **extra)
 
 
 def zip_con(entradas):
+    """Un ZIP en memoria con `entradas` = [(nombre, bytes)], listo para subir."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
         for nombre, datos in entradas:
@@ -49,10 +59,14 @@ def zip_con(entradas):
 
 
 def subido(nombre, datos=PDF):
+    """Un PDF listo para subir con ese nombre (el nombre es lo que el emparejador lee)."""
     return SimpleUploadedFile(nombre, datos, content_type='application/pdf')
 
 
 class Base(TestCase):
+    """Tres personas y un usuario que puede cargar recibos (permisos de agregar y ver). Cada prueba tiene su media y su carpeta
+    de subidas temporales."""
+
     @classmethod
     def setUpTestData(cls):
         cls.ana = persona('101', '30111222', '27-30111222-4')
@@ -72,16 +86,19 @@ class Base(TestCase):
         self.c.force_login(self.carga)
 
     def subir(self, archivos, anio=2026, mes=11, etiqueta='', reemplazar=False, cliente=None):
+        """Sube archivos por la pantalla de carga (por defecto, noviembre 2026) y devuelve la respuesta."""
         datos = {'year': anio, 'month': mes, 'label': etiqueta, 'archivos': archivos}
         if reemplazar:
             datos['replace'] = '1'
         return (cliente or self.c).post(reverse('payslip_load_upload'), datos)
 
     def tanda_de(self, respuesta):
+        """La tanda creada por una subida exitosa (la respuesta redirige a su pantalla de revisión)."""
         self.assertEqual(respuesta.status_code, 302, getattr(respuesta, 'content', b'')[:500])
         return PayslipBatch.objects.get(pk=respuesta.url.split('/')[-3])
 
     def archivo_viejo(self, empleado, label, periodo, nombre='viejo.pdf'):
+        """Deja un recibo ya cargado (con su archivo en disco). Devuelve (el PaySlip, la ruta del archivo)."""
         ruta = f'legajos/{empleado.employee_leg}/recibos/{periodo.year}/{nombre}'
         destino = os.path.join(self.media, *ruta.split('/'))
         os.makedirs(os.path.dirname(destino), exist_ok=True)
@@ -90,6 +107,7 @@ class Base(TestCase):
         return PaySlip.objects.create(employee=empleado, label=label, period=periodo, file=ruta), destino
 
     def huella(self):
+        """Foto de todos los recibos de la base, para comprobar que una operación no cambió nada."""
         return sorted(PaySlip.objects.values_list('pk', 'employee_id', 'label', 'period', 'file', 'uploaded_by_id'))
 
 
@@ -97,11 +115,14 @@ class Base(TestCase):
 # Emparejamiento por el nombre del archivo
 # =========================================================================
 class EmparejadorTests(Base):
+    """`emparejar`: a qué persona corresponde un nombre de archivo, y cuándo NO tiene que asignar nada."""
+
     def setUp(self):
         super().setUp()
         self.padron = recibos_carga.Padron()
 
     def r(self, nombre):
+        """Atajo: el resultado de emparejar ese nombre con el padrón de las personas de prueba."""
         return recibos_carga.emparejar(nombre, self.padron)
 
     def test_dni_sin_y_con_puntos(self):
@@ -189,6 +210,8 @@ class EmparejadorTests(Base):
 # Subir y revisar: no se guarda ningún recibo
 # =========================================================================
 class SimulacionTests(Base):
+    """Subir y revisar: no crea recibos ni toca media; estados, correcciones a mano, acceso a la tanda y limpieza."""
+
     def test_subir_y_revisar_no_crea_recibos_ni_toca_media(self):
         existente, _ruta = self.archivo_viejo(self.ana, 'Sueldo octubre 2026', datetime.date(2026, 10, 1))
         antes = self.huella()
@@ -289,7 +312,10 @@ class SimulacionTests(Base):
 # Aplicar
 # =========================================================================
 class AplicarTests(Base):
+    """Aplicar una tanda: crea o reemplaza los recibos, todo o nada, y nunca duplica."""
+
     def aplicar(self, tanda):
+        """Aplica la tanda por la pantalla, ejecutando los `on_commit` (si no, la limpieza posterior no corre en las pruebas)."""
         with self.captureOnCommitCallbacks(execute=True):
             return self.c.post(reverse('payslip_load_apply', args=[tanda.pk]))
 
@@ -359,6 +385,7 @@ class AplicarTests(Base):
         self.assertTrue(os.path.isfile(ruta_vieja))
 
     def test_si_falla_no_queda_nada_y_el_viejo_se_conserva(self):
+        # Se hace fallar el SEGUNDO guardado: el primero ya se escribió y tiene que deshacerse (base y disco).
         viejo, ruta_vieja = self.archivo_viejo(self.beto, 'Sueldo noviembre 2026', datetime.date(2026, 11, 1))
         tanda = self.tanda_de(self.subir([subido('30111222.pdf'), subido('leg102.pdf')], reemplazar=True))
         original = PaySlip.save
@@ -414,6 +441,8 @@ class AplicarTests(Base):
 # ZIP y archivos: límites y validación
 # =========================================================================
 class ArchivosTests(Base):
+    """Lo que se sube: ZIP con basura, límites de tamaño y cantidad, PDF falsos, y reconocimiento de sueldo y aguinaldo."""
+
     def test_zip_con_carpetas_y_basura(self):
         z = zip_con([('2026-11/30111222.pdf', PDF), ('2026-11/', b''), ('__MACOSX/._30111222.pdf', PDF), ('.oculto.pdf', PDF),
                      ('../../fuera/28444555.pdf', PDF), ('/abs/28444555.pdf', PDF), ('C:/x/28444555.pdf', PDF),
@@ -577,6 +606,8 @@ class ArchivosTests(Base):
 # Permisos
 # =========================================================================
 class PermisosTests(Base):
+    """Quién puede usar la carga: hacen falta los dos permisos (agregar y ver recibos)."""
+
     URLS = ['payslip_load_home']
 
     def test_sin_sesion_va_al_login(self):
@@ -633,7 +664,10 @@ class PermisosTests(Base):
 # Correcciones de la auditoría final
 # =========================================================================
 class AuditoriaRecibosTests(Base):
+    """Casos que salieron de la auditoría final: fallos al limpiar, mismo nombre en otro período y ZIP dañados."""
+
     def aplicar(self, tanda):
+        """Igual que en `AplicarTests`: aplica ejecutando los `on_commit`."""
         with self.captureOnCommitCallbacks(execute=True):
             return self.c.post(reverse('payslip_load_apply', args=[tanda.pk]))
 

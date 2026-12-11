@@ -1,1 +1,1 @@
-<div><dt>{{ label }}</dt><dd>{% if valor or valor == 0 %}{{ valor }}{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+{# Par etiqueta/valor de una ficha (dt/dd). Parámetros: label y valor; si el valor está vacío muestra una raya (el 0 sí se muestra). #}<div><dt>{{ label }}</dt><dd>{% if valor or valor == 0 %}{{ valor }}{% else %}<span class="muted">—</span>{% endif %}</dd></div>

@@ -1,10 +1,13 @@
+{# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html (variable plantilla) y su contexto lo arma _sec_ingresos. Variables: periodos (ingresos anteriores, con duracion), antiguedad, antiguedad_total, puede_reingresar (baja registrada y permiso employees.change_employee). #}
 <div class="card">
   <div class="row between">
     <h2 style="margin:0">Historial de ingresos</h2>
+    {# El botón de reingreso solo aparece si el legajo está de baja y el usuario puede modificar legajos. #}
     {% if puede_reingresar %}<a class="btn ghost sm" href="{% url 'employee_rehire' employee.pk %}">{% include "partials/icon.html" with name="plus" %}Registrar reingreso</a>{% endif %}
   </div>
   <p class="muted small" style="margin-top:8px">Cada vez que la persona ingresa a la empresa. Si vuelve después de una baja, se registra el reingreso: el ingreso que terminó queda guardado acá y el legajo se reactiva.{% if antiguedad_total %} Antigüedad sumando todos los ingresos: <b>{{ antiguedad_total }}</b>.{% endif %}</p>
 
+  {# Ingreso actual: son los datos del propio legajo. Los anteriores se archivan en el historial al registrar un reingreso. #}
   <h3 class="grupo">Ingreso actual</h3>
   <dl class="dl">
     {% include "partials/dato.html" with label="Legajo" valor=employee.employee_leg %}

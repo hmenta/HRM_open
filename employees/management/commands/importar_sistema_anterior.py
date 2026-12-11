@@ -8,6 +8,9 @@ En el servidor (dentro del contenedor):
 - Se puede correr varias veces: no duplica (actualiza lo que cambió y deja igual lo demás).
 - --simular hace todo dentro de una transacción que se deshace al final y no escribe archivos.
 - Al final muestra el informe por tabla de origen y lo guarda como JSON en <DATA_DIR>/informes/.
+
+Este comando es solo la cáscara: valida las carpetas, arma el `Importador` (employees/legado/importador.py), imprime el
+informe y lo guarda. Toda la lógica de la migración está en el paquete employees.legado.
 """
 import time
 from pathlib import Path
@@ -20,6 +23,7 @@ from employees.legado.importador import Importador
 
 
 def _tamano(n):
+    """Bytes a texto legible (B, KB, MB, GB)."""
     for unidad in ('B', 'KB', 'MB', 'GB'):
         if n < 1024 or unidad == 'GB':
             return f'{n:.1f} {unidad}' if unidad != 'B' else f'{n} B'
@@ -31,6 +35,7 @@ class Command(BaseCommand):
     help = 'Importa el sistema de RRHH anterior desde la exportación (legado.sqlite3 + archivos).'
 
     def add_arguments(self, parser):
+        """Define la carpeta de la exportación y las opciones (--convertidos, --simular, --sin-archivos, --informe)."""
         parser.add_argument('carpeta', help='Carpeta de la exportación (la que tiene legado.sqlite3).')
         parser.add_argument('--convertidos', help='Carpeta con los TIFF pasados a PDF (salida de deploy/preparar_legado.py).')
         parser.add_argument('--simular', action='store_true', help='Hace todo y lo deshace al final (no escribe archivos).')
@@ -39,6 +44,10 @@ class Command(BaseCommand):
         parser.add_argument('--informe', help='Dónde guardar el informe JSON (por defecto <DATA_DIR>/informes/).')
 
     def handle(self, *args, **opciones):
+        """Valida las carpetas, corre el importador y muestra el informe (por tabla, archivos, reingresos, recibos y avisos).
+
+        Si alguna tabla no cuadra (origen distinto de la suma de creadas+actualizadas+iguales+usadas+salteadas) lo marca con una advertencia.
+        """
         carpeta = Path(opciones['carpeta'])
         if not (carpeta / 'legado.sqlite3').is_file():
             raise CommandError(f'No encuentro {carpeta / "legado.sqlite3"}.')
@@ -79,6 +88,7 @@ class Command(BaseCommand):
         if opciones.get('informe'):
             ruta = Path(opciones['informe'])
         else:
+            # Informe por defecto: <carpeta de datos>/informes/sistema-anterior-<fecha>.json (hermana de MEDIA_ROOT).
             sello = informe.inicio.strftime('%Y%m%d-%H%M%S')
             ruta = Path(settings.MEDIA_ROOT).parent / 'informes' / \
                 f'sistema-anterior-{sello}{"-simulacion" if simular else ""}.json'

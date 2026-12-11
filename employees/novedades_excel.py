@@ -34,6 +34,7 @@ _NEGRITA = Font(bold=True)
 
 
 def _lista(ws, columna, titulo, nombres):
+    """Escribe una lista de valores (título en la fila 1) en una columna de la hoja auxiliar «Listas»; alimenta los desplegables."""
     ws.cell(row=1, column=columna, value=titulo).font = _NEGRITA
     for i, nombre in enumerate(nombres, 2):
         celda = ws.cell(row=i, column=columna, value=nombre)
@@ -43,6 +44,8 @@ def _lista(ws, columna, titulo, nombres):
 def plantilla_xlsx():
     """El libro de la plantilla (bytes). La hoja «Novedades» queda con los títulos solamente: los ejemplos están en «Instrucciones»
     (así, si alguien no los borra, no se importan por error)."""
+    # Hoja «Novedades» (títulos con formato por columna) + hoja oculta «Listas» (opciones de los desplegables)
+    # + hoja «Instrucciones» (ayuda por columna y ejemplos).
     libro = Workbook()
     ws = libro.active
     ws.title = 'Novedades'
@@ -63,6 +66,7 @@ def plantilla_xlsx():
     _lista(listas, 1, 'Tipos de novedad', tipos)
     _lista(listas, 2, 'Motivos', motivos)
     listas.sheet_state = 'hidden'
+    # Letra de columna de cada campo, para aplicar la validación (desplegable) a la columna correcta.
     letras = {c.clave: get_column_letter(i) for i, c in enumerate(COLUMNAS_NOVEDADES, 1)}
     for clave, columna, cantidad in (('novelty', 'A', len(tipos)), ('reason', 'B', len(motivos))):
         # el rango va sin «=»: así lo guarda Excel (con «=» delante, Excel avisa que el archivo tiene problemas)
@@ -71,6 +75,7 @@ def plantilla_xlsx():
                                     errorTitle='Valor fuera de la lista',
                                     error='Ese valor no está en la lista. Si lo dejás, el importador lo crea (tipos) o lo carga como '
                                           'detalle del motivo que pide detalle (motivos), según las opciones que elijas al importar.')
+        # errorStyle='warning': avisa pero deja escribir otro valor (el importador sabe qué hacer con los que no están).
         validacion.add(f'{letras[clave]}2:{letras[clave]}{_FILAS_LISTA}')
         ws.add_data_validation(validacion)
 
@@ -125,6 +130,11 @@ def separar_tiempo(comentario):
 
 
 def _fila(r, tipo, tiempo='', con_motivo=True, comentario=None):
+    """Una fila del Excel (en el orden de COLUMNAS_NOVEDADES) para la novedad `r`.
+
+    `tipo` es el nombre del tipo, o «Entrada»/«Salida» para las filas de horario; en esas el motivo y el comentario
+    van vacíos (`con_motivo=False`) porque pertenecen a la fila principal del día.
+    """
     e = r.employee
     if comentario is None:
         comentario = r.comments if con_motivo else ''
@@ -137,6 +147,7 @@ def filas_novedades(consulta):
     consulta = (consulta.select_related('employee', 'leave_type', 'reason')
                 .order_by('date', 'employee__last_name', 'employee__first_name', 'pk'))
     for r in consulta.iterator(chunk_size=2000):
+        # El importador junta las filas «Entrada»/«Salida» con la novedad del mismo día, por eso se exportan aparte.
         marcas = [(n, h) for n, h in (('Entrada', r.time_in), ('Salida', r.time_out)) if h]
         if r.leave_type_id:
             tiempo, resto = separar_tiempo(r.comments)
@@ -144,6 +155,7 @@ def filas_novedades(consulta):
             for nombre, hora in marcas:
                 yield _fila(r, nombre, f'{hora:%H:%M}', con_motivo=False)
         else:
+            # Sin tipo: solo se exporta si tiene horarios; el motivo y el detalle van en la primera fila nada más.
             for i, (nombre, hora) in enumerate(marcas):
                 yield _fila(r, nombre, f'{hora:%H:%M}', con_motivo=(i == 0))
 
@@ -155,6 +167,7 @@ def exportar_xlsx(consulta):
     for i, campo in enumerate(COLUMNAS_NOVEDADES, 1):
         ws.column_dimensions[get_column_letter(i)].width = _ANCHOS.get(campo.clave, 20)
     ws.freeze_panes = 'A2'
+    # Libro en modo «solo escritura» (streaming): las columnas y filas fijas se definen antes de agregar filas.
     ws.append([exportar._titulo(ws, c.etiqueta) for c in COLUMNAS_NOVEDADES])
     for fila in filas_novedades(consulta):
         ws.append([exportar._celda(ws, v) for v in fila])

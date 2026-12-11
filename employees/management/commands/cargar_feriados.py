@@ -15,7 +15,12 @@ from employees.models import Holiday
 
 
 def _leer(ruta):
+    """Lee el CSV y devuelve la lista de filas (cada una, lista de celdas).
+
+    Acepta UTF-8 (con o sin BOM) o cp1252 (Excel en castellano), y detecta el separador (; , o tab) mirando el principio del archivo.
+    """
     with open(ruta, 'rb') as f:
+        # Se lee un byte de más para detectar archivos de más de 5 MB sin cargarlos enteros.
         crudo = f.read(5 * 1024 * 1024 + 1)
     if len(crudo) > 5 * 1024 * 1024:
         raise CommandError('El archivo es demasiado grande para ser una lista de feriados.')
@@ -29,6 +34,7 @@ def _leer(ruta):
 
 
 class Command(BaseCommand):
+    """Carga o actualiza feriados desde un CSV. Todo o nada: si una línea está mal no se guarda ninguno."""
     help = 'Carga feriados desde un CSV (fecha;nombre). Idempotente. Con --simular no guarda nada.'
 
     def add_arguments(self, parser):
@@ -36,11 +42,13 @@ class Command(BaseCommand):
         parser.add_argument('--simular', action='store_true', help='Muestra qué haría sin guardar nada.')
 
     def handle(self, *args, archivo, simular=False, **opciones):
+        """Valida todas las líneas primero (fecha, nombre, largo, fechas repetidas) y recién después guarda, en una transacción."""
         try:
             filas = _leer(archivo)
         except OSError as e:
             raise CommandError(f'No se pudo leer {archivo}: {e.strerror or e}')
         nuevos, actualizados, iguales, problemas, vistos = [], [], 0, [], {}
+        # Primera pasada: solo validar y juntar {fecha: nombre}; todavía no se toca la base.
         for nro, fila in enumerate(filas, 1):
             celdas = [c.strip() for c in fila]
             if not any(celdas):
@@ -66,6 +74,7 @@ class Command(BaseCommand):
         if problemas:
             raise CommandError('No se guardó nada. Corregí estas líneas:\n  ' + '\n  '.join(problemas[:50]) +
                                (f'\n  ... y {len(problemas) - 50} más.' if len(problemas) > 50 else ''))
+        # Segunda pasada: crear los nuevos, actualizar el nombre de los que cambiaron y contar los iguales.
         with transaction.atomic():
             existentes = {h.date: h for h in Holiday.objects.filter(date__in=list(vistos))}
             for fecha, nombre in sorted(vistos.items()):
@@ -80,6 +89,7 @@ class Command(BaseCommand):
                 else:
                     iguales += 1
             if simular:
+                # Simulación: se hace todo y se deshace al final, así los conteos son los reales.
                 transaction.set_rollback(True)
         self.stdout.write(('SIMULACIÓN (no se guardó nada): ' if simular else 'Listo: ') +
                           f'{len(nuevos)} nuevos, {len(actualizados)} con el nombre actualizado, {iguales} sin cambios.')

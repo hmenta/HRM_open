@@ -1,6 +1,8 @@
+"""Modelos de `core`: datos de la empresa y el permiso de reportes (sin tabla)."""
 from django.db import models
 
 class CompanySettings(models.Model):
+    """Datos básicos de la empresa (nombre, CUIT, domicilio). Se usa como una sola fila."""
     name = models.CharField(max_length=150, default="Empresa Demostración S.A.")
     tax_id = models.CharField(max_length=50, blank=True, null=True)
     address = models.TextField(blank=True, null=True)

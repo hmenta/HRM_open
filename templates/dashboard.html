@@ -1,3 +1,5 @@
+{# Pantalla de inicio (panel). Viene de employees.views.dashboard_view (URL dashboard, raíz del sitio). #}
+{# Variables: activos, bajas, total, ingresos_anio, egresos_anio, anio, novedades_mes, faltas_mes, tardes_mes, ausencias_mes, mes_nombre, rango_mes (query string de fechas), ultima_novedad, viaticos_lotes, por_tipo (nombre, color, n, ancho en %), cumples (personal activo que cumple años este mes), rec_acceso. #}
 {% extends "base.html" %}
 {% block title %}Inicio{% endblock %}
 {% block content %}
@@ -8,6 +10,7 @@
   </div>
 </div>
 
+{# Cifras rápidas: las que son enlaces llevan al listado ya filtrado (estado, rango del mes, condición). #}
 <div class="tiles">
   <a class="tile ok" href="{% url 'employee_list' %}?estado=activos"><b>{{ activos }}</b><span>legajos activos</span></a>
   <a class="tile" href="{% url 'employee_list' %}?estado=bajas"><b>{{ bajas }}</b><span>bajas · {{ total }} en total</span></a>
@@ -20,6 +23,7 @@
 </div>
 {% if ultima_novedad %}<p class="muted small" style="margin-top:-4px">Última novedad de asistencia cargada: {{ ultima_novedad|date:"d/m/Y" }}.</p>{% endif %}
 
+{# Tarjetas de módulos. Reclutamiento, Reportes, Importar y Cargar recibos solo aparecen si el usuario tiene el acceso o permiso correspondiente. #}
 <div class="mods sp">
   <a class="mod" href="{% url 'employee_list' %}">
     <svg class="bg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -73,6 +77,7 @@
     <span class="go">Importar un CSV {% include "partials/icon.html" with name="right" %}</span>
   </a>
   {% endif %}
+  {# Cargar recibos pide dos permisos a la vez: employees.add_payslip y employees.view_payslips. #}
   {% if perms.employees.add_payslip and perms.employees.view_payslips %}
   <a class="mod b" href="{% url 'payslip_load_home' %}">
     <svg class="bg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2v20l3-2 3 2 3-2 3 2 3-2 1 .7V2l-1 .7-3-2-3 2-3-2-3 2z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
@@ -83,6 +88,7 @@
   {% endif %}
 </div>
 
+{# Barras por tipo de novedad del mes (el ancho es un porcentaje que calcula la vista) y cumpleaños del mes. #}
 <div class="grid c2 sp">
   <div class="card">
     <h2>Novedades de {{ mes_nombre }} por tipo</h2>

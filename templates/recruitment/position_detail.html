@@ -1,3 +1,5 @@
+{# Detalle de una búsqueda laboral. Viene de recruitment.views.position_detail (URL recruitment:position_detail). #}
+{# Variables: position, columns (postulaciones por etapa), hired (contratados) y cupo_completo (ya hay tantos contratados como vacantes). #}
 {% extends "base.html" %}
 {% block title %}{{ position.title }}{% endblock %}
 {% block content %}
@@ -23,6 +25,7 @@
 </div>
 {% endif %}
 <h2 class="section-t">Flujo de selección</h2>
+{# Flujo de selección en solo lectura: las postulaciones se mueven desde el tablero o la ficha del postulante. #}
 <div class="rec-cols">
   {% for value, label, apps in columns %}
   <div class="card rec-col">
@@ -35,5 +38,6 @@
   </div>
   {% endfor %}
 </div>
+{# Estilos de la grilla de etapas, solo de esta pantalla. #}
 <style>.rec-col,.rec-col+.rec-col{margin-top:0}.rec-cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}.rec-col h2{font-size:15px;display:flex;justify-content:space-between;gap:8px}</style>
 {% endblock %}

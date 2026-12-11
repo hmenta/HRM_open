@@ -1,6 +1,11 @@
 """Pruebas de las pantallas del legajo migrado: ficha por secciones, permisos de datos reservados y recibos,
 archivos subidos, novedades, viáticos, listado, formulario, reingreso y administración.
 
+Lo más importante que se cuida acá es la PRIVACIDAD: quien no tiene los permisos «datos reservados» (`view_sensitive`) o
+«recibos» (`view_payslips`) no tiene que ver ese contenido en ninguna pantalla, ni leerlo de la base, ni alcanzar los archivos
+por la dirección de `/media/`. También se prueba que las pantallas carguen con pocas consultas aunque el legajo tenga
+cientos de filas.
+
 Correr:  python manage.py test employees.tests_pantallas      (con DEBUG=True o SECRET_KEY definido en el entorno)
 Todos los datos son inventados.
 """
@@ -37,6 +42,8 @@ def tearDownModule():
     shutil.rmtree(MEDIA, ignore_errors=True)
 
 
+# Ayudantes: `archivo` crea un archivo real en la media de prueba, `usuario`/`cliente` arman usuarios con permisos
+# y sesión, `legajo` crea una persona y `legajo_completo` una con todos los datos.
 def archivo(relativa, contenido=b'%PDF-1.4 prueba'):
     """Crea un archivo de verdad dentro de la carpeta de media de las pruebas."""
     ruta = os.path.join(MEDIA, *relativa.split('/'))
@@ -47,6 +54,7 @@ def archivo(relativa, contenido=b'%PDF-1.4 prueba'):
 
 
 def usuario(nombre, *permisos, staff=False):
+    """Usuario con solo esos permisos (por `codename`, p. ej. 'view_sensitive')."""
     u = User.objects.create_user(nombre, password=CLAVE, is_staff=staff)
     for codigo in permisos:
         u.user_permissions.add(Permission.objects.get(codename=codigo))
@@ -54,6 +62,7 @@ def usuario(nombre, *permisos, staff=False):
 
 
 def cliente(user):
+    """Cliente de pruebas con la sesión de `user` ya iniciada."""
     c = Client()
     c.force_login(user)
     return c
@@ -71,6 +80,7 @@ def cerrar(respuesta):
 
 
 def legajo(**extra):
+    """Crea un legajo con datos mínimos válidos (Ana Pérez, legajo 101); `extra` pisa cualquier campo."""
     datos = {'first_name': 'Ana', 'last_name': 'Pérez', 'email': 'ana@x.com', 'position': 'Técnica',
              'hire_date': datetime.date(2022, 3, 1), 'employee_leg': '101', 'dni': '30111222', 'cuil': '27-30111222-4'}
     datos.update(extra)
@@ -78,6 +88,9 @@ def legajo(**extra):
 
 
 class Base(TestCase):
+    """Base de las pruebas: carpeta de media temporal y cuatro usuarios con distintos permisos
+    (sin ninguno, solo reservados, solo recibos y todo). Los datos son inventados."""
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -96,6 +109,7 @@ class Base(TestCase):
         cache.clear()
 
     def ficha(self, user, emp, seccion=None, **parametros):
+        """Pide al servidor una sección de la ficha de `emp` como `user`."""
         url = (reverse('employee_detail', args=[emp.pk]) if seccion in (None, 'resumen')
                else reverse('employee_section', args=[emp.pk, seccion]))
         return cliente(user).get(url, parametros)
@@ -127,6 +141,8 @@ def legajo_completo():
 # FICHA: secciones y permisos
 # =========================================================================
 class FichaTests(Base):
+    """Cada sección de la ficha y, sobre todo, que lo reservado y los recibos solo los vea quien tiene permiso."""
+
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
@@ -147,6 +163,7 @@ class FichaTests(Base):
         self.assertEqual(self.ficha(self.lector, self.ana, 'recibos').status_code, 403)
 
     def test_los_datos_reservados_ni_se_leen_de_la_base_sin_permiso(self):
+        # No alcanza con esconderlos en el HTML: las consultas SQL ni siquiera deben pedir esas columnas.
         with CaptureQueriesContext(connection) as consultas:
             self.ficha(self.lector, self.ana, 'resumen')
         sql = ' '.join(c['sql'] for c in consultas)
@@ -230,7 +247,8 @@ class FichaTests(Base):
 
 
 class FichaConMuchosDatosTests(Base):
-    """Un legajo con el volumen real (cientos de novedades y recibos): una sección por pantalla, sin consultas de más."""
+    """Un legajo con el volumen real (cientos de novedades y recibos): una sección por pantalla, sin consultas de más.
+    Los datos: 400 novedades (365 en 2023 y 35 en 2024), 102 recibos, 23 documentos, 8 familiares y 5 casos."""
 
     @classmethod
     def setUpTestData(cls):
@@ -264,6 +282,7 @@ class FichaConMuchosDatosTests(Base):
             CaseEntry.objects.bulk_create([CaseEntry(case=caso, date=timezone.now(), detail=f'anotacion {n}-{i}') for i in range(4)])
 
     def test_cada_seccion_con_pocas_consultas(self):
+        # Si una sección hace una consulta por fila, con estos volúmenes se pasa del tope enseguida.
         for seccion in ('resumen', 'familia', 'formacion', 'documentos', 'recibos', 'asistencia', 'licencias', 'viaticos',
                         'casos', 'puestos', 'ingresos', 'reservado', 'sistema'):
             with CaptureQueriesContext(connection) as consultas:
@@ -325,6 +344,9 @@ class FichaConMuchosDatosTests(Base):
 # ARCHIVOS SUBIDOS
 # =========================================================================
 class MediaTests(Base):
+    """`media_view`: los archivos subidos solo se entregan con sesión; los recibos, además con el permiso de recibos;
+    nada fuera de la carpeta de media."""
+
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
@@ -346,6 +368,7 @@ class MediaTests(Base):
         self.assertEqual(self.get(self.todo, self.RECIBO).status_code, 200)
 
     def test_recibos_no_se_alcanzan_con_rodeos(self):
+        # Variantes de la misma ruta (con «./», «..», barras dobles, mayúsculas) no deben saltear el chequeo de permiso.
         rodeos = [
             '/media/legajos/101/./recibos/2024/recibo-2024-01.pdf',
             '/media/legajos/101/recibos/../recibos/2024/recibo-2024-01.pdf',
@@ -358,6 +381,7 @@ class MediaTests(Base):
             self.assertEqual(self.get(self.lector, url).status_code, 403, url)
 
     def test_un_recibo_que_no_existe_no_revela_nada(self):
+        # Sin permiso siempre 403 (exista o no); con permiso, un archivo que falta da 404.
         self.assertEqual(self.get(self.lector, '/media/legajos/101/recibos/1999/nada.pdf').status_code, 403)
         self.assertEqual(self.get(self.con_recibos, '/media/legajos/101/recibos/1999/nada.pdf').status_code, 404)
 
@@ -388,6 +412,8 @@ class MediaTests(Base):
 # LISTADOS: legajos, novedades, viáticos, panel
 # =========================================================================
 class ListadosTests(Base):
+    """Listado de legajos (buscador), novedades de asistencia (filtros, paginado, CSV), viáticos y panel principal."""
+
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
@@ -404,6 +430,7 @@ class ListadosTests(Base):
         cls.enfermedad = LeaveType.objects.create(name='Enfermedad', code=2)
 
     def lista(self, nombre, **parametros):
+        """Pide una lista por el nombre de su URL, con filtros en la dirección, como un usuario sin permisos especiales."""
         return cliente(self.lector).get(reverse(nombre), parametros)
 
     # ---- legajos ----
@@ -437,6 +464,7 @@ class ListadosTests(Base):
 
     # ---- novedades ----
     def _novedades(self):
+        """Cinco novedades de Ana y Luis (con y sin tipo, ausencia, llegada tarde), para probar los filtros."""
         ana, luis = self.ana, self.luis
         AttendanceRecord.objects.bulk_create([
             AttendanceRecord(employee=ana, date=datetime.date(2024, 1, 10), leave_type=self.vacaciones, comments='nota-ana-vac'),
@@ -448,6 +476,7 @@ class ListadosTests(Base):
         ])
 
     def textos(self, respuesta):
+        """Los comentarios de las novedades de la página: sirven para identificar qué filas devolvió el filtro."""
         return {c.comments for c in respuesta.context['page']}
 
     def test_novedades_filtros(self):
@@ -506,6 +535,7 @@ class ListadosTests(Base):
         enfermedad = [f for f in filas if f[14] == 'nota-ana-enf'][0]
         self.assertEqual((enfermedad[0], enfermedad[3], enfermedad[4], enfermedad[12], enfermedad[15]),
                          ('101', '10/02/2024', 'Enfermedad', 'Sí', '1'))
+        # Un comentario que empieza con «=» lo tomaría Excel como fórmula: tiene que salir con apóstrofo.
         # el CSV completo neutraliza lo que Excel tomaría como fórmula
         r = cliente(self.lector).get(reverse('attendance_list'), {'formato': 'csv'})
         texto = b''.join(r.streaming_content).decode('utf-8-sig')
@@ -570,6 +600,7 @@ class ListadosTests(Base):
 # FORMULARIO
 # =========================================================================
 def datos_form(emp, **extra):
+    """Datos de un POST válido del formulario de legajo (con la sección de documentos vacía); `extra` agrega o pisa campos."""
     datos = {'employee_leg': emp.employee_leg or '', 'dni': emp.dni or '', 'cuil': emp.cuil or '', 'first_name': emp.first_name,
              'last_name': emp.last_name, 'email': emp.email or '', 'position': emp.position, 'hire_date': emp.hire_date.isoformat(),
              'is_active': 'on', 'documents-TOTAL_FORMS': '0', 'documents-INITIAL_FORMS': '0', 'documents-MIN_NUM_FORMS': '0',
@@ -578,6 +609,7 @@ def datos_form(emp, **extra):
     return datos
 
 
+# Campos que solo ve y edita quien tiene el permiso de datos reservados.
 RESERVADOS_FORM = {'gross_salary': '1500000.50', 'bank_name': 'Banco Ficticio', 'bank_account_type': 'Caja de ahorro',
                    'bank_account_number': '123', 'cbu': '0170099220000067890123', 'blood_type': 'A+',
                    'medical_notes': 'nota medica', 'health_plan': 'Prepaga X', 'health_plan_tier': '210',
@@ -585,6 +617,8 @@ RESERVADOS_FORM = {'gross_salary': '1500000.50', 'bank_name': 'Banco Ficticio', 
 
 
 class FormularioTests(Base):
+    """Formulario de alta y edición de legajo: campos reservados según permiso, validaciones y mensajes de repetidos."""
+
     def setUp(self):
         super().setUp()
         self.eva = legajo(first_name='Eva', last_name='Soto', email='eva@x.com', employee_leg='201', dni='30999888',
@@ -696,6 +730,8 @@ class FormularioTests(Base):
 # REINGRESO
 # =========================================================================
 class ReingresoTests(Base):
+    """Reingreso de una persona dada de baja: permiso, historial de ingresos y que no quede nada a medias si falla."""
+
     def setUp(self):
         super().setUp()
         self.motivo = TerminationReasonCatalog.objects.create(name='Renuncia')
@@ -768,6 +804,8 @@ class ReingresoTests(Base):
 # ADMINISTRACIÓN
 # =========================================================================
 class AdminTests(Base):
+    """Administración de Django: lo reservado y los recibos siguen protegidos por permiso también ahí."""
+
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()

@@ -1,3 +1,8 @@
+"""Rutas de la app «employees» (el proyecto las incluye en su urls.py).
+
+Se agrupan por tema: legajos y sus secciones, novedades/viáticos, certificados de ausencia, importación desde CSV y
+carga masiva de recibos. Los `name=` son los que usan las plantillas con {% url %}.
+"""
 from django.urls import path
 
 from . import import_views, recibos_views, views
@@ -12,7 +17,7 @@ urlpatterns = [
     path('employees/editar/<int:pk>/', views.employee_update_view, name='employee_update'),
     path('employee/<int:pk>/', views.employee_detail_view, name='employee_detail'),
     path('employee/<int:pk>/reingreso/', views.employee_rehire_view, name='employee_rehire'),
-    # Secciones de la ficha: familia, formacion, documentos, recibos, asistencia, licencias, viaticos, casos, puestos,
+    # Secciones de la ficha (misma vista que el detalle; el <slug> elige la pestaña): familia, formacion, documentos, recibos, asistencia, licencias, viaticos, casos, puestos,
     # reservado, sistema
     path('employee/<int:pk>/<slug:seccion>/', views.employee_detail_view, name='employee_section'),
 
@@ -28,7 +33,7 @@ urlpatterns = [
     path('absences/<int:pk>/editar/', views.absence_update_view, name='absence_update'),
     path('absences/<int:pk>/borrar/', views.absence_delete_view, name='absence_delete'),
 
-    # Importación de datos desde CSV
+    # Importación de datos desde CSV (flujo: subir -> asignar columnas -> revisar -> aplicar -> resultado)
     path('importar/', import_views.importar_inicio, name='import_home'),
     path('importar/subir/', import_views.importar_subir, name='import_upload'),
     path('importar/plantilla/<str:kind>.csv', import_views.importar_plantilla, name='import_template'),
@@ -40,6 +45,7 @@ urlpatterns = [
     path('importar/<uuid:pk>/cancelar/', import_views.importar_cancelar, name='import_cancel'),
 
     # Carga masiva de recibos de sueldo (employees.add_payslip + employees.view_payslips)
+    # Flujo: subir -> revisar a quién se asigna cada archivo -> confirmar -> aplicar -> resultado
     path('recibos/cargar/', recibos_views.carga_inicio, name='payslip_load_home'),
     path('recibos/cargar/subir/', recibos_views.carga_subir, name='payslip_load_upload'),
     path('recibos/cargar/<uuid:pk>/revisar/', recibos_views.carga_revisar, name='payslip_load_review'),

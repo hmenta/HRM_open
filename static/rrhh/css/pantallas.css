@@ -1,6 +1,7 @@
 /* Recursos Humanos · pantallas del legajo por secciones, novedades, viáticos y panel.
    Usa las variables y el estilo de rrhh.css (azul marino, Montserrat, sin librerías). */
 
+/* Se carga después de rrhh.css y antes de tema.css. Cubre la ficha del legajo y sus secciones, los chips de filtro, los grupos desplegables, los filtros de novedades, las barras del inicio y la planilla de carga rápida. */
 /* campos que rrhh.css no cubría (sueldo, teléfonos) */
 input[type=number],input[type=tel],input[type=url]{width:100%;padding:11px 14px;border-radius:var(--r-sm);border:1px solid var(--field-line);background:var(--field);color:var(--tx);font:400 14.5px var(--font)}
 input[type=number]:focus,input[type=tel]:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 4px #1c8bdc33}
@@ -8,6 +9,7 @@ input[type=date]{color-scheme:dark}
 code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;color:var(--acc)}
 
 /* ---------------- Ficha: cabecera + índice de secciones + contenido ---------------- */
+/* Ficha: .ficha-cab es la cabecera con foto y datos, .sidenav el índice de secciones (queda fijo al desplazar) y .ficha-main el contenido de la sección, en una sola columna. */
 .ficha-cab{display:flex;gap:22px;align-items:center;flex-wrap:wrap;padding:18px 24px}
 .ficha-cab .avatar.lg{width:78px;height:78px;font-size:24px;border-radius:20px}
 .ficha-cols{display:grid;grid-template-columns:236px minmax(0,1fr);gap:22px;align-items:start;margin-top:20px}
@@ -23,6 +25,7 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;color:var(--ac
 .sidenav .n{font-style:normal;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;background:#1a1654;color:var(--mut)}
 .sidenav a.act .n{background:#ffffff26;color:#fff}
 .dl.one{grid-template-columns:1fr}
+/* .grupo: subtítulo dentro de una tarjeta. .lista: lista simple con separadores. .kv: tabla de dos columnas clave/valor. */
 .grupo{display:flex;align-items:center;gap:10px;font-size:15px;margin:26px 0 12px}
 .grupo:first-child{margin-top:0}
 .lista{list-style:none;margin:0;padding:0;display:grid;gap:12px}
@@ -38,6 +41,7 @@ tfoot td{padding:13px 16px;border-top:1px solid var(--line);background:#15124c}
 .leg:hover{text-decoration:underline}
 
 /* ---------------- Chips de filtro, marcas de color, grupos desplegables ---------------- */
+/* Chips: filtros en forma de píldora (año, tipo de novedad, vista). .on marca el activo; <i> es el contador. .dot es la marca de color del tipo de novedad (el color viene del catálogo y se pone en línea con style). */
 .chip{display:inline-flex;align-items:center;gap:7px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:#0a0838;color:var(--tx);text-decoration:none;font-size:13px;font-weight:600}
 .chip:hover{border-color:var(--blue);color:#fff}
 .chip.on{background:#1c8bdc40;border-color:#63b8ff99;color:#fff}
@@ -47,6 +51,7 @@ tfoot td{padding:13px 16px;border-top:1px solid var(--line);background:#15124c}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none;box-shadow:0 0 0 1px #ffffff44}
 .tipo{display:inline-flex;align-items:center;gap:7px}
 
+/* Grupos desplegables con <details>: .anio (recibos y feriados por año), .caso (casos del legajo), .lote (lotes de viáticos). La flecha es el ::before de cada summary (se oculta la nativa). */
 details.anio,details.caso{border:1px solid var(--line-2);border-radius:14px;margin-top:12px;background:#0a0838}
 details.anio>summary,details.caso>summary,details.lote>summary{cursor:pointer;list-style:none;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:13px 16px}
 details>summary::-webkit-details-marker{display:none}
@@ -61,9 +66,11 @@ details.lote>summary:hover{background:#13104a}
 details.lote .n{font-weight:700}
 details.lote .grow{flex:1}
 details.lote .table-wrap{padding:0 0 6px}
+/* .hit marca la rendición que coincide con la búsqueda (viáticos). */
 tr.hit td{background:#1c8bdc22}
 
 /* ---------------- Filtros de novedades ---------------- */
+/* Formulario de filtros de novedades: .f-persona ocupa dos columnas y .f-botones agrupa los botones. */
 .filtros{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;align-items:end}
 .filtros label{display:block;font-size:12.5px;font-weight:600;color:var(--mut);margin-bottom:5px}
 .filtros .f-persona{grid-column:span 2}
@@ -73,6 +80,7 @@ tr.hit td{background:#1c8bdc22}
 .filtros .f-botones{display:flex;gap:10px;align-items:center}
 
 /* ---------------- Panel: barras por tipo ---------------- */
+/* Barras horizontales (inicio y reportes): el ancho de la <i> es un porcentaje que calcula la vista y se pone en línea. */
 .barras{list-style:none;margin:0;padding:0;display:grid;gap:11px}
 .barras li{display:grid;grid-template-columns:minmax(100px,170px) 1fr 38px;gap:12px;align-items:center;font-size:13.5px}
 .barras .etq{display:flex;gap:7px;align-items:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -82,10 +90,12 @@ tr.hit td{background:#1c8bdc22}
 .card h2 svg{width:19px;height:19px;vertical-align:-3px;color:var(--acc)}
 
 /* ---------------- Carga rápida de novedades (planilla) ---------------- */
+/* Cuadro de ayuda de la planilla de carga rápida. */
 .ayuda-carga{display:flex;gap:14px;align-items:flex-start;padding:14px 18px;border:1px solid var(--line-2);border-radius:14px;background:#0a0838}
 .ayuda-carga>span svg{width:22px;height:22px;color:var(--acc);margin-top:2px}
 .ayuda-carga .lista{margin-top:8px;font-size:13.5px;color:var(--mut)}
 .ayuda-carga .lista li{padding-bottom:8px}
+/* Planilla de carga rápida (carga.js): una fila por novedad. Las clases f-* son los campos de cada fila. En td.estado, .ok, .err y .esperando colorean el mensaje; tr.hecha es una fila ya guardada y tr.sobre la que tiene un archivo arrastrado encima. El min-width evita que se aplaste: en pantallas chicas se desplaza. */
 .planilla{min-width:1040px}
 .planilla th,.planilla td{padding:8px 8px;vertical-align:top}
 .planilla th small{font-weight:400;color:var(--mut)}
@@ -108,12 +118,14 @@ tr.hit td{background:#1c8bdc22}
 .planilla tr.hecha input,.planilla tr.hecha select{opacity:.6}
 .planilla tr.sobre td{background:#1c8bdc22}
 .planilla .reemplazar{gap:6px;margin-top:4px;color:var(--tx)}
+/* Pegado desde Excel (.pegar) y lista de días de un período (.dias, en Asistencia). */
 details.pegar>summary{cursor:pointer;font-weight:600}
 details.pegar textarea{font-family:ui-monospace,Consolas,monospace;font-size:13px;min-height:84px}
 details.dias{margin-top:4px}
 details.dias>summary{cursor:pointer;color:var(--acc);font-size:12.5px}
 details.dias ul{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--mut)}
 
+/* Tablet y celular: el índice de la ficha pasa arriba como una fila que se desplaza (pantallas.js deja a la vista la sección activa). */
 @media (max-width:980px){
   .ficha-cols{grid-template-columns:minmax(0,1fr);gap:16px}
   .grid.c2,.grid.c3{grid-template-columns:minmax(0,1fr)}
@@ -122,6 +134,7 @@ details.dias ul{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--mu
   .sidenav a{flex:none;white-space:nowrap}
   .filtros .f-persona{grid-column:1/-1}
 }
+/* Celular chico: cabecera de la ficha más compacta y cifras en dos columnas. */
 @media (max-width:560px){
   .ficha-cab{padding:16px;gap:14px}
   .ficha-cab .avatar.lg{width:60px;height:60px;font-size:19px;border-radius:16px}
@@ -131,4 +144,5 @@ details.dias ul{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--mu
   details.lote>summary{padding:12px 14px}
   .file .row{width:100%}
 }
+/* Impresión: se ocultan el índice, los chips y los filtros. */
 @media print{.sidenav,.chips,.filtros{display:none!important}.ficha-cols{display:block}}

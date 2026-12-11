@@ -2,6 +2,8 @@
    Identidad tomada de cronon.com.ar: azul marino profundo (#070322 / #00003B), azul #1C8BDC, Montserrat,
    botones redondeados tipo píldora y menú flotante de vidrio. Mismo lenguaje que el portal (style.css). */
 
+/* Orden de los estilos (base.html los carga así): rrhh.css es la base (variables, estructura, formularios, tablas, avisos, tarjetas del inicio, importación y login); pantallas.css agrega lo de la ficha, novedades, viáticos y la planilla de carga; tema.css repinta al final (vidrio, degradés, animaciones) sin cambiar la estructura.
+   Fuente Montserrat, alojada en el propio sitio en dos recortes: el navegador baja solo el que necesita según los caracteres de la página (unicode-range). */
 @font-face{font-family:"Montserrat";font-style:normal;font-weight:100 900;font-display:swap;
   src:url(../fonts/montserrat-latin-ext.woff2) format("woff2");
   unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
@@ -9,6 +11,7 @@
   src:url(../fonts/montserrat-latin.woff2) format("woff2");
   unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 
+/* Variables de todo el sistema. Fondo y tarjetas (--bg, --card, --line), texto (--tx, --mut), azul de marca (--pri, --acc, --blue) y colores de estado con su fondo (--ok, --err, --warn, --info). --pcb es la trama de placa de circuito en SVG, que se usa de fondo estático y en las tarjetas de módulos. */
 :root{
   --font:"Montserrat","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;
   --bg:#070322; --bg-2:#0a0838; --card:#0e0b3c; --card-2:#120f47; --line:#27236e; --line-2:#1a1654;
@@ -33,11 +36,13 @@ a:hover{color:#9bd2ff}
 h1,h2,h3,h4{font-weight:700;line-height:1.2;letter-spacing:-.01em;margin:0 0 .5em}
 p{margin:0 0 1em}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px;border-radius:6px}
+/* .skip: enlace "Saltar al contenido" (accesibilidad). Queda fuera de la pantalla hasta recibir el foco con el teclado. */
 .skip{position:absolute;left:-999px;top:8px;background:#fff;color:#000;padding:8px 14px;border-radius:8px;z-index:50}
 .skip:focus{left:8px}
 .muted{color:var(--mut)}
 .small{font-size:13px}
 .nowrap{white-space:nowrap}
+/* .sr: contenido solo para lectores de pantalla (se saca de la vista sin sacarlo del documento). */
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* ---------------- Encabezado: logo + menú flotante de vidrio + usuario ---------------- */
@@ -65,6 +70,7 @@ p{margin:0 0 1em}
 .crumb{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:var(--mut);text-decoration:none;margin-bottom:10px}
 .crumb:hover{color:var(--tx)}
 .crumb svg{width:14px;height:14px}
+/* Tarjeta: contenedor básico de casi todas las pantallas. Dos seguidas se separan 20px; .flush le saca el relleno (para tablas que llegan al borde); .sp agrega aire arriba. */
 .card{background:linear-gradient(180deg,var(--card-2),var(--card));border:1px solid var(--line);border-radius:var(--r);padding:24px;box-shadow:0 22px 40px -30px #000}
 .card+.card{margin-top:20px}
 .card h2{font-size:19px}
@@ -78,6 +84,7 @@ p{margin:0 0 1em}
 .sp{margin-top:20px}
 
 /* ---------------- Botones (píldora, como «Contacto» en cronon.com.ar) ---------------- */
+/* Botones: .btn (primario), .ghost (contorno), .good (verde, confirma), .danger (rojo, borra), .sm (chico). */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 22px;border-radius:999px;border:1px solid transparent;
   font:600 14px/1.2 var(--font);color:#fff;background:var(--pri);cursor:pointer;text-decoration:none;transition:background .15s,transform .15s,box-shadow .15s}
 .btn:hover{background:var(--pri-h);color:#fff;box-shadow:0 10px 24px -12px #1c8bdc}
@@ -89,6 +96,7 @@ p{margin:0 0 1em}
 .btn.good:hover{background:#1c9a6b;box-shadow:0 10px 24px -12px #1c9a6b}
 .btn.danger{background:#b42318}
 .btn.sm{padding:7px 15px;font-size:13px}
+/* Apagado: con el atributo disabled o la clase .off no se puede hacer clic. */
 .btn[disabled],.btn.off{opacity:.45;pointer-events:none}
 
 /* ---------------- Formularios ---------------- */
@@ -107,13 +115,16 @@ input[type=file]::file-selector-button{margin-right:12px;padding:7px 16px;border
 input[type=checkbox],.form-check-input{width:19px;height:19px;accent-color:var(--blue);flex:none;margin:0}
 .field .help{font-size:12.5px;color:var(--mut-2);margin-top:5px}
 .field .errs{font-size:13px;color:var(--err);margin-top:5px;font-weight:500}
+/* Casilla de verificación: la etiqueta va a la derecha del control; el padding superior la alinea con los demás campos de la grilla. */
 .field.check{display:flex;align-items:center;gap:10px;padding-top:28px}
 .field.check label{margin:0}
+/* Grilla de formularios: se acomoda sola en las columnas que entren; .wide ocupa la fila entera. */
 .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px 20px}
 .form-grid .wide{grid-column:1/-1}
 .section-t{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:700;margin:30px 0 16px;padding-bottom:10px;border-bottom:1px solid var(--line-2)}
 .section-t:first-child{margin-top:0}
 .section-t svg{width:18px;height:18px;color:var(--acc)}
+/* Barra de búsqueda: .grow es el campo principal con el ícono de lupa adentro (por eso el input tiene el relleno izquierdo mayor). */
 .search{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .search .grow{flex:1 1 260px;position:relative}
 .search .grow svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:18px;height:18px;color:var(--mut-2);pointer-events:none}
@@ -123,6 +134,7 @@ input[type=checkbox],.form-check-input{width:19px;height:19px;accent-color:var(-
 #resultados[aria-busy=true]{opacity:.55}       /* la lista mientras el buscador en vivo trae los resultados nuevos */
 
 /* ---------------- Tablas ---------------- */
+/* .table-wrap permite desplazar en horizontal las tablas anchas. .r alinea a la derecha (números y acciones); td small es un renglón secundario dentro de la celda. */
 .table-wrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th{text-align:left;font-size:12.5px;font-weight:600;color:var(--mut);padding:13px 16px;background:#15124c;border-bottom:1px solid #2e2a80;white-space:nowrap}
@@ -139,6 +151,7 @@ td.r,th.r{text-align:right}
 .avatar.lg{width:120px;height:120px;font-size:34px;border-radius:24px}
 
 /* ---------------- Etiquetas y avisos ---------------- */
+/* Etiquetas de estado (.badge) y avisos (.alert). Las variantes del aviso (success, error, warning, info) coinciden con los tags de los mensajes de Django (messages). */
 .badge{display:inline-flex;align-items:center;gap:6px;padding:3px 11px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;background:#231f66;color:var(--tx)}
 .badge.ok{background:var(--ok-bg);color:var(--ok)}
 .badge.err{background:var(--err-bg);color:var(--err)}
@@ -154,6 +167,7 @@ td.r,th.r{text-align:right}
 .alert ul{margin:4px 0 0 18px;padding:0}
 
 /* ---------------- Panel: tarjetas de módulos ---------------- */
+/* Tarjetas de módulos del inicio. Las variantes .b (violeta) y .c (verde) solo cambian el color; .bg es el ícono grande decorativo del fondo. */
 .mods{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 .mod{position:relative;overflow:hidden;display:flex;flex-direction:column;gap:10px;min-height:230px;padding:28px;border-radius:18px;color:#fff;text-decoration:none;
   background-image:radial-gradient(420px 220px at 100% 0,#7cc6ff44,transparent 70%),var(--pcb),linear-gradient(135deg,#1c8bdc,#16409c);background-size:auto,260px 260px,auto;
@@ -171,6 +185,7 @@ td.r,th.r{text-align:right}
 
 /* ---------------- Ficha del legajo ---------------- */
 .ficha{display:grid;grid-template-columns:150px 1fr;gap:26px;align-items:start}
+/* .dl: lista de datos etiqueta/valor en grilla. .files lista archivos adjuntos (.file) y .subform agrupa una fila repetible de formulario (familiares, documentos). */
 .dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px 28px;margin:0}
 .dl dt{font-size:12.5px;color:var(--mut);font-weight:500;margin-bottom:2px}
 .dl dd{margin:0;font-weight:500;word-break:break-word}
@@ -188,6 +203,7 @@ td.r,th.r{text-align:right}
 .count{font-size:13px;color:var(--mut);padding:12px 18px;border-top:1px solid var(--line-2)}
 
 /* ---------------- Importar datos ---------------- */
+/* Indicador de pasos de la importación y de la carga de recibos (partials _steps.html): .now es el paso actual y .done los ya hechos. */
 .steps{display:flex;gap:0;margin:0 0 26px;padding:0;list-style:none;flex-wrap:wrap}
 .steps li{display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:600;color:var(--mut);padding:8px 18px 8px 8px;border-radius:999px}
 .steps li i{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:13px;background:#1a1654;color:var(--mut);flex:none}
@@ -195,6 +211,7 @@ td.r,th.r{text-align:right}
 .steps li.now i{background:var(--pri);color:#fff}
 .steps li.done{color:var(--ok)}
 .steps li.done i{background:var(--ok-bg);color:var(--ok)}
+/* Opciones tipo radio mostradas como tarjetas; la elegida se resalta con :has(input:checked). */
 .choice{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
 .choice label{display:flex;gap:14px;align-items:flex-start;padding:16px 18px;border:1px solid var(--field-line);border-radius:14px;background:var(--field);cursor:pointer;margin:0}
 .choice label:hover{border-color:var(--blue)}
@@ -202,11 +219,13 @@ td.r,th.r{text-align:right}
 .choice label:has(input:checked){border-color:var(--blue);background:#0c1450;box-shadow:0 0 0 3px #1c8bdc2e}
 .choice b{display:block;font-size:15px;color:var(--tx)}
 .choice span{display:block;font-size:13px;color:var(--mut);font-weight:400}
+/* Zona para soltar archivos (rrhh.js le agrega .over mientras se arrastra uno encima). */
 .drop{display:grid;gap:10px;place-items:center;text-align:center;padding:30px 20px;border:2px dashed var(--field-line);border-radius:16px;background:#0a0838;transition:border-color .15s,background .15s}
 .drop.over{border-color:var(--blue);background:#0c1450}
 .drop svg{width:34px;height:34px;color:var(--acc)}
 .drop input[type=file]{max-width:420px}
 .drop b{font-size:15px}
+/* Cifras (.tile): las que son enlaces (a.tile) filtran la pantalla; .on marca el filtro activo. Los colores ok, err e info cambian el color del número. */
 .tiles{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:20px}
 .tile{display:block;padding:16px 18px;border-radius:14px;border:1px solid var(--line);background:var(--card);text-decoration:none;color:var(--tx)}
 .tile b{display:block;font-size:30px;line-height:1.1;font-weight:700;letter-spacing:-.02em}
@@ -214,21 +233,25 @@ td.r,th.r{text-align:right}
 .tile.ok b{color:var(--ok)} .tile.err b{color:var(--err)} .tile.info b{color:var(--info)}
 a.tile:hover{border-color:var(--blue)}
 .tile.on{border-color:var(--blue);box-shadow:0 0 0 3px #1c8bdc2e}
+/* Tablas de la importación: .raw es la vista previa del archivo (sin cortar renglones) y .map la asignación de columnas. */
 .raw td{white-space:nowrap;font-size:13px}
 .map td{vertical-align:middle}
 .map select{min-width:220px}
 .map .ej{color:var(--mut);font-size:13px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Opciones de la importación (casilla con título y ayuda). */
 .opt{display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-bottom:1px solid var(--line-2)}
 .opt:last-child{border-bottom:0}
 .opt b{display:block;font-weight:600}
 .opt span{display:block;font-size:13px;color:var(--mut)}
+/* Mensajes por fila en la revisión: .e error, .w aviso, .c cambio (valor anterior y nuevo). */
 .msgs{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:13.5px}
 .msgs .e{color:var(--err)} .msgs .w{color:var(--warn)} .msgs .c{color:var(--mut)}
 .msgs .c b{color:var(--tx);font-weight:600}
+/* Barra de acciones al pie de los formularios: separa los botones a los costados y se parte en renglones en pantallas angostas. */
 .actionbar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:22px}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 
-/* ---------------- Ingreso ---------------- */
+/* ---------------- Ingreso al sistema (pantalla de login) ---------------- */
 .login-shell{min-height:100vh;display:grid;place-items:center;padding:28px 20px}
 .login{width:100%;max-width:430px}
 .login .logo{display:block;height:46px;margin:0 auto 26px}
@@ -239,12 +262,14 @@ a.tile:hover{border-color:var(--blue)}
 .login .field+.field{margin-top:16px}
 .login .btn{width:100%;margin-top:22px;padding:13px}
 
+/* Tablet y celular: el menú pasa a una fila propia que se desliza y las grillas de dos y tres columnas quedan en una. */
 @media (max-width:980px){
   .nav{order:3;width:100%;overflow-x:auto;margin:0;justify-content:flex-start}
   .who{margin-left:auto}
   .grid.c2,.grid.c3{grid-template-columns:1fr}
   .ficha{grid-template-columns:1fr}
 }
+/* Celular chico: menos relleno, se oculta el subtítulo de la marca y el nombre del usuario. */
 @media (max-width:560px){
   .topbar{padding:12px 16px}
   .wrap{padding:22px 16px 56px}
@@ -254,5 +279,7 @@ a.tile:hover{border-color:var(--blue)}
   .btn{padding:11px 18px}
   .who .name{display:none}
 }
+/* Respeta la preferencia del sistema de reducir movimiento. */
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.mod:hover{transform:none}}
+/* Impresión: sin menú ni botones, fondo blanco y tarjetas sin sombra. */
 @media print{.topbar,.actionbar,.btn,.search,.pager{display:none!important}body{background:#fff;color:#000}.card{border-color:#999;background:#fff;color:#000;box-shadow:none}}

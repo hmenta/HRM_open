@@ -1,5 +1,10 @@
 """Informe de la importación: por cada tabla de origen, filas origen / creadas / actualizadas / sin cambios / usadas /
-salteadas (con el motivo), más avisos. Se muestra en consola y se guarda como JSON."""
+salteadas (con el motivo), más avisos. Se muestra en consola y se guarda como JSON.
+
+Lo arma el Importador mientras trabaja: cada tabla de origen tiene una `Tabla` con sus contadores, y el `Informe` las junta.
+La cuenta tiene que cuadrar: creadas + actualizadas + sin cambios + usadas + salteadas == filas de origen. Si no, algo se
+perdió y se marca «¡NO CUADRA!». En los ejemplos van solo claves (nros de legajo), nunca datos personales.
+"""
 import datetime as dt
 import json
 from collections import Counter
@@ -8,6 +13,7 @@ MAX_EJEMPLOS = 40
 
 
 class Tabla:
+    """Contadores de una tabla de origen (qué pasó con cada una de sus filas)."""
     def __init__(self, nombre, destino, origen=0, manifiesto=None):
         self.nombre = nombre
         self.destino = destino
@@ -24,6 +30,7 @@ class Tabla:
         self.campos_actualizados = Counter()
 
     def saltear(self, motivo, ejemplo=None):
+        """Cuenta una fila salteada por `motivo` y guarda hasta MAX_EJEMPLOS claves de ejemplo."""
         self.salteadas[motivo] += 1
         if ejemplo is not None:
             lista = self.ejemplos.setdefault(motivo, [])
@@ -31,6 +38,7 @@ class Tabla:
                 lista.append(str(ejemplo))
 
     def avisar(self, aviso, ejemplo=None):
+        """Igual que saltear, pero para algo dudoso que igual se importó (no cuenta como salteada)."""
         self.avisos[aviso] += 1
         if ejemplo is not None:
             lista = self.ejemplos_avisos.setdefault(aviso, [])
@@ -38,6 +46,7 @@ class Tabla:
                 lista.append(str(ejemplo))
 
     def resultado(self, creado, cambios):
+        """Anota el resultado de una fila importada: creada, actualizada (con los campos que cambiaron) o sin cambios."""
         if creado:
             self.creadas += 1
         elif cambios:
@@ -52,9 +61,11 @@ class Tabla:
 
     @property
     def cuadra(self):
+        """True si todas las filas de origen están contabilizadas."""
         return self.creadas + self.actualizadas + self.sin_cambios + self.usadas + self.total_salteadas == self.origen
 
     def como_dict(self):
+        """Versión serializable a JSON; los ejemplos y avisos solo aparecen si hay."""
         d = {
             'destino': self.destino,
             'origen': self.origen,
@@ -78,6 +89,7 @@ class Tabla:
 
 
 class Informe:
+    """Informe de toda la importación: las tablas, datos extra (archivos, recibos, reingresos...) y los tiempos."""
     def __init__(self):
         self.tablas = {}
         self.extra = {}
@@ -85,6 +97,7 @@ class Informe:
         self.fin = None
 
     def tabla(self, nombre, destino=None, origen=None, manifiesto=None):
+        """Devuelve la `Tabla` de ese nombre (la crea si falta) y actualiza los datos que lleguen."""
         if nombre not in self.tablas:
             self.tablas[nombre] = Tabla(nombre, destino or '', origen or 0, manifiesto)
         t = self.tablas[nombre]
@@ -119,6 +132,7 @@ class Informe:
 
     # ------------------------------------------------------------ consola
     def texto(self):
+        """Tabla de texto para la consola, con el detalle de salteadas y avisos debajo."""
         lineas = []
         cab = f"{'Tabla de origen':38} {'destino':28} {'origen':>7} {'manif.':>7} {'creadas':>7} {'actual.':>7} " \
               f"{'iguales':>7} {'usadas':>7} {'saltead.':>8}"

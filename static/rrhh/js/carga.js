@@ -1,6 +1,9 @@
 /* Recursos Humanos · carga rápida de novedades y certificados (planilla de filas). Sin librerías.
    Cada fila se envía sola (una petición por fila): así cada comprobante sube por separado, una fila con problemas
    no frena a las demás y lo ya guardado no se repite. */
+// Pantalla: attendance/attendance_load.html (URL attendance_load). Si no existe #carga, no hace nada.
+// Elementos que espera: #carga (con data-url, data-max-mb, data-max-archivos y el token CSRF adentro), tbody#filas, template#molde-fila, #resumen, #b-guardar, #b-agregar, #b-agregar5, #b-pegar, #pegado y #aviso-pegado.
+// Cada fila se envía por POST a data-url y el servidor responde JSON: {ok, mensaje, persona, url} o {ok: false, error, conflicto}.
 (function () {
   'use strict';
   var raiz = document.getElementById('carga');
@@ -16,12 +19,15 @@
   var bGuardar = document.getElementById('b-guardar');
   var ocupado = false;
 
+  // Atajo: busca un elemento dentro de una fila.
   function $(fila, selector) { return fila.querySelector(selector); }
 
+  // Vuelve a numerar la columna "#" de las filas.
   function renumerar() {
     Array.prototype.forEach.call(cuerpo.children, function (tr, i) { $(tr, '.n').textContent = i + 1; });
   }
 
+  // Escribe el mensaje de la fila (celda .estado). clase: ok, err o esperando; el contenido es texto o un nodo, nunca HTML en crudo.
   function estado(tr, clase, html) {
     var celda = $(tr, '.estado');
     celda.className = 'estado' + (clase ? ' ' + clase : '');
@@ -29,11 +35,13 @@
     if (typeof html === 'string') { celda.textContent = html; } else if (html) { celda.appendChild(html); }
   }
 
+  // Una fila vacía no se envía ni cuenta como pendiente.
   function filaVacia(tr) {
     // la fecha y el tipo no cuentan: las filas nuevas los heredan de la anterior y no son una carga por sí solas
     return !$(tr, '.f-persona').value.trim() && !$(tr, '.f-archivos').files.length && !$(tr, '.f-comentario').value.trim();
   }
 
+  // Actualiza el botón "Adjuntar" (nombre o cantidad de archivos) y avisa si hay demasiados o alguno pesa de más. Es solo una ayuda: el servidor vuelve a validar.
   function pintarArchivos(tr) {
     var input = $(tr, '.f-archivos');
     var n = input.files.length;
@@ -57,6 +65,7 @@
     if (!pide) detalle.value = '';
   }
 
+  // Agrega una fila clonando el molde y enganchando sus eventos. valores (opcional) la prellena: persona, tipo, desde, motivo, detalle, hasta y comentario.
   function nuevaFila(valores) {
     var tr = molde.content.firstElementChild.cloneNode(true);
     valores = valores || {};
@@ -103,6 +112,7 @@
     return tr;
   }
 
+  // Agrega una fila; si no se indican valores, hereda el tipo y la fecha de la anterior.
   function agregar(valores) {
     if (!valores && cuerpo.lastElementChild) {      // una fila nueva hereda el tipo y la fecha de la anterior
       var ult = cuerpo.lastElementChild;
@@ -111,6 +121,7 @@
     return nuevaFila(valores);
   }
 
+  // Resumen al pie: cuántas filas se guardaron y cuántas tienen problemas.
   function contar() {
     var hechas = cuerpo.querySelectorAll('tr.hecha').length;
     var malas = cuerpo.querySelectorAll('.estado.err').length;
@@ -120,6 +131,7 @@
     resumen.textContent = partes.join(' · ');
   }
 
+  // Muestra el resultado del servidor en la fila. Si guardó, la bloquea y enlaza al legajo. Si falló, muestra el error y, si había novedades cargadas en esos días (conflicto), ofrece la casilla "Reemplazar", que se envía en el próximo intento.
   function respuestaFila(tr, d) {
     if (d.ok) {
       tr.classList.add('hecha');
@@ -147,6 +159,7 @@
     estado(tr, 'err', caja);
   }
 
+  // Envía UNA fila (FormData con sus archivos). La promesa nunca se rechaza: cualquier error queda escrito en la fila, para que una mala no frene a las demás.
   function guardarFila(tr) {
     var persona = $(tr, '.f-persona').value.trim();
     var tipo = $(tr, '.f-tipo').value;
@@ -185,6 +198,7 @@
       .catch(function (e) { estado(tr, 'err', e.message || 'No se pudo guardar la fila.'); });
   }
 
+  // Guarda las filas pendientes una atrás de otra (no en paralelo) y al terminar lleva la vista a la primera con error.
   function guardarTodo() {
     if (ocupado) return;
     var pendientes = Array.prototype.filter.call(cuerpo.children, function (tr) {
@@ -207,6 +221,7 @@
   }
 
   // ---------- pegar desde Excel ----------
+  // Minúsculas y sin tildes, para comparar textos.
   function sinTildes(t) { return (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
 
   // Excel copia el texto tal como se ve: d/m/aaaa, dd/mm/aa o aaaa-mm-dd (el año de dos cifras es 20aa)
@@ -279,6 +294,7 @@
     return cuantos >= 2 && (campos.indexOf('desde') >= 0 || campos.indexOf('persona') >= 0) ? campos : null;
   }
 
+  // Botón "Armar las filas": convierte el texto pegado (columnas separadas por tabulación, como copia Excel) en filas, hasta 300. Cuenta como dudosas las que traen un tipo, motivo o fecha que no se reconoce.
   document.getElementById('b-pegar').addEventListener('click', function () {
     var texto = document.getElementById('pegado').value;
     var aviso = document.getElementById('aviso-pegado');
@@ -313,14 +329,17 @@
   document.getElementById('b-agregar').addEventListener('click', function () { var f = agregar(); $(f, '.f-persona').focus(); });
   document.getElementById('b-agregar5').addEventListener('click', function () { for (var i = 0; i < 5; i++) agregar(); });
   bGuardar.addEventListener('click', guardarTodo);
+  // Ctrl+Enter (o Cmd+Enter) guarda todo, salvo dentro del cuadro de pegado.
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !(e.target && e.target.id === 'pegado')) guardarTodo();
   });
+  // Avisa antes de salir de la página si quedan filas sin guardar.
   window.addEventListener('beforeunload', function (e) {
     var sinGuardar = Array.prototype.some.call(cuerpo.children, function (tr) { return !tr.classList.contains('hecha') && !filaVacia(tr); });
     if (sinGuardar) { e.preventDefault(); e.returnValue = ''; }
   });
 
+  // Arranca con cinco filas vacías y el foco en la primera persona.
   for (var i = 0; i < 5; i++) agregar();
   $(cuerpo.firstElementChild, '.f-persona').focus();
 })();

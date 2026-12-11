@@ -1,3 +1,5 @@
+{# Importar datos, paso 1 (subir el archivo). Viene de employees.import_views.importar_inicio (URL import_home). Solo con el permiso employees.add_employee. #}
+{# Variables: tipo_inicial (qué opción arranca marcada; se puede pedir con ?tipo=), max_mb, trabajos (las últimas 15 importaciones). El formulario envía a import_upload. #}
 {% extends "base.html" %}
 {% block title %}Importar datos{% endblock %}
 {% block content %}
@@ -15,11 +17,13 @@
     {% csrf_token %}
     <h2>1. Subí el archivo</h2>
     <p class="lbl" id="tipo-l">¿Qué datos trae?</p>
+    {# kind: employees, absences o novelties; la vista lo valida contra los tipos que sabe importar. #}
     <div class="choice" role="radiogroup" aria-labelledby="tipo-l">
       <label><input type="radio" name="kind" value="employees"{% if tipo_inicial == 'employees' %} checked{% endif %}><div><b>Legajos</b><span>Personas: datos personales, domicilio, puesto, área, ingreso y egreso.</span></div></label>
       <label><input type="radio" name="kind" value="absences"{% if tipo_inicial == 'absences' %} checked{% endif %}><div><b>Certificados de ausencia</b><span>Licencias y ausencias. Importá primero los legajos.</span></div></label>
       <label><input type="radio" name="kind" value="novelties"{% if tipo_inicial == 'novelties' %} checked{% endif %}><div><b>Novedades de asistencia</b><span>Llegadas tarde, vacaciones, entradas y salidas de períodos viejos. Importá primero los legajos.</span></div></label>
     </div>
+    {# data-drop: rrhh.js permite soltar el archivo arrastrándolo sobre la zona (le agrega la clase "over" mientras se arrastra). #}
     <div class="drop sp" data-drop>
       {% include "partials/icon.html" with name="upload" %}
       <b>Elegí el archivo Excel (.xlsx) o CSV</b>
@@ -54,6 +58,7 @@
     <table>
       <thead><tr><th>Fecha</th><th>Datos</th><th>Archivo</th><th>Estado</th><th>Cargó</th><th class="r"></th></tr></thead>
       <tbody>
+      {# Estado del trabajo: applied = importado, uploaded = en revisión (se puede continuar), otro = cancelado. t.summary.conteo se guarda al aplicar. #}
       {% for t in trabajos %}
         <tr>
           <td class="nowrap">{{ t.created_at|date:"d/m/Y H:i" }}</td>

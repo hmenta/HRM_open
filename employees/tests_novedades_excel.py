@@ -1,4 +1,14 @@
-"""Pruebas de Excel en las novedades: importar un .xlsx, plantilla .xlsx, exportación a Excel y ida y vuelta."""
+"""Pruebas de Excel en las novedades: importar un .xlsx, plantilla .xlsx, exportación a Excel y ida y vuelta.
+
+Cubre tres cosas:
+  * Lectura de un .xlsx (`importer.leer_archivo`): cómo se pasan a texto fechas, horas y números, qué hojas se leen y
+    los límites contra archivos dañados o «bombas» ZIP.
+  * Las pantallas de importar (subir, plantilla, resultado) y la exportación a Excel de las novedades (`novedades_excel`).
+    La «ida y vuelta» exporta y vuelve a importar el mismo archivo: no tiene que cambiar nada.
+  * El «pegar desde Excel» de la carga rápida, que es JavaScript: se corre con Node contra un DOM de mentira y se
+    saltea si Node no está instalado.
+Todos los datos son inventados.
+"""
 import datetime
 import io
 import json
@@ -24,6 +34,8 @@ CABECERA = ['Legajo', 'Tipo de novedad', 'Motivo', 'Desde', 'Hasta', 'Tiempo a j
 
 
 def libro_bytes(filas, formatos=None, hojas_extra=False):
+    """Un libro .xlsx en memoria (bytes) con esas filas; `formatos` = {celda: formato de número}; `hojas_extra` agrega
+    una segunda hoja que no se tiene que leer."""
     wb = Workbook()
     ws = wb.active
     for fila in filas:
@@ -38,6 +50,8 @@ def libro_bytes(filas, formatos=None, hojas_extra=False):
 
 
 class LectorXlsxTests(TestCase):
+    """Lectura de un .xlsx a texto: valores como los vería una persona, fórmulas sin evaluar, mensajes de error y límites."""
+
     def test_convierte_los_valores_como_los_veria_una_persona(self):
         crudo = libro_bytes([
             [], CABECERA,
@@ -116,6 +130,9 @@ class LectorXlsxTests(TestCase):
 
 
 class Base(TestCase):
+    """Dos personas, algunos tipos de novedad (uno con nombre de fórmula, para probar el escape) y motivos; el usuario
+    de las pruebas es superusuario (no se prueban permisos acá, salvo en las clases del final)."""
+
     @classmethod
     def setUpTestData(cls):
         cls.ana = Employee.objects.create(employee_leg='23', first_name='Ana', last_name='Pérez', email='ana@x.com', hire_date=D(2020, 1, 1))
@@ -134,6 +151,8 @@ class Base(TestCase):
 
 
 class SubidaYPlantillaTests(Base):
+    """Subir un Excel por la pantalla de importar y descargar la plantilla .xlsx."""
+
     def test_subir_un_xlsx_y_planear(self):
         crudo = libro_bytes([CABECERA,
                              [23, 'Llegada Tarde', 'Problema de Transporte', D(2026, 10, 30), None, datetime.time(0, 4), None, None, 'Pérez, Ana'],
@@ -217,6 +236,8 @@ class SubidaYPlantillaTests(Base):
 
 
 class ExportacionTests(Base):
+    """Exportación de las novedades a Excel desde la pantalla de novedades (`?formato=xlsx`)."""
+
     def setUp(self):
         super().setUp()
         AttendanceRecord.objects.create(employee=self.ana, date=D(2026, 10, 30), leave_type=self.tarde, late_arrival=True,
@@ -230,6 +251,7 @@ class ExportacionTests(Base):
         AttendanceRecord.objects.create(employee=self.luis, date=D(2026, 11, 10))       # sin tipo ni marcas: no sale
 
     def exportar(self, qs=''):
+        """Pide la exportación (con filtros opcionales en `qs`) y devuelve (bytes, libro de openpyxl)."""
         r = self.c.get(reverse('attendance_list') + '?formato=xlsx' + qs)
         self.assertEqual(r.status_code, 200)
         self.assertIn('spreadsheetml', r['Content-Type'])
@@ -332,6 +354,9 @@ def libro_con_hojas(hojas, graficos=False):
 
 
 class LecturaDeHojasTests(Base):
+    """Qué hoja se lee de un libro con varias (ocultas, vacías, de gráfico), filas muy abajo y títulos sueltos arriba.
+    Los prefijos b3 a b8 son los códigos de los hallazgos de la auditoría."""
+
     FILA = ['23', 'Llegada Tarde', '', '30/10/2026', '', '0:04', '', '', '']
 
     def test_b3_lee_la_primera_hoja_visible_con_datos(self):
@@ -402,6 +427,8 @@ class LecturaDeHojasTests(Base):
 
 
 class ResultadoConPeriodosTests(Base):
+    """Los textos de la revisión y del resultado cuentan «filas del archivo» y «novedades» por separado cuando hay períodos."""
+
     def test_b10_los_rotulos_cuentan_filas_del_archivo_y_novedades(self):
         AttendanceRecord.objects.create(employee=self.ana, date=D(2026, 11, 10), leave_type=self.tarde)
         AttendanceRecord.objects.create(employee=self.ana, date=D(2026, 11, 11), leave_type=self.tarde)
@@ -425,6 +452,8 @@ class ResultadoConPeriodosTests(Base):
 
 
 class ExportacionMejoradaTests(Base):
+    """La exportación separa el «tiempo a justificar» del comentario, para que al reimportarla quede igual."""
+
     def test_separar_tiempo_es_la_inversa_del_importador(self):
         from .novedades_excel import separar_tiempo
         self.assertEqual(separar_tiempo('0:04'), ('0:04', ''))
@@ -469,6 +498,7 @@ class PegarDesdeExcelJsTests(Base):
     """«Pegar desde Excel» de la carga rápida (static/rrhh/js/carga.js), con un DOM de mentira (employees/tests_js/carga_pegar.js)."""
 
     def pegar(self, lineas):
+        """Pasa las líneas (listas de celdas) por el «pegar» de carga.js con Node y devuelve lo que armó, como dict."""
         base = pathlib.Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory() as tmp:
             archivo = pathlib.Path(tmp) / 'pegado.txt'
@@ -544,6 +574,8 @@ class AccesoDesdeNovedadesTests(TestCase):
 
 
 class ResultadoVuelveANovedadesTests(TestCase):
+    """Al terminar una importación el botón de «volver» lleva a la lista del tipo que se importó."""
+
     def test_despues_de_importar_novedades_el_boton_va_a_novedades(self):
         from django.contrib.auth.models import User
         from django.urls import reverse

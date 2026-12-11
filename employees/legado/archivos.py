@@ -13,6 +13,9 @@ Si dos archivos chocan de nombre se agrega -2, -3...
 - Idempotente: si el registro ya apunta a un archivo en el lugar correcto con el mismo tamaño, no se toca. Si un archivo
   quedó en disco de una corrida interrumpida (sin registro que lo use) y es igual, se reutiliza en vez de crear «-2».
 - En simulación no se escribe nada en disco: solo se reservan los nombres en memoria.
+
+Lo usa el Importador para cada archivo (foto, documento, recibo, comprobante): le pasa el nombre que ya tiene el registro (si
+lo tiene) y la ruta dentro de la exportación, y recibe el nombre final dentro de MEDIA_ROOT para guardar en el registro.
 """
 import filecmp
 import json
@@ -27,6 +30,11 @@ from .normalizar import extension
 
 
 class Archivos:
+    """Coloca los archivos de la exportación en MEDIA_ROOT con nombres ordenados, sin duplicar entre corridas.
+
+    Lleva la cuenta (stats, bytes_nuevos, por_tipo) para el informe final y recuerda los archivos que quedaron reemplazados
+    para borrarlos recién al confirmar (borrar_reemplazados), así una simulación o un error no destruyen nada.
+    """
     def __init__(self, fuente, media_root, convertidos=None, simular=False):
         self.fuente = fuente
         self.media_root = Path(media_root)
@@ -43,6 +51,10 @@ class Archivos:
 
     # ------------------------------------------------------------ conversiones TIFF → PDF
     def _cargar_conversiones(self, carpeta):
+        """Lee conversiones.json ({tif: pdf}, rutas relativas) y guarda el mapa tif → ruta absoluta del PDF.
+
+        Se ignoran los PDF que, resueltos, quedarían fuera de la carpeta de convertidos (el JSON no es de fiar a ciegas).
+        """
         carpeta = Path(carpeta).resolve()
         ruta = carpeta / 'conversiones.json'
         if not ruta.is_file():
@@ -57,6 +69,7 @@ class Archivos:
 
     # ------------------------------------------------------------ nombres ya usados
     def reservar(self, nombres):
+        """Marca nombres (relativos a MEDIA_ROOT) como ocupados: los que ya usan registros de la base, para no pisarlos ni repetirlos."""
         self.reservadas.update(n for n in nombres if n)
 
     # ------------------------------------------------------------ origen
@@ -136,6 +149,7 @@ class Archivos:
 
     @staticmethod
     def _mismo_contenido(a, b, tamano):
+        """True si `b` ya es el mismo archivo que `a` (mismo inode o contenido idéntico). Primero se compara el tamaño, que es barato."""
         try:
             if b.stat().st_size != tamano:
                 return False
@@ -146,6 +160,10 @@ class Archivos:
             return False
 
     def _poner(self, src, destino, tamano):
+        """Deja `src` en `destino`: hard-link si se puede (no gasta disco), si no copia por un temporal y renombra.
+
+        En simulación solo cuenta; no escribe nada.
+        """
         self.bytes_nuevos += tamano
         if self.simular:
             self.stats['a_poner'] += 1
@@ -157,6 +175,7 @@ class Archivos:
             return
         except OSError:
             pass
+        # Copia atómica: se copia a un .tmp oculto y se renombra, así un corte no deja un archivo a medias con el nombre final.
         temporal = destino.with_name(f'.{destino.name}.{uuid.uuid4().hex[:8]}.tmp')
         try:
             shutil.copyfile(src, temporal)
@@ -184,6 +203,7 @@ class Archivos:
         return borrados
 
     def resumen(self):
+        """Contadores para el informe de la importación (se muestran en consola y van al JSON)."""
         return {
             'enlazados (hard-link)': self.stats['enlazados'],
             'copiados': self.stats['copiados'],

@@ -1,6 +1,8 @@
+{# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html (variable plantilla) y su contexto lo arma _sec_casos. Variable: casos (cada uno con sus anotaciones, entries). Es de solo lectura. #}
 <div class="card">
   <h2>Casos y seguimientos</h2>
   {% for c in casos %}
+  {# Los casos abiertos arrancan desplegados. #}
   <details class="caso"{% if c.is_open %} open{% endif %}>
     <summary>
       <b>{{ c.title }}</b>

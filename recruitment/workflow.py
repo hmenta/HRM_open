@@ -1,3 +1,8 @@
+"""Reglas para mover una postulación de una etapa a otra.
+
+Hoy se permite pasar a cualquier etapa válida (ver `can_move`); el mapa TRANSITIONS describe el flujo "ideal" del modelo anterior,
+que ya no se aplica y se conserva como referencia.
+"""
 # Mapeo de transiciones del pipeline de selección
 TRANSITIONS = {
     "nuevo": {"en_revision", "no_aplica"},
@@ -14,6 +19,7 @@ TRANSITIONS = {
 
 
 def can_move(current, target):
+    """True si `target` es una etapa válida de Application.Stage. `current` hoy no se usa: se puede ir hacia adelante, atrás o reabrir."""
     from .models import Application
     if not target:
         return False
@@ -30,6 +36,7 @@ def can_move(current, target):
 
 
 def next_options(current):
+    """Etapas a las que se puede mover una postulación, como pares (valor, rótulo): hoy, todas (incluida la actual)."""
     from .models import Application
     #if not current:
     #    return []

@@ -1,12 +1,16 @@
+{# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html (variable plantilla) y su contexto lo arma _sec_recibos. Variables: grupos (recibos por año, el más nuevo arriba), total. Solo la ve quien tiene employees.view_payslips (si no, la vista responde 403). #}
 <div class="card">
   <div class="row between">
     <h2 style="margin:0">Recibos de sueldo{% if total %} <span class="muted small">· {{ total }}</span>{% endif %}</h2>
+    {# Cargar recibos: pide employees.add_payslip y employees.view_payslips. #}
     {% if perms.employees.add_payslip and perms.employees.view_payslips %}<a class="btn ghost sm" href="{% url 'payslip_load_home' %}">{% include "partials/icon.html" with name="upload" %}Cargar recibos</a>{% endif %}
+    {# data-abrir-todo y data-cerrar-todo: pantallas.js abre o cierra todos los años (details) dentro del contenedor indicado. #}
     {% if grupos|length > 1 %}<div class="row"><button type="button" class="btn ghost sm" data-abrir-todo="#recibos-anios">Abrir todos los años</button><button type="button" class="btn ghost sm" data-cerrar-todo="#recibos-anios">Cerrar todos</button></div>{% endif %}
   </div>
   <p class="muted small" style="margin-top:8px">Solo lo ve quien tiene permiso para recibos de sueldo. Los más nuevos van arriba.</p>
   <div id="recibos-anios">
   {% for g in grupos %}
+  {# El año más nuevo arranca abierto. #}
   <details class="anio"{% if forloop.first %} open{% endif %}>
     <summary><b>{% if g.anio %}{{ g.anio }}{% else %}Sin fecha{% endif %}</b> <span class="badge mut">{{ g.items|length }} recibo{{ g.items|length|pluralize }}</span></summary>
     <div class="files">

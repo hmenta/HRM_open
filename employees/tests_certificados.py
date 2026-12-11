@@ -2,6 +2,12 @@
 
 Correr:  python manage.py test employees.tests_certificados      (con DEBUG=True o SECRET_KEY definido en el entorno)
 Todos los datos son inventados.
+
+Cuatro grupos (todos parten de `Base`, que crea dos personas y algunos tipos de novedad):
+  * SincronizacionTests: certificados.sincronizar, o sea cómo un certificado genera, corrige y quita novedades.
+  * HistorialTests: los certificados armados a partir de las novedades del sistema anterior.
+  * PantallasTests: alta, edición y borrado de certificados desde las pantallas, y cómo se ven en el legajo.
+  * CargaRapidaTests: la carga rápida de novedades (una fila por vez, respuesta en JSON).
 """
 import datetime
 import shutil
@@ -16,22 +22,29 @@ from . import certificados
 from .models import (AbsenceCertificate, AbsenceCertificateDocument, AttendanceDocument, AttendanceRecord, Employee, EmploymentPeriod,
                      LeaveType)
 
+# Carpeta temporal de archivos para todo el módulo (así las pruebas no escriben en la carpeta real de archivos).
 MEDIA = tempfile.mkdtemp(prefix='rrhh-cert-')
-D = datetime.date
+D = datetime.date       # atajo para escribir fechas
 
 
 def tearDownModule():
+    """Al terminar el módulo se borra la carpeta temporal de archivos."""
     shutil.rmtree(MEDIA, ignore_errors=True)
 
 
 def pdf(nombre='cert.pdf'):
+    """Un archivo PDF mínimo (solo la firma y unos bytes) que pasa la validación de adjuntos."""
     return SimpleUploadedFile(nombre, b'%PDF-1.4 prueba')
 
 
 class Base(TestCase):
+    """Datos y ayudas comunes: Ana (legajo 101) y Luis (102); tipos de licencia (enfermedad, examen) y de novedad
+    (llegada tarde, cita médica, vacaciones); un usuario con sesión iniciada en `self.c`."""
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # Todas las pruebas de la clase guardan archivos en la carpeta temporal MEDIA.
         cls._media = override_settings(MEDIA_ROOT=MEDIA)
         cls._media.enable()
         cls.addClassCleanup(cls._media.disable)
@@ -60,6 +73,7 @@ class Base(TestCase):
                                                  start_date=desde, end_date=hasta, **extra)
 
     def fechas(self, emp=None):
+        """Fechas de las novedades de la persona (Ana por defecto), ordenadas."""
         return [r.date for r in AttendanceRecord.objects.filter(employee=emp or self.ana).order_by('date')]
 
 
@@ -67,6 +81,8 @@ class Base(TestCase):
 # Certificado -> novedades
 # =========================================================================
 class SincronizacionTests(Base):
+    """Un certificado mantiene las novedades de su período: una por día hábil (ver certificados.sincronizar)."""
+
     def test_un_certificado_genera_una_novedad_por_dia_habil(self):
         cert = self.cert()          # lunes 3 a miércoles 5
         self.assertEqual(certificados.sincronizar(cert), (3, 0, 0))
@@ -221,10 +237,14 @@ class SincronizacionTests(Base):
 # Tipos de novedad e historial
 # =========================================================================
 class HistorialTests(Base):
+    """Migración del historial: configurar_tipos y armar_desde_novedades (agrupa novedades con comprobante en certificados)."""
+
     def novedad(self, emp, dia, tipo, **extra):
+        """Crea una novedad suelta (sin certificado), como las que vienen del sistema anterior."""
         return AttendanceRecord.objects.create(employee=emp, date=dia, leave_type=tipo, **extra)
 
     def comprobante(self, r, nombre):
+        """Le cuelga a la novedad `r` un comprobante cuyo archivo se llama `nombre`."""
         return AttendanceDocument.objects.create(employee=r.employee, record=r, date=r.date, order=1, file=nombre,
                                                  original_name='escaneo.pdf')
 
@@ -312,7 +332,10 @@ class HistorialTests(Base):
 # Pantallas
 # =========================================================================
 class PantallasTests(Base):
+    """Pantallas de certificados (listado, alta, edición, borrado) y cómo se reflejan en el legajo y en novedades."""
+
     def form(self, **extra):
+        """Datos POST de un certificado de enfermedad de Ana del 3 al 5/3/2025; `extra` los pisa."""
         datos = {'employee': self.ana.pk, 'leave_type': self.enf.pk, 'start_date': '2025-03-03', 'end_date': '2025-03-05',
                  'observations': 'gripe'}
         datos.update(extra)
@@ -474,7 +497,10 @@ class PantallasTests(Base):
 # Carga rápida
 # =========================================================================
 class CargaRapidaTests(Base):
+    """Pantalla de carga rápida de novedades: cada fila se manda sola (POST) y la respuesta es un JSON con `ok` y un mensaje."""
+
     def fila(self, **extra):
+        """Manda una fila de carga (por defecto, llegada tarde de Ana el 27/8/2025) y devuelve la respuesta ya decodificada."""
         datos = {'persona': '101', 'tipo': self.tarde.pk, 'desde': '2025-08-27', 'hasta': '', 'comentario': '46 min'}
         datos.update(extra)
         return self.c.post(reverse('attendance_load_row'), datos).json()
@@ -607,6 +633,7 @@ class CargaRapidaTests(Base):
         self.assertIn('demasiados', d['error'])
 
     def test_un_legajo_mal_tipeado_no_cae_en_otra_persona(self):
+        # Un legajo parcial («49», «104») no debe resolverse a otra persona (1049): solo la búsqueda por nombre es aproximada.
         Employee.objects.create(first_name='Eva', last_name='Soto', email='eva@x.com', employee_leg='1049', hire_date=D(2022, 1, 1))
         for texto in ('49', '104', '1', '10'):
             d = self.fila(persona=texto)
@@ -635,6 +662,7 @@ class CargaRapidaTests(Base):
         self.assertEqual(AbsenceCertificateDocument.objects.count(), 2)
 
     def test_un_archivo_malo_entre_varios_no_deja_ninguno_en_el_disco(self):
+        # Se valida todo antes de guardar: si un archivo está mal no queda el bueno huérfano en la carpeta.
         import os
         carpeta = os.path.join(MEDIA, 'legajos', '101', 'licencias')
         antes = set(os.listdir(carpeta)) if os.path.isdir(carpeta) else set()
@@ -645,6 +673,7 @@ class CargaRapidaTests(Base):
         self.assertEqual(antes, despues)
 
     def test_dos_personas_cargando_a_la_vez_no_da_error_500(self):
+        # Simula la carrera de dos cargas simultáneas (la segunda choca con el unique): debe avisar «probá de nuevo», no dar 500.
         from unittest import mock
         from django.db import IntegrityError
         with mock.patch('employees.certificados.registrar', side_effect=IntegrityError('UNIQUE constraint failed')):

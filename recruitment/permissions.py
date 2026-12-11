@@ -5,6 +5,10 @@
   carga postulantes y mueve las etapas.
 - Consulta: tiene «Can view postulante» (recruitment.view_candidate). Solo lectura.
 - Cualquier otro usuario del sistema de RRHH NO ve nada de Reclutamiento (son datos personales de postulantes).
+
+Borrar postulantes es un permiso aparte (recruitment.delete_candidate), que tampoco incluye el rol Reclutador.
+Las vistas usan los decoradores `role_required` y `borrar_required`; los nombres de rol no son grupos de Django:
+se calculan al vuelo desde los permisos (los grupos de core/perfiles.py son solo paquetes de permisos).
 """
 from functools import wraps
 
@@ -25,6 +29,7 @@ PERM_BORRAR = "recruitment.delete_candidate"      # eliminar postulantes (permis
 
 def get_user_role(user):
     """Rol del usuario en Reclutamiento, o None si no tiene acceso."""
+    # Se evalúa de mayor a menor: superusuario, quien puede cargar y, por último, quien solo puede ver.
     if not user.is_authenticated:
         return None
     if user.is_superuser:
@@ -54,7 +59,10 @@ def borrar_required(view_func):
 
 
 def role_required(*allowed_roles):
-    """Exige sesión iniciada y que el rol esté entre los permitidos (si no, 403)."""
+    """Exige sesión iniciada y que el rol esté entre los permitidos (si no, 403).
+
+    Uso: `@role_required(*EDIT_ROLES)`. Sin sesión redirige al ingreso; con sesión pero sin rol responde 403.
+    """
     def decorator(view_func):
         @wraps(view_func)
         def _wrapped_view(request, *args, **kwargs):

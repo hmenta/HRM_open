@@ -1,3 +1,5 @@
+{# Alta y edición de un certificado de ausencia. Viene de employees.views.absence_create_view (URL absence_create) y absence_update_view (URL absence_update). #}
+{# Variables: form, accion, certificado (solo al editar; sin él es un alta). Al guardar se generan las novedades de los días hábiles del período. #}
 {% extends "base.html" %}
 {% block title %}{{ accion }} certificado{% endblock %}
 {% block content %}
@@ -10,6 +12,7 @@
   <a class="btn ghost" href="{% url 'attendance_load' %}">{% include "partials/icon.html" with name="clock" %}Carga rápida de varios</a>
 </div>
 
+{# multipart: el certificado lleva archivos adjuntos. data-once evita el doble envío (lo maneja rrhh.js). #}
 <form method="post" enctype="multipart/form-data" class="card" data-once novalidate>
   {% csrf_token %}
   {% if form.non_field_errors %}
@@ -27,6 +30,7 @@
   </div>
 
   <h2 class="section-t">{% include "partials/icon.html" with name="file" %}Archivos del certificado</h2>
+  {# Archivos ya cargados (solo al editar): se abren o se tildan "Quitar" (checkbox quitar con el id del documento). #}
   {% if certificado and certificado.documents.all %}
   <div class="files sp" style="margin-top:0;margin-bottom:16px">
     {% for doc in certificado.documents.all %}
@@ -38,12 +42,14 @@
   {% endif %}
   {% include "partials/field.html" with field=form.archivos sin_asterisco=True %}
 
+  {# "Reemplazar" aparece solo si la vista detectó novedades ya cargadas en esos días y hay que confirmar que se pisen. #}
   {% if form.reemplazar.value or form.non_field_errors %}
   <div class="sp">{% include "partials/field.html" with field=form.reemplazar %}</div>
   {% endif %}
 
   <div class="actionbar">
     <a class="btn ghost" href="{% url 'absence_list' %}">Cancelar</a>
+    {# "Guardar y cargar otro" (name=otro) solo existe en el alta. #}
     {% if not certificado %}<button class="btn ghost" type="submit" name="otro" value="1">{% include "partials/icon.html" with name="plus" %}Guardar y cargar otro</button>{% endif %}
     <button class="btn good" type="submit">{% include "partials/icon.html" with name="check" %}Guardar certificado</button>
   </div>

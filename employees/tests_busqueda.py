@@ -2,6 +2,14 @@
 
 Correr:  python manage.py test employees.tests_busqueda      (con DEBUG=True o SECRET_KEY definido en el entorno)
 Todos los datos son inventados.
+
+Qué cubre:
+  * FuncionesDeBusqueda: las funciones puras de búsqueda.py (sin_tildes, palabras_de_busqueda).
+  * BuscadorDeLegajos / OrdenDeLaLista: el listado de legajos con el buscador y el orden alfabético, que tienen que
+    ignorar tildes y mayúsculas igual en SQLite y en PostgreSQL.
+  * ExportacionAExcel: la descarga .xlsx (exportar.py): permisos, hojas, enlace de cada fila con su persona, datos
+    reservados, recibos y protección contra fórmulas y caracteres de control.
+  * TextoConNul: el carácter NUL en un buscador (PostgreSQL lo rechaza) no debe dar error 500.
 """
 import datetime
 import io
@@ -18,6 +26,7 @@ from .tests_pantallas import cerrar, cliente, usuario
 
 
 def persona(n, nombre, apellido, **extra):
+    """Crea un legajo de prueba. El número `n` define el legajo (100 + n), el DNI, el CUIL y el correo, para que no se repitan."""
     datos = {'first_name': nombre, 'last_name': apellido, 'employee_leg': str(100 + n), 'dni': f'3011{n:04d}',
              'cuil': f'20-3011{n:04d}-5', 'email': f'persona{n}@example.com', 'hire_date': datetime.date(2022, 3, 1),
              'position': 'Técnica'}
@@ -26,10 +35,13 @@ def persona(n, nombre, apellido, **extra):
 
 
 def nombres(respuesta):
+    """Los «Apellido, Nombre» de la página de resultados del listado de legajos, en el orden en que salen."""
     return [f'{e.last_name}, {e.first_name}' for e in respuesta.context['page']]
 
 
 class FuncionesDeBusqueda(TestCase):
+    """Las funciones de normalización de búsqueda.py, probadas solas."""
+
     def test_sin_tildes(self):
         self.assertEqual(sin_tildes('Martín'), 'martin')
         self.assertEqual(sin_tildes('  ÁÉÍÓÚ Üü Ñandú  '), 'aeiou uu nandu')
@@ -44,6 +56,8 @@ class FuncionesDeBusqueda(TestCase):
 
 
 class BuscadorDeLegajos(TestCase):
+    """El buscador del listado de legajos (?q=...): no distingue tildes ni mayúsculas y busca en varios campos."""
+
     @classmethod
     def setUpTestData(cls):
         cls.lector = usuario('lector')
@@ -55,6 +69,7 @@ class BuscadorDeLegajos(TestCase):
         persona(6, 'Ana', 'Pérez', is_active=False)
 
     def buscar(self, texto, **extra):
+        """Pide el listado con `q=texto` (más otros filtros) como un usuario sin permisos especiales."""
         return cliente(self.lector).get(reverse('employee_list'), {'q': texto, **extra})
 
     def test_martin_con_y_sin_tilde_y_en_mayusculas_encuentra_a_los_tres(self):
@@ -98,6 +113,7 @@ class BuscadorDeLegajos(TestCase):
         self.assertEqual(nombres(self.buscar('perez', estado='activos')), ['Pérez, Martin'])
 
     def test_pagina_completa_y_fragmento_para_el_buscador_en_vivo(self):
+        # Con parcial=1 la vista devuelve solo la tabla de resultados (la que reemplaza el buscador en vivo), no la página entera.
         c = cliente(self.lector)
         completa = c.get(reverse('employee_list'), {'q': 'martin'})
         self.assertContains(completa, 'data-vivo="#resultados"')
@@ -110,6 +126,7 @@ class BuscadorDeLegajos(TestCase):
         self.assertNotContains(parcial, 'data-vivo')       # solo la tabla: nada del formulario ni del encabezado
 
     def test_los_enlaces_de_pagina_no_arrastran_el_parametro_parcial(self):
+        # Los enlaces de paginación no deben llevar parcial=1: si no, al hacer clic se cargaría solo el fragmento.
         for n in range(10, 40):
             persona(n, f'Pedro{n}', 'Lopez')
         r = cliente(self.lector).get(reverse('employee_list'), {'q': 'pedro', 'parcial': '1'})
@@ -139,6 +156,8 @@ class BuscadorDeLegajos(TestCase):
 
 
 class OrdenDeLaLista(TestCase):
+    """Orden del listado: alfabético sin distinguir tildes ni mayúsculas (igual en SQLite y PostgreSQL)."""
+
     def test_el_orden_por_apellido_no_distingue_tildes_ni_mayusculas(self):
         for n, apellido in enumerate(('Zárate', 'Álvarez', 'Benítez', 'Ñandú', 'Nuñez', 'lopez', 'Alonso')):
             persona(n + 1, 'Ana', apellido)
@@ -158,6 +177,9 @@ class OrdenDeLaLista(TestCase):
 # Exportación a Excel
 # ------------------------------------------------------------------------------------------------
 class ExportacionAExcel(TestCase):
+    """Descarga de legajos a Excel. Hay tres usuarios: `lector` (no puede exportar), `exporta` (solo export_data) y
+    `exporta_todo` (además ve datos reservados y recibos). Los datos de ejemplo cubren cada hoja del libro."""
+
     @classmethod
     def setUpTestData(cls):
         cls.lector = usuario('lector')
@@ -189,19 +211,23 @@ class ExportacionAExcel(TestCase):
                                file='legajos/101/recibos/2024/recibo.pdf')
 
     def descargar(self, user, **parametros):
+        """Pide la exportación como `user`, con los mismos filtros que el listado (q, estado, orden...)."""
         return cliente(user).get(reverse('employee_export'), parametros)
 
     def libro(self, user, **parametros):
+        """Descarga la exportación y la abre con openpyxl para poder revisar sus hojas."""
         respuesta = self.descargar(user, **parametros)
         self.assertEqual(respuesta.status_code, 200)
         return load_workbook(io.BytesIO(b''.join(respuesta.streaming_content)))
 
     @staticmethod
     def filas(hoja):
+        """Todas las filas de una hoja como listas de valores (la primera es la de títulos)."""
         return [list(f) for f in hoja.iter_rows(values_only=True)]
 
     @classmethod
     def todo_el_texto(cls, libro):
+        """Todo el contenido del libro en un solo texto: sirve para comprobar que cierto dato aparece o NO aparece en ningún lado."""
         return '\n'.join(str(v) for hoja in libro for f in hoja.iter_rows(values_only=True) for v in f if v is not None)
 
     # --- quién puede ---
@@ -279,6 +305,7 @@ class ExportacionAExcel(TestCase):
 
     # --- datos reservados y recibos ---
     def test_sin_permiso_no_salen_datos_reservados_ni_recibos(self):
+        # Con el permiso de exportar pero sin los de datos reservados ni recibos, esos datos no pueden estar en ninguna celda.
         libro = self.libro(self.exporta)
         texto = self.todo_el_texto(libro)
         for reservado in ('987654', 'Banco Ficticio', '0170099220000067890123', 'Observacion medica reservada', 'XYZ-PREPAGA'):
@@ -313,6 +340,7 @@ class ExportacionAExcel(TestCase):
 
     # --- filtros de la lista ---
     def test_exporta_lo_mismo_que_se_esta_buscando(self):
+        # La exportación respeta el filtro de la pantalla: las hojas de detalle traen solo las filas de las personas filtradas.
         libro = self.libro(self.exporta, q='martin')                                       # sin tilde: encuentra a Martín
         self.assertEqual([f[3] for f in self.filas(libro['Legajos'])[1:]], ['Gómez'])
         self.assertEqual(len(self.filas(libro['Novedades'])), 2)                           # solo las de Martín
@@ -334,6 +362,7 @@ class ExportacionAExcel(TestCase):
 
     # --- seguridad del archivo ---
     def test_un_texto_que_empieza_con_igual_no_se_vuelve_formula(self):
+        # Un nombre como «=1+1» tiene que quedar como texto: si Excel lo tomara por fórmula, sería un vector de ataque.
         persona(7, '=1+1', 'Peligro', email='peligro@example.com')
         legajos = self.libro(self.exporta)['Legajos']
         celda = [f for f in legajos.iter_rows() if f[3].value == 'Peligro'][0][4]

@@ -1,3 +1,4 @@
+{# Agradecimiento después de postularse en el portal de empleo. Pública. Viene de recruitment.views.portal_thanks (URL recruitment:portal_thanks). #}
 {% extends "portal/base.html" %}
 {% block title %}¡Gracias por postularte!{% endblock %}
 {% block content %}
@@ -6,6 +7,7 @@
   <p class="muted">Gracias por tu interés. Recursos Humanos revisará tu perfil y se comunicará con vos si tu experiencia se ajusta a una búsqueda.</p>
   <p class="muted small">Tus datos se tratan con fines de selección de personal, según el consentimiento que diste.</p>
   <a class="btn ghost" href="{% url 'recruitment:portal_apply' %}">Postularme a otra búsqueda</a>
+  {# Solo para quien tiene sesión. #}
   {% if user.is_authenticated %}<a class="btn ghost" href="{% url 'recruitment:position_list' %}">Volver a Reclutamiento</a>{% endif %}
 </div>
 {% endblock %}

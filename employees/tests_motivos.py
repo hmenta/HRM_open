@@ -1,4 +1,10 @@
-"""Pruebas del «Motivo» de las novedades: catálogo, importación CSV, listado, exportación, carga rápida y agrupación."""
+"""Pruebas del «Motivo» de las novedades: catálogo, importación CSV, listado, exportación, carga rápida y agrupación.
+
+El motivo (`NoveltyReason`) explica por qué hay una novedad (enfermedad, mudanza, trámite...) y es distinto del tipo
+(`LeaveType`: vacaciones, llegada tarde...). Algunos motivos, como «Otros», piden un detalle escrito. Acá se prueba que el
+motivo viaje bien por todos los caminos: el catálogo y su admin, la importación (que no se pisa sin «Reemplazar»), las
+pantallas de novedades, la carga rápida, los certificados y la agrupación de días seguidos. Los datos son inventados.
+"""
 import datetime
 import unittest
 
@@ -13,10 +19,14 @@ from .models import AbsenceCertificate, AttendanceRecord, Employee, ImportJob, L
 from .views import _agrupar_novedades
 
 D = datetime.date
+# Encabezado de importación con las columnas de motivo y de detalle del motivo.
 CAB = 'Empleado / Persona;Legajo;Fecha;Novedad a Informar (Marcas);Motivo;Detalle del motivo;Tiempo (hh:mm)\r\n'
 
 
 class Base(TestCase):
+    """Una persona, tres tipos de novedad y los motivos que crea la migración (enfermedad, mudanza, otros);
+    un usuario común y un superusuario."""
+
     @classmethod
     def setUpTestData(cls):
         cls.ana = Employee.objects.create(employee_leg='101', first_name='Ana', last_name='Pérez', email='ana@x.com',
@@ -35,16 +45,20 @@ class Base(TestCase):
         self.c.force_login(self.user)
 
     def job(self, texto, opciones=None):
+        """Un `ImportJob` de novedades a partir del texto CSV, con las columnas asignadas como lo haría el sistema solo."""
         headers, filas = importer.leer_csv(texto, ';', 1000)
         return ImportJob.objects.create(
             kind='novelties', filename='x.csv', content=texto, delimiter=';', headers=headers, row_count=len(filas),
             mapping=importer.sugerir_mapeo(importer.TIPOS['novelties'], headers), options=opciones or {})
 
     def novedad(self, dia=D(2025, 3, 10), tipo=None, **extra):
+        """Crea una novedad de ausencia de Ana (tipo «Ausente» salvo que se indique); `extra` agrega motivo, detalle, etc."""
         return AttendanceRecord.objects.create(employee=self.ana, date=dia, leave_type=tipo or self.ausente, absence=True, **extra)
 
 
 class ModeloTests(Base):
+    """El modelo del motivo: catálogo inicial, detalle obligatorio, nombre único y protección contra el borrado."""
+
     def test_la_migracion_cargo_el_catalogo(self):
         nombres = set(NoveltyReason.objects.values_list('name', flat=True))
         self.assertTrue({'Enfermedad', 'Atención de familiar', 'Examen / estudio', 'Mudanza', 'Trámite personal', 'Otros'} <= nombres)
@@ -76,6 +90,8 @@ class ModeloTests(Base):
 
 
 class AdminTests(Base):
+    """El motivo en la administración de Django."""
+
     def test_admin_de_motivos(self):
         self.novedad(reason=self.enfermedad)
         self.c.force_login(self.admin)
@@ -96,6 +112,8 @@ class AdminTests(Base):
 
 
 class ColumnasTests(Base):
+    """Reconocimiento de las columnas de motivo y detalle al importar, y la plantilla descargable."""
+
     def test_reconoce_las_columnas_nuevas(self):
         h, _ = importer.leer_csv(CAB + 'a;1;01/01/2025;x;y;z;\r\n', ';', 10)
         m = importer.sugerir_mapeo(importer.TIPOS['novelties'], h)
@@ -142,7 +160,11 @@ class ColumnasTests(Base):
 
 
 class ImportacionTests(Base):
+    """Importar novedades con motivo: motivos conocidos, desconocidos (se cargan como «Otros» con el texto como detalle),
+    el detalle obligatorio y los conflictos con un día ya cargado."""
+
     def aplicar(self, filas, opciones=None):
+        """Importa de verdad las filas (con el encabezado ya puesto) y devuelve (plan, abortado, creados)."""
         return importer.aplicar(self.job(CAB + filas, opciones))
 
     def test_motivo_conocido(self):
@@ -264,6 +286,8 @@ class ImportacionTests(Base):
 
 
 class PantallasTests(Base):
+    """El motivo en las pantallas: lista de novedades (filtro, paginado, CSV), ficha del legajo y exportación a Excel."""
+
     def setUp(self):
         super().setUp()
         self.novedad(D(2025, 3, 10), reason=self.enfermedad)
@@ -330,6 +354,8 @@ class PantallasTests(Base):
 
 
 class AgrupacionTests(Base):
+    """`_agrupar_novedades` de la ficha: no junta días seguidos si el motivo (o su detalle) cambia."""
+
     def test_no_junta_dias_seguidos_con_distinto_motivo(self):
         dias = [self.novedad(D(2025, 3, 3), tipo=self.vacas, reason=self.enfermedad),
                 self.novedad(D(2025, 3, 4), tipo=self.vacas, reason=self.enfermedad),
@@ -353,7 +379,10 @@ class AgrupacionTests(Base):
 
 
 class CargaRapidaTests(Base):
+    """La planilla de carga rápida con motivo (`novedades_cargar_fila_view` y `certificados.registrar`)."""
+
     def fila(self, **extra):
+        """Envía una fila a la carga rápida (por defecto, «Ausente» el 27/08/2025 para el legajo 101) y devuelve el JSON."""
         datos = {'persona': '101', 'tipo': self.ausente.pk, 'desde': '2025-08-27', 'hasta': '', 'comentario': ''}
         datos.update(extra)
         return self.c.post(reverse('attendance_load_row'), datos).json()
@@ -434,6 +463,7 @@ class AuditoriaFableTests(Base):
     """Casos de la auditoría final del «Motivo»."""
 
     def fila(self, **extra):
+        """Igual que en `CargaRapidaTests`: una fila de la carga rápida; devuelve el JSON."""
         datos = {'persona': '101', 'tipo': self.ausente.pk, 'desde': '2025-08-27', 'hasta': '', 'comentario': ''}
         datos.update(extra)
         return self.c.post(reverse('attendance_load_row'), datos).json()
@@ -502,6 +532,7 @@ class AuditoriaFableTests(Base):
                                                 reemplazar=True), 'Ya estaba cargado.')
 
     def test_parametros_raros_no_rompen(self):
+        # «²» y un número gigante parecen dígitos pero no se pueden convertir a entero: no tiene que dar error 500.
         for valor in ('²', '9' * 30):
             self.assertEqual(self.c.get(reverse('attendance_list'), {'motivo': valor}).status_code, 200)
             self.assertEqual(self.c.get(reverse('attendance_list'), {'tipo': valor}).status_code, 200)

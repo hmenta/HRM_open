@@ -1,3 +1,4 @@
+{# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html (variable plantilla) y su contexto lo arma _sec_licencias. Variables: employee, ausencias (certificados de ausencia de la persona, con sus archivos). #}
 <div class="card">
   <div class="row between"><h2 style="margin:0">Licencias y ausencias</h2><a class="btn ghost sm" href="{% url 'absence_create' %}?employee_id={{ employee.pk }}">{% include "partials/icon.html" with name="plus" %}Cargar certificado</a></div>
   <p class="muted small" style="margin-top:8px">Certificados y justificativos cargados. Cada uno deja sus días en <a href="{% url 'employee_section' employee.pk 'asistencia' %}">Asistencia</a>, agrupados por período.</p>

@@ -1,4 +1,10 @@
-"""Pruebas del importador masivo de novedades de asistencia (marcas)."""
+"""Pruebas del importador masivo de novedades de asistencia (marcas), tipo `novelties` de `importer.py`.
+
+Se prueba el recorrido completo sobre un `ImportJob` armado en memoria: reconocer columnas, revisar (`importer.planear`,
+que no guarda nada) y aplicar (`importer.aplicar`). Los puntos delicados son qué pasa cuando el día ya tiene una novedad
+(no se pisa sin la opción «Reemplazar»), los períodos con «Hasta» (una novedad por día hábil), las marcas de entrada y
+salida, y que reimportar el mismo archivo no duplique nada. Todos los datos son inventados.
+"""
 import datetime
 
 from django.test import TestCase
@@ -6,11 +12,14 @@ from django.test import TestCase
 from . import importer
 from .models import AttendanceRecord, Employee, ImportJob, LeaveType
 
+# Encabezados de ejemplo: el viejo (que se sigue entendiendo) y el de la planilla actual de RRHH.
 CAB = 'Empleado / Persona;Legajo;Fecha;Novedad a Informar (Marcas);Tiempo (hh:mm)\r\n'        # encabezados viejos (se siguen entendiendo)
 CAB_NUEVA = 'Legajo;Tipo de novedad;Motivo;Desde;Hasta;Tiempo a justificar;Detalle del motivo;Comentario;Empleado / Persona\r\n'
 
 
 class Base(TestCase):
+    """Dos personas (Ana, legajo 101, y Luis, 102) y tres tipos de novedad (llegada tarde, retiro antes de hora y vacaciones)."""
+
     @classmethod
     def setUpTestData(cls):
         cls.ana = Employee.objects.create(employee_leg='101', first_name='Ana', last_name='Pérez', email='ana@x.com',
@@ -22,6 +31,7 @@ class Base(TestCase):
         cls.vacas = LeaveType.objects.create(code=903, name='Vacaciones', marks_absence=True)
 
     def job(self, texto, opciones=None):
+        """Un `ImportJob` de novedades a partir del texto CSV, con las columnas asignadas como lo haría el sistema solo."""
         headers, filas = importer.leer_csv(texto, ';', 1000)
         return ImportJob.objects.create(
             kind='novelties', filename='x.csv', content=texto, delimiter=';', headers=headers, row_count=len(filas),
@@ -30,6 +40,8 @@ class Base(TestCase):
 
 
 class NovedadesImportTests(Base):
+    """Importación con el formato viejo de columnas: lectura, errores comunes, tipos nuevos y conflictos con lo ya cargado."""
+
     def test_reconoce_las_columnas_de_la_plantilla(self):
         h, _ = importer.leer_csv(CAB + 'a;1;01/01/2025;x;\r\n', ';', 10)
         m = importer.sugerir_mapeo(importer.TIPOS['novelties'], h)
@@ -248,7 +260,8 @@ class ComentarioDistintoTests(Base):
 
 
 class AuditoriaTests(Base):
-    """Correcciones de la auditoría: espacios, filas sin cambios, marcas con comentario, consultas, topes y mensajes."""
+    """Correcciones de la auditoría: espacios, filas sin cambios, marcas con comentario, consultas, topes y mensajes.
+    Los prefijos de los tests (m1, m2, m3, m5, b2) son los códigos de los hallazgos de esa auditoría."""
 
     def setUp(self):
         from .models import NoveltyReason
@@ -256,6 +269,7 @@ class AuditoriaTests(Base):
         self.cita = NoveltyReason.objects.create(name='Cita Médica')
 
     def estados(self, texto, opciones=None):
+        """Los estados que da la revisión para cada fila del texto (sin guardar nada)."""
         return [f.estado for f in importer.planear(self.job(texto, opciones)).filas]
 
     # --- M1
@@ -340,6 +354,7 @@ class AuditoriaTests(Base):
 
     # --- M5
     def test_m5_las_novedades_existentes_y_los_feriados_se_consultan_de_una_vez(self):
+        # Se cuentan las consultas SQL: revisar muchas filas no puede hacer una consulta por fila.
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
         from .models import Holiday

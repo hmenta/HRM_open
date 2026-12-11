@@ -1,3 +1,15 @@
+"""Vistas de Reclutamiento.
+
+Secciones:
+  * Tablero kanban de postulaciones por etapa (con movimiento por AJAX).
+  * Búsquedas: listado con filtros y orden, alta, edición y detalle.
+  * Postulantes: listado, alta, edición, ficha, CV (descarga, reemplazo y lectura con IA), notas por etapa, asignación a
+    búsquedas y eliminación.
+  * Portal público de postulación (sin sesión), con campo trampa y límite de envíos por IP.
+
+Permisos: las vistas internas usan `role_required` (todos los roles para ver, solo EDIT_ROLES para modificar) y la baja de
+postulantes `borrar_required`; ver recruitment/permissions.py. Los cambios de etapa siempre dejan un StageLog.
+"""
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -22,6 +34,7 @@ from .workflow import can_move, next_options
 
 
 def _form_page(request, form, heading, cancel_url):
+    """Muestra un formulario genérico con título y un botón «cancelar» que vuelve a `cancel_url`."""
     return render(request, "recruitment/form.html", {
         "form": form, "heading": heading, "cancel_url": cancel_url,
     })
@@ -31,6 +44,7 @@ def _form_page(request, form, heading, cancel_url):
 
 @role_required(*ALL_ROLES)
 def kanban_board_view(request):
+    """Tablero con una columna por etapa. Opcionalmente filtra por búsqueda (?position=<id>)."""
     apps = Application.objects.select_related("candidate", "position")
     position = request.GET.get("position", "")
     if position.isdigit():
@@ -50,6 +64,7 @@ def kanban_board_view(request):
 @role_required(*EDIT_ROLES)
 @require_POST
 def update_stage_ajax(request, pk):
+    """Mueve una postulación de columna (arrastrando en el tablero). Responde JSON: 200 si se movió, 400 si no se pudo."""
     application = get_object_or_404(Application, pk=pk)
     new_stage = request.POST.get("new_stage")
 
@@ -81,6 +96,7 @@ POSITION_DATE_SORTS = {"start_date", "closing_date"}
 
 
 def _sin_p(request):
+    """Query string actual sin el número de página (para armar los enlaces de paginación)."""
     q = request.GET.copy()
     q.pop("p", None)
     return q.urlencode()
@@ -88,6 +104,7 @@ def _sin_p(request):
 
 @role_required(*ALL_ROLES)
 def position_list(request):
+    """Listado de búsquedas con filtros (?q=, ?status=), orden por columna (?sort=, con «-» para descendente) y paginado (?p=)."""
     positions = Position.objects.select_related("owner").annotate(
         n_apps=Count("applications"),
         n_hired=Count("applications", filter=Q(applications__stage=Application.Stage.HIRED)),
@@ -106,6 +123,7 @@ def position_list(request):
     else:
         status = ""
 
+    # Orden: solo se aceptan los de la lista blanca; cualquier otro valor cae en «más nuevas primero».
     desc = sort.startswith("-")
     clave = sort.lstrip("-")
     if clave not in POSITION_SORT_FIELDS:
@@ -117,6 +135,7 @@ def position_list(request):
         orden = F(campo).desc() if desc else F(campo).asc()
     positions = positions.order_by(orden, "-pk")
 
+    # Encabezados de columna ordenables: el enlace de cada una invierte el sentido si ya es la columna activa, y conserva los filtros.
     base = {k: v for k, v in (("q", q), ("status", status)) if v}
     columnas = []
     for key, label in (("title", "Título"), ("client", "Cliente / Área"), ("status", "Estado"),
@@ -138,6 +157,7 @@ def position_list(request):
 
 @role_required(*EDIT_ROLES)
 def position_create(request):
+    """Alta de búsqueda; quien la crea queda como responsable."""
     form = PositionForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         position = form.save(commit=False)
@@ -150,6 +170,7 @@ def position_create(request):
 
 @role_required(*EDIT_ROLES)
 def position_edit(request, pk):
+    """Edición de una búsqueda existente."""
     position = get_object_or_404(Position, pk=pk)
     form = PositionForm(request.POST or None, instance=position)
     if request.method == "POST" and form.is_valid():
@@ -161,6 +182,7 @@ def position_edit(request, pk):
 
 @role_required(*ALL_ROLES)
 def position_detail(request, pk):
+    """Detalle de una búsqueda con sus postulaciones por etapa. `cupo_completo` avisa si las contrataciones cubren las vacantes."""
     position = get_object_or_404(Position, pk=pk)
     apps = list(position.applications.select_related("candidate"))
     columns = [
@@ -178,6 +200,7 @@ def position_detail(request, pk):
 
 @role_required(*ALL_ROLES)
 def candidate_list(request):
+    """Listado de postulantes (máximo 300) con búsqueda de texto (?q=, incluye el texto del CV) y filtros por búsqueda y etapa."""
     qs = Candidate.objects.all()
     q = request.GET.get("q", "").replace("\x00", "").strip()
     position = request.GET.get("position", "")
@@ -208,6 +231,7 @@ def candidate_list(request):
 
 @role_required(*EDIT_ROLES)
 def candidate_create(request):
+    """Alta manual de un postulante. Si trae CV y el agente de IA está activo, se completan los campos vacíos desde el CV."""
     form = CandidateForm(request.POST or None, request.FILES or None)
     if request.method == "POST" and form.is_valid():
         candidate = form.save(commit=False)
@@ -222,6 +246,7 @@ def candidate_create(request):
 
 @role_required(*EDIT_ROLES)
 def candidate_edit(request, pk):
+    """Edición de un postulante. Si se cambia el CV, se borra el archivo anterior al confirmar y (con IA activa) se vuelve a leer."""
     candidate = get_object_or_404(Candidate, pk=pk)
     cv_anterior = candidate.cv_file.name          # antes de que el formulario modifique la instancia
     storage = candidate.cv_file.storage
@@ -241,10 +266,11 @@ def candidate_edit(request, pk):
         reverse("recruitment:candidate_detail", args=[candidate.pk])
     )
 
-# Para desafectar a un candidato de una búsqueda.
+# Para desafectar a un candidato de una búsqueda: no se borra la postulación, pasa a la etapa «Baja».
 @role_required(*EDIT_ROLES)
 @require_POST
 def application_delete(request, pk):
+    """Desafecta al postulante de una búsqueda (la deja en «Baja» con su historial)."""
     application = get_object_or_404(Application, pk=pk)
     candidate_pk = application.candidate.pk
     position_title = application.position.title
@@ -267,7 +293,8 @@ def application_delete(request, pk):
     messages.success(request, f"Candidato desafectado de la búsqueda '{position_title}' (historial conservado).")
     return redirect("recruitment:candidate_detail", pk=candidate_pk)
 
-STAGE_NOTE_MAX = 2000
+STAGE_NOTE_MAX = 2000      # largo máximo de la nota de una etapa
+# Etapas en las que la postulación ya terminó: en la ficha se muestran aparte y solo para leer.
 CLOSED_STAGES = (Application.Stage.BAJA, Application.Stage.NO_APLICA, Application.Stage.HIRED)
 
 
@@ -286,6 +313,7 @@ def _bloques_de_notas(app, solo_con_nota):
 
 @role_required(*ALL_ROLES)
 def candidate_detail(request, pk):
+    """Ficha del postulante: postulaciones activas (con acciones y notas), cerradas, historial de etapas y datos del CV."""
     candidate = get_object_or_404(Candidate, pk=pk)
     puede_editar = get_user_role(request.user) in EDIT_ROLES
 
@@ -322,6 +350,7 @@ def candidate_detail(request, pk):
 @role_required(*EDIT_ROLES)
 @require_POST
 def application_save_stage_note(request, pk):
+    """Guarda (o borra, si viene vacía) la nota de una etapa de la postulación. Se valida la etapa y el largo."""
     application = get_object_or_404(Application, pk=pk)
     stage = request.POST.get("stage", "")
     text = request.POST.get("note", "").strip()
@@ -348,6 +377,7 @@ def application_save_stage_note(request, pk):
 @role_required(*EDIT_ROLES)
 @require_POST
 def candidate_parse_cv(request, pk):
+    """Botón «leer CV con IA» de la ficha: completa los campos vacíos y avisa el resultado con un mensaje."""
     candidate = get_object_or_404(Candidate, pk=pk)
     if not agente_habilitado():
         messages.error(request, "El lector de CV por IA no está habilitado.")
@@ -362,6 +392,7 @@ def candidate_parse_cv(request, pk):
 @role_required(*EDIT_ROLES)
 @require_POST
 def candidate_replace_cv(request, pk):
+    """Reemplaza el CV del postulante por uno nuevo (validado igual que al cargarlo); el archivo viejo se elimina."""
     candidate = get_object_or_404(Candidate, pk=pk)
     form = CvUploadForm(request.POST, request.FILES)
     if form.is_valid():
@@ -374,6 +405,7 @@ def candidate_replace_cv(request, pk):
 
 @borrar_required
 def candidate_delete(request, pk):
+    """Elimina un postulante con todo lo suyo. Por GET pide confirmación; la baja se hace por POST. Exige delete_candidate."""
     candidate = get_object_or_404(Candidate, pk=pk)
     if request.method == "POST":
         nombre = str(candidate)
@@ -389,6 +421,7 @@ def candidate_delete(request, pk):
 
 @role_required(*ALL_ROLES)
 def candidate_cv(request, pk):
+    """Descarga el archivo del CV (404 si no tiene o si el archivo ya no está en el disco)."""
     candidate = get_object_or_404(Candidate, pk=pk)
     if not candidate.cv_file:
         raise Http404("El candidato no tiene CV adjunto.")
@@ -401,6 +434,11 @@ def candidate_cv(request, pk):
 @role_required(*EDIT_ROLES)
 @require_POST
 def assign_candidate_position(request, pk):
+    """Postula al candidato a una búsqueda abierta.
+
+    Si ya estaba activo en esa búsqueda solo avisa; si estaba en «Baja» o «No aplica» lo reactiva en «Nuevo»; si nunca
+    estuvo, crea la postulación. Todo cambio deja registro en el historial.
+    """
     candidate = get_object_or_404(Candidate, pk=pk)
     position_id = request.POST.get("position_id", "")
 
@@ -450,6 +488,7 @@ def assign_candidate_position(request, pk):
 @role_required(*EDIT_ROLES)
 @require_POST
 def application_move(request, pk):
+    """Cambia la etapa de una postulación desde la ficha (con comentario opcional) y registra el cambio en el historial."""
     application = get_object_or_404(Application, pk=pk)
     to_stage = request.POST.get("to_stage")
     # Se limita al largo del campo y se quita NUL: PostgreSQL rechaza lo que SQLite dejaba pasar.
@@ -479,6 +518,7 @@ def application_move(request, pk):
     return redirect("recruitment:candidate_detail", pk=application.candidate.pk)
 
 
+# Límite de envíos del portal público (contados en la caché, que vive en la memoria del proceso).
 PORTAL_MAX_ENVIOS = 5          # por dirección IP
 PORTAL_VENTANA_SEG = 3600      # por hora
 
@@ -490,17 +530,23 @@ def _ip_cliente(request):
 
 
 def _portal_o_404():
+    """Hace que el portal responda 404 cuando está apagado (PORTAL_ENABLED=False)."""
     if not getattr(settings, "PORTAL_ENABLED", True):
         raise Http404("El portal de empleo no está habilitado.")
 
 
 def portal_apply(request):
+    """Formulario público de postulación (no pide sesión).
+
+    Defensas: campo trampa (honeypot) para bots y tope de envíos por IP y por hora. Si todo sale bien, redirige a «gracias».
+    """
     _portal_o_404()
     if request.method == "POST" and request.POST.get(HONEYPOT, "").strip():
         # Campo trampa lleno: es un bot. Se descarta en silencio mostrando la página de gracias.
         return redirect("recruitment:portal_thanks")
     form = PortalApplyForm(request.POST or None, request.FILES or None)
     if request.method == "POST" and form.is_valid():
+        # Contador por IP en la caché: add() lo crea solo si no existe (con vencimiento) e incr() suma este envío.
         clave = f"portal-envios:{_ip_cliente(request)}"
         cache.add(clave, 0, PORTAL_VENTANA_SEG)
         if cache.incr(clave) > PORTAL_MAX_ENVIOS:
@@ -524,5 +570,6 @@ def portal_apply(request):
 
 
 def portal_thanks(request):
+    """Página de agradecimiento después de postularse."""
     _portal_o_404()
     return render(request, "portal/thanks.html")

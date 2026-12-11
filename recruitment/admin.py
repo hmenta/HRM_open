@@ -1,3 +1,4 @@
+"""Registro de los modelos de Reclutamiento en el admin de Django (listados, filtros y búsquedas básicas)."""
 from django.contrib import admin
 from .models import Position, Candidate, Application, StageLog
 

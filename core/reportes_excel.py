@@ -1,4 +1,8 @@
-"""Excel de los reportes: las mismas tablas que la pantalla. Los textos que empiezan con = + - @ se neutralizan (inyección de fórmulas)."""
+"""Excel de los reportes: las mismas tablas que la pantalla. Los textos que empiezan con = + - @ se neutralizan (inyección de fórmulas).
+
+Se arma con openpyxl a partir del dict que devuelve core.reportes.armar_reportes. Una hoja por tabla: Resumen, dotación por
+área y por sector, ingresos y egresos, ausentismo, embudo de selección y búsquedas abiertas.
+"""
 import io
 
 from django.utils import timezone
@@ -7,6 +11,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
+# Caracteres con los que un texto sería interpretado como fórmula por Excel/LibreOffice.
 _PELIGROSOS = ('=', '+', '-', '@', '\t', '\r')
 _ENCABEZADO = PatternFill('solid', fgColor='1F2A5C')
 
@@ -18,6 +23,7 @@ def texto_seguro(valor):
 
 
 def _poner(ws, fila, col, valor, formato=None):
+    # Todo texto pasa por texto_seguro: los datos vienen de personas (nombres de búsquedas, áreas) y no son de fiar.
     if isinstance(valor, str):
         valor = texto_seguro(valor)
     celda = ws.cell(row=fila, column=col, value=valor)
@@ -29,6 +35,7 @@ def _poner(ws, fila, col, valor, formato=None):
 
 
 def _hoja(libro, titulo, encabezados, filas, formatos=None, primera=False, anchos=None):
+    # `formatos` y `anchos` son dicts {índice de columna desde 0: formato numérico / ancho}. La primera hoja reutiliza la que trae el libro.
     ws = libro.active if primera else libro.create_sheet()
     ws.title = titulo
     for c, texto in enumerate(encabezados, 1):
@@ -45,9 +52,12 @@ def _hoja(libro, titulo, encabezados, filas, formatos=None, primera=False, ancho
 
 
 def armar_excel(r, usuario=''):
-    """Libro (BytesIO ya listo para entregar) con el reporte `r` de core.reportes.armar_reportes."""
+    """Bytes del libro .xlsx, listos para entregar, con el reporte `r` de core.reportes.armar_reportes.
+
+    `usuario` solo se anota en la hoja Resumen (quién lo generó)."""
     libro = Workbook()
-    pct = '0.0'
+    pct = '0.0'     # formato numérico de un decimal para los porcentajes
+    # Hoja Resumen: pares (indicador, valor). Los valores sin dato se muestran como «—».
     resumen = [
         ('Período', f'{r["desde"]:%d/%m/%Y} al {r["hasta"]:%d/%m/%Y}'),
         ('Generado', f'{timezone.localtime():%d/%m/%Y %H:%M}' + (f' por {usuario}' if usuario else '')),

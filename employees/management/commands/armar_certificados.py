@@ -2,6 +2,9 @@
 
 Sin --de-verdad solo cuenta (no guarda nada). Se puede repetir sin duplicar: solo toma novedades que todavía no tienen certificado.
 Antes completa en los tipos de novedad qué marcan (ausencia, llegada tarde, retiro antes) y cuáles son licencias con certificado.
+
+Es un paso posterior a `importar_sistema_anterior`: ese comando trae las novedades y sus comprobantes; este las agrupa en
+certificados (la lógica está en `employees.certificados.armar_desde_novedades`, el comando solo muestra el resultado).
 """
 from django.core.management.base import BaseCommand
 
@@ -12,9 +15,11 @@ class Command(BaseCommand):
     help = 'Arma los certificados de ausencia del historial desde las novedades con comprobante (simulación salvo --de-verdad).'
 
     def add_arguments(self, parser):
+        """Define --de-verdad (sin él, simulación)."""
         parser.add_argument('--de-verdad', action='store_true', help='Guarda los certificados (por defecto solo cuenta).')
 
     def handle(self, *args, **opciones):
+        """Corre el armado y muestra el resumen: qué se configuró, cuántas novedades entran y cuántos certificados salen."""
         aplicar = opciones['de_verdad']
         r = certificados.armar_desde_novedades(aplicar=aplicar)
         self.stdout.write(('GUARDADO' if aplicar else 'SIMULACIÓN (no se guardó nada)') + ':')

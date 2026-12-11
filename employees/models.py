@@ -1,3 +1,19 @@
+"""Modelos de datos de Chronon RH (app «employees»).
+
+Es el corazón del sistema: todo lo demás (vistas, formularios, importadores, admin) lee y escribe estas tablas.
+Se agrupan así:
+
+- Catálogos parametrizables: obra social, convenio, área, sector, motivo de baja.
+- Legajo (Employee) y lo que cuelga de él: historial de ingresos, documentos, familia, idiomas, títulos,
+  certificaciones, historial de puestos y casos.
+- Novedades de asistencia (tipos, motivos, registros diarios y sus comprobantes) y certificados de ausencia,
+  que generan novedades día por día (ver certificados.py).
+- Recibos de sueldo y las tandas de carga masiva.
+- Viáticos, feriados e importaciones desde CSV (migración desde el sistema anterior).
+
+Los archivos subidos se guardan ordenados por legajo (ver ruta_legajo). Los datos sensibles (sueldo, banco, salud)
+y los recibos se protegen con permisos propios definidos en Employee.Meta.permissions.
+"""
 import os
 import uuid
 
@@ -78,6 +94,7 @@ class Sector(models.Model):
 # --- CATALOGO DE MOTIVOS DE FIN DE CONTRATO DE TRABAJO --- 
 
 class TerminationReasonCatalog(models.Model):
+    """Catálogo de motivos de baja (renuncia, despido, fin de contrato...) que se elige al dar de baja un legajo."""
     name = models.CharField(max_length=100, unique=True, verbose_name="Motivo de Baja")
 
     def __str__(self):
@@ -98,6 +115,11 @@ def _subida_foto(instance, filename):
 
 
 class Employee(models.Model):
+    """Legajo de una persona: datos personales, domicilio, laborales, de egreso y sensibles.
+
+    Casi todo es opcional en la base porque los legajos migrados del sistema anterior vienen incompletos; los
+    formularios (ver forms.py) son los que exigen lo indispensable al cargar uno nuevo.
+    """
     # Identificación: una persona = un legajo; el DNI y el CUIL son únicos.
     # Si alguien vuelve a entrar a la empresa no se crea otro legajo: sus ingresos anteriores quedan en EmploymentPeriod
     # (historial de ingresos), con el número de legajo que tenía en cada uno (ver registrar_reingreso()).
@@ -133,7 +155,7 @@ class Employee(models.Model):
     city = models.CharField(max_length=100, verbose_name="Localidad", blank=True, null=True)
     state = models.CharField(max_length=100, verbose_name="Provincia / Estado", blank=True, null=True)
 
-    # Laboral
+    # Laboral (área, sector, obra social y convenio salen de los catálogos de arriba; si se borra uno queda en blanco)
     position = models.CharField(max_length=100, verbose_name="Posición", blank=True, default='')
     area_rel = models.ForeignKey(Area, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Área")
     sector_rel = models.ForeignKey(Sector, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Sector")
@@ -150,6 +172,7 @@ class Employee(models.Model):
     
     # Opcional en la base (un legajo del sistema anterior no la tiene); el formulario la sigue pidiendo.
     hire_date = models.DateField(verbose_name="Fecha de Ingreso", blank=True, null=True)
+    # is_active = False significa que el legajo está dado de baja (junto con termination_date).
     is_active = models.BooleanField(default=True, verbose_name="Activo")
     hiring_type = models.CharField(max_length=50, blank=True, default='', verbose_name="Tipo de contratación")
 
@@ -180,14 +203,14 @@ class Employee(models.Model):
     beneficiary_birth_date = models.DateField(blank=True, null=True, verbose_name="Fecha de nacimiento del beneficiario")
     beneficiary_document = models.CharField(max_length=30, blank=True, default='', verbose_name="Documento del beneficiario")
 
-    # Archivos multimedia (Se mantiene la foto del colaborador)
+    # Foto del colaborador (se valida tipo y tamaño con validar_foto)
     photo = models.ImageField(upload_to=_subida_foto, max_length=255, verbose_name="Fotografía", blank=True, null=True,
                               validators=[validar_foto])
 
-    # ⚠️ CAMBIO CLAVE: Se eliminó el campo 'document' individual de aquí.
-    # Ahora la documentación se gestiona de forma relacional mediante el modelo 'EmployeeDocument' de abajo.
+    # Los documentos no son un campo del legajo: son varios por persona y viven en el modelo EmployeeDocument.
 
-    # Migración del sistema anterior (SQL Server: bd_RRHH + bd_SyeGral)
+    # Migración del sistema anterior (SQL Server: bd_RRHH + bd_SyeGral).
+    # legacy_id permite reconocer el legajo si se vuelve a correr la importación.
     legacy_id = models.CharField(max_length=30, blank=True, default='', db_index=True,
                                  verbose_name="Código en el sistema anterior")
     legacy_data = models.JSONField(default=dict, blank=True, verbose_name="Datos del sistema anterior",
@@ -202,14 +225,17 @@ class Employee(models.Model):
         """La persona vuelve a entrar: el período que terminó pasa al historial de ingresos y el legajo queda activo con la
         fecha de ingreso nueva (y, si se indica, con otro número de legajo y otro puesto). Devuelve el período archivado."""
         from django.core.exceptions import ValidationError
+        # Solo se puede reingresar a alguien que tenga la baja cargada.
         if self.is_active and not self.termination_date:
             raise ValidationError('El legajo está activo: para registrar un reingreso primero tiene que tener la baja.')
         if self.termination_date and hire_date <= self.termination_date:
             raise ValidationError('La fecha del reingreso tiene que ser posterior a la fecha de egreso anterior.')
+        # 1) Se archiva el ingreso que terminó, con el número de legajo y el puesto que tenía.
         periodo = EmploymentPeriod.objects.create(
             employee=self, employee_leg=self.employee_leg or '', hire_date=self.hire_date,
             termination_date=self.termination_date, termination_reason_rel=self.termination_reason_rel,
             termination_notes=self.termination_notes, position=self.position, notes=notes)
+        # 2) El legajo pasa a ser el del ingreso nuevo: se limpian los datos de la baja y se reactiva.
         if employee_leg:
             self.employee_leg = employee_leg
         if position is not None:
@@ -219,6 +245,7 @@ class Employee(models.Model):
         self.termination_reason_rel = None
         self.termination_notes = ''
         self.is_active = True
+        # full_clean valida unicidades (p. ej. que el legajo nuevo no lo use otra persona) antes de guardar.
         self.full_clean()
         self.save()
         return periodo
@@ -227,6 +254,7 @@ class Employee(models.Model):
         verbose_name = "Legajo"
         verbose_name_plural = "Legajos"
         ordering = ['last_name', 'first_name']
+        # Permisos propios: los chequean las vistas y las plantillas para ocultar sueldo/banco/salud, recibos y exportaciones.
         permissions = [
             ('view_sensitive', 'Puede ver sueldo, banco y salud'),
             ('view_payslips', 'Puede ver recibos de sueldo'),
@@ -261,6 +289,7 @@ class EmploymentPeriod(models.Model):
         return f"{desde} al {hasta}" + (f" (legajo {self.employee_leg})" if self.employee_leg else "")
 
     def clean(self):
+        """El egreso no puede ser anterior al ingreso."""
         from django.core.exceptions import ValidationError
         if self.hire_date and self.termination_date and self.termination_date < self.hire_date:
             raise ValidationError({'termination_date': 'La fecha de egreso no puede ser anterior a la de ingreso.'})
@@ -273,6 +302,8 @@ def ruta_legajo(employee, *partes):
     La usan la migración del sistema anterior y las subidas nuevas.
     """
     import re
+    # Si todavía no hay número de legajo se usa el id (o «sin-numero» si el legajo ni se guardó).
+    # Se dejan solo letras, números, guion y guion bajo para que sea un nombre de carpeta seguro.
     respaldo = f"id{employee.pk}" if employee.pk else "sin-numero"
     clave = (employee.employee_leg or respaldo).strip()
     clave = re.sub(r'[^A-Za-z0-9_-]+', '-', clave).strip('-') or respaldo
@@ -280,24 +311,29 @@ def ruta_legajo(employee, *partes):
 
 
 def _subida_documento(instance, filename):
+    """upload_to de EmployeeDocument: legajos/<nro>/documentos/<archivo>."""
     return ruta_legajo(instance.employee, 'documentos', filename)
 
 
 def _subida_recibo(instance, filename):
+    """upload_to de PaySlip: legajos/<nro>/recibos/<año>/<archivo> (el año sale del mes liquidado)."""
     anio = str(instance.period.year) if instance.period else 'sin-fecha'
     return ruta_legajo(instance.employee, 'recibos', anio, filename)
 
 
 def _subida_novedad(instance, filename):
+    """upload_to de AttendanceDocument: legajos/<nro>/novedades/<año>/<archivo>."""
     return ruta_legajo(instance.employee, 'novedades', str(instance.date.year) if instance.date else 'sin-fecha', filename)
 
 
-# Ruta de media que solo ve quien tiene employees.view_payslips (la usa media_view).
+# Primera carpeta (dentro de la ruta del legajo) que solo ve quien tiene employees.view_payslips: la usa media_view
+# para negar el acceso a los recibos aunque alguien conozca la URL.
 CARPETA_RECIBOS = 'recibos'
 
 
 # --- MODELO CONFIGURACIÓN EMPRESA ---
 class CompanySettings(models.Model):
+    """Configuración general de la empresa (nombre y logo). Es un registro único: siempre se usa el de id 1."""
     company_name = models.CharField(max_length=100, default="Cronon", verbose_name="Nombre de la Empresa")
     logo = models.ImageField(upload_to='company/', blank=True, null=True, verbose_name="Logo de la Empresa (JPG/PNG)")
 
@@ -308,6 +344,7 @@ class CompanySettings(models.Model):
 
     @classmethod
     def load(cls):
+        """Devuelve la configuración única, creándola con los valores por defecto si todavía no existe."""
         obj, created = cls.objects.get_or_create(pk=1)
         return obj
 
@@ -320,6 +357,7 @@ class CompanySettings(models.Model):
 # MODELO RELACIONADO PARA SOPORTAR MÚLTIPLES DOCUMENTOS POR LEGAJO
 # =========================================================================
 class EmployeeDocument(models.Model):
+    """Documento (PDF o imagen) de un legajo: DNI, alta temprana, título, etc. Cada persona puede tener varios."""
     # Relación ForeignKey: permite asociar múltiples archivos a un mismo empleado
     employee = models.ForeignKey(
         Employee, 
@@ -344,7 +382,8 @@ class EmployeeDocument(models.Model):
         auto_now_add=True,
         verbose_name="Fecha de carga"
     )
-    # Tipo de documento (Alta temprana, DNI, CUIL, DDJJ domicilio, Normas de la empresa, ...) y fecha del documento
+    # Tipo de documento (Alta temprana, DNI, CUIL, DDJJ domicilio, Normas de la empresa, ...) y fecha del documento.
+    # original_name y legacy_key vienen de la migración (nombre del archivo viejo y su clave, para no duplicar al reimportar).
     doc_type = models.CharField(max_length=60, blank=True, default='', db_index=True, verbose_name="Tipo de documento")
     document_date = models.DateField(blank=True, null=True, verbose_name="Fecha del documento")
     original_name = models.CharField(max_length=150, blank=True, default='', verbose_name="Nombre original")
@@ -359,6 +398,7 @@ class EmployeeDocument(models.Model):
         return f"{self.title} - {self.employee}"
 
     def filename(self):
+        """Solo el nombre del archivo, sin la carpeta (para mostrar en pantalla)."""
         return os.path.basename(self.document.name)
 
 
@@ -366,6 +406,7 @@ class EmployeeDocument(models.Model):
 # FAMILIA, FORMACIÓN E HISTORIAL (del sistema anterior; se pueden seguir cargando desde el admin)
 # =========================================================================
 class FamilyMember(models.Model):
+    """Integrante del grupo familiar de un legajo (hijos, cónyuge...). `order` conserva el orden del sistema anterior."""
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='family', verbose_name="Legajo")
     order = models.PositiveIntegerField(default=0, verbose_name="Orden")
     full_name = models.CharField(max_length=100, verbose_name="Apellido y nombre")
@@ -387,6 +428,7 @@ class FamilyMember(models.Model):
 
 
 class EmployeeLanguage(models.Model):
+    """Idioma que maneja la persona y si lo habla y/o lo escribe. Un idioma por legajo (no se repite)."""
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='languages', verbose_name="Legajo")
     language = models.CharField(max_length=50, verbose_name="Idioma")
     speaks = models.BooleanField(default=False, verbose_name="Habla")
@@ -403,6 +445,7 @@ class EmployeeLanguage(models.Model):
 
 
 class EmployeeDegree(models.Model):
+    """Título de estudio de la persona y la institución que lo otorgó."""
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='degrees', verbose_name="Legajo")
     title = models.CharField(max_length=100, verbose_name="Título")
     institution = models.CharField(max_length=100, blank=True, default='', verbose_name="Institución")
@@ -417,6 +460,7 @@ class EmployeeDegree(models.Model):
 
 
 class EmployeeCertification(models.Model):
+    """Certificación o curso que tiene la persona (no confundir con AbsenceCertificate, que es de ausencias)."""
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='certifications', verbose_name="Legajo")
     name = models.CharField(max_length=100, verbose_name="Certificación")
     date = models.DateField(blank=True, null=True, verbose_name="Fecha")
@@ -431,6 +475,7 @@ class EmployeeCertification(models.Model):
 
 
 class PositionHistory(models.Model):
+    """Cambio de puesto: desde qué fecha la persona ocupa ese puesto. Se lista del más nuevo al más viejo."""
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='position_history', verbose_name="Legajo")
     since = models.DateField(verbose_name="Desde")
     position = models.CharField(max_length=100, verbose_name="Puesto")
@@ -447,6 +492,7 @@ class PositionHistory(models.Model):
 class EmployeeCase(models.Model):
     """Casos o seguimientos abiertos sobre un legajo (con su historial de anotaciones)."""
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='cases', verbose_name="Legajo")
+    # `number` es correlativo dentro de cada legajo (el par legajo + número no se repite).
     number = models.PositiveIntegerField(verbose_name="Número")
     title = models.CharField(max_length=200, verbose_name="Caso")
     opened_on = models.DateField(blank=True, null=True, verbose_name="Inicio")
@@ -464,6 +510,7 @@ class EmployeeCase(models.Model):
 
 
 class CaseEntry(models.Model):
+    """Anotación dentro de un caso; `user` es el nombre de quien la escribió, como texto (viene del sistema anterior)."""
     case = models.ForeignKey(EmployeeCase, on_delete=models.CASCADE, related_name='entries', verbose_name="Caso")
     date = models.DateTimeField(verbose_name="Fecha")
     detail = models.TextField(verbose_name="Detalle")
@@ -478,6 +525,7 @@ class CaseEntry(models.Model):
 # =========================================================================
 # NOVEDADES DE ASISTENCIA (llegadas tarde, vacaciones, enfermedad, remoto, ...)
 # =========================================================================
+# Motivos fijos de un certificado de ausencia. Los usan AbsenceCertificate.reason y LeaveType.certificate_reason.
 MOTIVOS_AUSENCIA = [
     ('ENFERMEDAD', 'Enfermedad / Licencia Médica'),
     ('FAMILIAR', 'Atención de Familiar'),
@@ -490,6 +538,7 @@ MOTIVOS_AUSENCIA = [
 class LeaveType(models.Model):
     """Tipo de novedad: catálogo del sistema anterior (59 motivos) ampliable desde el admin."""
     code = models.IntegerField(unique=True, null=True, blank=True, verbose_name="Código del sistema anterior")
+    # Los tres «marks_*» indican cómo cuenta el tipo en los reportes (ausencia, llegada tarde, retiro anticipado).
     name = models.CharField(max_length=100, verbose_name="Tipo de novedad")
     color = models.CharField(max_length=7, blank=True, default='', verbose_name="Color (#rrggbb)")
     active = models.BooleanField(default=True, verbose_name="En uso")
@@ -524,6 +573,7 @@ class NoveltyReason(models.Model):
         ordering = ['name']
 
     def clean(self):
+        """Impide nombres repetidos ignorando mayúsculas y tildes (el unique de la base no alcanza)."""
         # SQLite distingue mayúsculas en el unique: acá se evita «enfermedad» junto a «Enfermedad»
         # (y tampoco ignora los acentos: «TRÁMITE» y «Trámite» se comparan acá, en Python)
         if self.name:
@@ -545,6 +595,7 @@ class AttendanceRecord(models.Model):
     reason = models.ForeignKey(NoveltyReason, on_delete=models.PROTECT, null=True, blank=True, related_name='records',
                                verbose_name="Motivo")
     reason_detail = models.CharField(max_length=200, blank=True, default='', verbose_name="Detalle del motivo")
+    # Horarios y marcas: los completa la carga manual, la importación o un proceso automático; auto_* indica que el sistema los puso solo.
     time_in = models.TimeField(blank=True, null=True, verbose_name="Entrada")
     time_out = models.TimeField(blank=True, null=True, verbose_name="Salida")
     hours = models.CharField(max_length=8, blank=True, default='', verbose_name="Horas (hh:mm)")
@@ -552,6 +603,7 @@ class AttendanceRecord(models.Model):
     early_departure = models.BooleanField(default=False, verbose_name="Se retiró antes")
     auto_arrival = models.BooleanField(default=False, verbose_name="Entrada automática")
     auto_exit = models.BooleanField(default=False, verbose_name="Salida automática")
+    # null = no se sabe si era día laborable (datos migrados).
     working_day = models.BooleanField(null=True, blank=True, verbose_name="Día laborable")
     absence = models.BooleanField(default=False, verbose_name="Ausencia")
     comments = models.CharField(max_length=200, blank=True, default='', verbose_name="Comentario")
@@ -569,6 +621,7 @@ class AttendanceRecord(models.Model):
         indexes = [models.Index(fields=['leave_type', 'date'], name='novedad_tipo_fecha')]
 
     def clean(self):
+        """Si el motivo exige detalle («Otros»), el detalle no puede quedar vacío."""
         if self.reason_id and self.reason.requires_detail and not (self.reason_detail or '').strip():
             raise ValidationError({'reason_detail': f'El motivo «{self.reason.name}» necesita el detalle.'})
 
@@ -592,6 +645,7 @@ class AttendanceDocument(models.Model):
         ordering = ['-date', 'order']
 
     def filename(self):
+        """Nombre para mostrar: el original si se conoce, si no el del archivo guardado."""
         return self.original_name or os.path.basename(self.file.name)
 
 
@@ -599,6 +653,10 @@ class AttendanceDocument(models.Model):
 # RECIBOS DE SUELDO (solo con el permiso employees.view_payslips)
 # =========================================================================
 class PaySlip(models.Model):
+    """Recibo de sueldo de una persona en una liquidación. Solo lo ve quien tiene el permiso employees.view_payslips.
+
+    No puede haber dos recibos con la misma liquidación (label) para el mismo legajo.
+    """
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='payslips', verbose_name="Legajo")
     label = models.CharField(max_length=150, verbose_name="Liquidación")
     period = models.DateField(blank=True, null=True, db_index=True, verbose_name="Período (mes)",
@@ -630,8 +688,11 @@ class PayslipBatch(models.Model):
     period = models.DateField(verbose_name="Período (mes)", help_text="Primer día del mes liquidado.")
     label = models.CharField(max_length=150, verbose_name="Liquidación")
     replace = models.BooleanField(default=False, verbose_name="Reemplazar recibos existentes")
+    # Un elemento por archivo subido: a qué legajo se asigna y si tuvo algún error (lo arma recibos_carga.py).
     items = models.JSONField(default=list, blank=True)
+    # uploaded -> (applied | cancelled). Una vez aplicada o cancelada ya no se toca.
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='uploaded')
+    # Resultado de aplicar la tanda (cuántos recibos se crearon, reemplazaron, etc.).
     summary = models.JSONField(default=dict, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                                    related_name='+', verbose_name="Cargada por")
@@ -651,6 +712,7 @@ class PayslipBatch(models.Model):
 # VIÁTICOS (lotes de rendición y lo rendido por cada persona)
 # =========================================================================
 class ExpenseBatch(models.Model):
+    """Lote de rendición de viáticos (viene del sistema anterior); agrupa las ExpenseReport de cada persona."""
     number = models.PositiveIntegerField(unique=True, verbose_name="Nro. de lote")
     date = models.DateField(blank=True, null=True, verbose_name="Fecha")
     detail = models.CharField(max_length=100, blank=True, default='', verbose_name="Detalle")
@@ -667,6 +729,7 @@ class ExpenseBatch(models.Model):
 
 
 class ExpenseReport(models.Model):
+    """Lo rendido por una persona en un lote de viáticos: período, monto y detalle. Una por persona y lote."""
     batch = models.ForeignKey(ExpenseBatch, on_delete=models.CASCADE, related_name='items', verbose_name="Lote")
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='expense_reports', verbose_name="Legajo")
     date_from = models.DateField(blank=True, null=True, verbose_name="Desde")
@@ -688,7 +751,10 @@ def absence_document_path(instance, filename):
     return ruta_legajo(instance.certificate.employee, 'licencias', filename)
 
 class AbsenceCertificate(models.Model):
-    """Modelo principal de Certificado de Ausencia"""
+    """Certificado de ausencia: período en que la persona faltó, con su motivo y sus archivos adjuntos.
+
+    Al guardarlo se generan las novedades de asistencia de cada día hábil del período (ver certificados.sincronizar).
+    """
     REASON_CHOICES = MOTIVOS_AUSENCIA
 
     employee = models.ForeignKey(
@@ -713,6 +779,7 @@ class AbsenceCertificate(models.Model):
         ordering = ['-start_date', '-created_at']
 
     def clean(self):
+        """Valida que el período tenga sentido (fin no anterior al inicio)."""
         # La fecha de fin no puede ser anterior a la de inicio
         if self.start_date and self.end_date and self.end_date < self.start_date:
             from django.core.exceptions import ValidationError
@@ -739,6 +806,7 @@ class AbsenceCertificateDocument(models.Model):
         verbose_name_plural = "Documentos Adjuntos de Ausencia"
 
     def filename(self):
+        """Solo el nombre del archivo, sin la carpeta."""
         return os.path.basename(self.file.name)
 
 
@@ -746,6 +814,7 @@ class AbsenceCertificateDocument(models.Model):
 def _limpiar_novedades_del_certificado(sender, instance, **kwargs):
     """Al borrar un certificado (desde la pantalla o desde el administrador) se van las novedades que él mismo generó;
     las que ya existían del sistema anterior quedan como estaban, sin certificado."""
+    # Se hace en pre_delete (y no con el CASCADE) porque las novedades apuntan al certificado con SET_NULL.
     AttendanceRecord.objects.filter(certificate_id=instance.pk, auto_generated=True).delete()
     AttendanceRecord.objects.filter(certificate_id=instance.pk).update(certificate=None)
 
@@ -778,9 +847,11 @@ class ImportJob(models.Model):
     filename = models.CharField(max_length=255, verbose_name="Archivo")
     encoding = models.CharField(max_length=20, default='utf-8')
     delimiter = models.CharField(max_length=2, default=';')
+    # Texto completo del CSV mientras la importación está en revisión (se vacía al aplicar o cancelar).
     content = models.TextField(blank=True, default='')
     headers = models.JSONField(default=list)
     row_count = models.PositiveIntegerField(default=0, verbose_name="Filas")
+    # mapping: qué columna del CSV va a qué campo; options: opciones elegidas en la pantalla de importación.
     mapping = models.JSONField(default=dict, blank=True)
     options = models.JSONField(default=dict, blank=True)
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='uploaded')

@@ -1,3 +1,5 @@
+{# Listado de viáticos por lote de rendición. Viene de employees.views.expense_list_view (URL expense_list). #}
+{# Variables: page (lotes paginados; cada uno trae rendiciones, total, suma, diferencia), query, desde, hasta, y las cifras lotes, rendiciones y total. #}
 {% extends "base.html" %}
 {% block title %}Viáticos{% endblock %}
 {% block content %}
@@ -37,12 +39,14 @@
       <span class="muted small">{{ lote.rendiciones|length }} rendicion{{ lote.rendiciones|length|pluralize:"es" }}</span>
       <b class="nowrap">$ {% if lote.total is not None %}{{ lote.total|floatformat:"2g" }}{% else %}{{ lote.suma|floatformat:"2g" }}{% endif %}</b>
     </summary>
+    {# Aviso si el total cargado del lote no coincide con la suma de sus rendiciones. #}
     {% if lote.diferencia %}<p class="muted small" style="padding:0 18px">El total del lote es $ {{ lote.total|floatformat:"2g" }} pero la suma de sus rendiciones es $ {{ lote.suma|floatformat:"2g" }}.</p>{% endif %}
     <div class="table-wrap">
       <table>
         <thead><tr><th>Legajo</th><th>Persona</th><th>Período rendido</th><th class="r">Monto</th><th>Detalle</th></tr></thead>
         <tbody>
         {% for r in lote.rendiciones %}
+          {# Con búsqueda, la vista marca (coincide) las rendiciones que responden a lo buscado; el lote se abre solo. #}
           <tr{% if r.coincide %} class="hit"{% endif %}>
             <td class="nowrap">{{ r.employee.employee_leg|default:"—" }}</td>
             <td><a href="{% url 'employee_section' r.employee.pk 'viaticos' %}">{{ r.employee.last_name }}, {{ r.employee.first_name }}</a></td>

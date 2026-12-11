@@ -1,3 +1,4 @@
+{# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html (variable plantilla) y su contexto lo arma _sec_resumen. Variables: employee, edad, antiguedad, reingresos (cantidad de ingresos anteriores). #}
 <div class="card">
   <h2>Datos laborales</h2>
   <dl class="dl">
@@ -53,6 +54,7 @@
   </div>
 </div>
 
+{# Aviso solo si la persona tiene ingresos anteriores archivados. #}
 {% if reingresos %}
 <div class="alert info">{% include "partials/icon.html" with name="info" %}<div>Esta persona ingresó {{ reingresos|add:1 }} veces a la empresa. Los ingresos anteriores están en <a href="{% url 'employee_section' employee.pk 'ingresos' %}">Historial de ingresos</a>.</div></div>
 {% endif %}

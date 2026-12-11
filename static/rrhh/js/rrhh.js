@@ -1,4 +1,5 @@
 /* Recursos Humanos: pequeños ayudantes de pantalla (sin librerías). */
+// Se carga en todas las pantallas (base.html). Reconoce estos atributos: form[data-once], data-confirm, [data-drop], select[data-mapa] con su celda [data-ejemplo], y el JSON #muestras.
 (function () {
   'use strict';
 
@@ -6,9 +7,11 @@
   document.querySelectorAll('form[data-once]').forEach(function (form) {
     form.addEventListener('submit', function (e) {
       if (e.defaultPrevented) return;
+      // Si el formulario tiene data-confirm, pide confirmación antes de enviar.
       var texto = form.getAttribute('data-confirm');
       if (texto && !window.confirm(texto)) { e.preventDefault(); return; }
       form.querySelectorAll('button[type=submit]').forEach(function (b) {
+        // El setTimeout deja que el envío salga antes de deshabilitar el botón: si se deshabilitara antes, el navegador no mandaría su name y value.
         setTimeout(function () { b.disabled = true; b.setAttribute('aria-busy', 'true'); }, 0);
       });
     });
@@ -36,10 +39,12 @@
   });
 
   // Asignación de columnas: muestra un ejemplo del dato elegido
+  // Ejemplos por columna que emite la vista con json_script (import/columns.html).
   var datos = document.getElementById('muestras');
   if (datos) {
     var muestras = {};
     try { muestras = JSON.parse(datos.textContent); } catch (e) { /* sin ejemplos */ }
+    // Muestra hasta dos ejemplos de la columna elegida en la celda [data-ejemplo] de la misma fila.
     var pintar = function (select) {
       var celda = select.closest('tr').querySelector('[data-ejemplo]');
       var valores = muestras[select.value] || [];

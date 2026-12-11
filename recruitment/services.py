@@ -1,3 +1,9 @@
+"""Operaciones de negocio de Reclutamiento que no son de una sola vista: manejo de archivos de CV, lectura de CV con IA
+y alta de postulaciones desde el portal público.
+
+Los archivos de CV se borran recién cuando la transacción se confirma (`transaction.on_commit`): así, si la operación
+falla y se revierte, nunca queda un registro apuntando a un archivo ya borrado.
+"""
 import logging
 
 from django.conf import settings
@@ -17,6 +23,7 @@ CVAgentError = getattr(_agente, "CVAgentError", None)
 if CVAgentError is None:
     class CVAgentError(Exception):
         """Error legible del lector de CV."""
+# (idem para agente_habilitado)
 agente_habilitado = getattr(_agente, "agente_habilitado", None)
 if agente_habilitado is None:
     def agente_habilitado():
@@ -34,6 +41,7 @@ def borrar_archivo_al_confirmar(storage, name):
     if not name:
         return
 
+    # Un fallo al borrar se registra pero no rompe el pedido: a lo sumo queda un archivo huérfano en disco.
     def _borrar():
         try:
             storage.delete(name)
@@ -46,6 +54,7 @@ def borrar_archivo_al_confirmar(storage, name):
 def reemplazar_cv(candidate, nuevo):
     """Guarda `nuevo` como CV del postulante y borra el archivo anterior al confirmar. El texto del CV viejo se descarta."""
     with transaction.atomic():
+        # El texto extraído del CV viejo ya no corresponde al archivo nuevo: se vacía (se vuelve a leer con la IA si se pide).
         viejo = candidate.cv_file.name
         storage = candidate.cv_file.storage
         candidate.cv_file = nuevo
@@ -82,20 +91,24 @@ def enrich_from_cv(candidate):
     if not isinstance(data, dict):
         return False, "El lector de CV devolvió una respuesta que no se entiende."
 
+    # Solo se completan campos que estén vacíos: lo que alguien ya cargó a mano nunca se pisa.
     completados = []
     for field in FILL_FIELDS:
         value = data.get(field)
+        # El enlace de LinkedIn solo se acepta si es una URL http(s) válida.
         if field == "linkedin" and value:
             try:
                 URLValidator(schemes=["http", "https"])(value)
             except ValidationError:
                 value = ""
         max_len = getattr(Candidate._meta.get_field(field), "max_length", None)
+        # Se recorta al largo del campo en el modelo: PostgreSQL rechaza lo que supere max_length.
         if isinstance(value, str) and max_len:
             value = value[:max_len]
         if value and not getattr(candidate, field):
             setattr(candidate, field, value)
             completados.append(field)
+    # El texto completo del CV se guarda siempre (sirve para buscar postulantes por contenido).
     if data.get("cv_text"):
         candidate.cv_text = data["cv_text"]
     candidate.save()
@@ -105,7 +118,11 @@ def enrich_from_cv(candidate):
 
 
 def save_portal_candidate(data):
-    """Guarda una postulación del portal público."""
+    """Guarda una postulación del portal público y devuelve el postulante.
+
+    `data` trae first_name, last_name, email, phone, cv_file y, opcional, position. Si el email ya existía no se toca nada
+    del perfil; solo se agrega la postulación a la búsqueda elegida (si hay una y no estaba ya).
+    """
     email = data["email"].strip().lower()
     with transaction.atomic():
         candidate, _creado = Candidate.objects.get_or_create(

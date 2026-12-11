@@ -13,4 +13,7 @@ Módulos:
   archivos     ubicación de los archivos en MEDIA_ROOT (legajos/<nro>/...), hard-link o copia, TIFF convertidos
   informe      el informe por tabla de origen (consola + JSON)
   importador   el proceso completo, idempotente
+
+Flujo de punta a punta: deploy/exportar_legado.py (SQL Server → carpeta neutra) → deploy/preparar_legado.py (TIFF → PDF)
+→ este paquete, vía el comando de arriba. El importador es idempotente: se puede correr de nuevo y actualiza lo que cambió.
 """

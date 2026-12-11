@@ -1,3 +1,5 @@
+{# Listado de búsquedas laborales. Viene de recruitment.views.position_list (URL recruitment:position_list). #}
+{# Variables: positions (filas de la página), page, q, sel_status, statuses, sort y columnas (cada encabezado trae su enlace de orden, la flecha y aria-sort). #}
 {% extends "base.html" %}
 {% block title %}Búsquedas{% endblock %}
 {% block content %}
@@ -17,6 +19,7 @@
     <option value="">Todos los estados</option>
     {% for value, label in statuses %}<option value="{{ value }}"{% if sel_status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
   </select>
+  {# Conserva el orden elegido al filtrar. #}
   {% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
   <button class="btn" type="submit">Filtrar</button>
   {% if q or sel_status or sort %}<a class="btn ghost" href="{% url 'recruitment:position_list' %}">Limpiar</a>{% endif %}
@@ -25,6 +28,7 @@
   <div class="table-wrap">
     <table>
       <thead><tr>
+        {# Encabezados ordenables: c.query ya trae la búsqueda actual y el orden siguiente (el primer clic ordena ascendente, el segundo descendente). #}
         {% for c in columnas %}<th{% if c.aria != "none" %} aria-sort="{{ c.aria }}"{% endif %}><a href="?{{ c.query }}">{{ c.label }}{% if c.flecha %} {{ c.flecha }}{% endif %}</a></th>{% endfor %}
         <th>Responsable</th><th></th>
       </tr></thead>
@@ -35,6 +39,7 @@
           <td>{{ position.client|default:"—" }}</td>
           <td><span class="badge {% if position.status == 'abierta' %}ok{% elif position.status == 'pausada' %}warn{% endif %}">{{ position.get_status_display }}</span>
             {% if position.is_expired %}<span class="badge warn" title="La fecha de cierre ya pasó">Vencida</span>{% endif %}</td>
+          {# Contratados sobre vacantes; "Cubierta" cuando ya se completaron todas. #}
           <td>{{ position.n_hired }} / {{ position.vacancies }}{% if position.n_hired >= position.vacancies %} <span class="badge ok" title="Se cubrieron todas las vacantes">Cubierta</span>{% endif %}</td>
           <td>{{ position.start_date|date:"d/m/Y"|default:"—" }}</td>
           <td>{{ position.closing_date|date:"d/m/Y"|default:"—" }}</td>

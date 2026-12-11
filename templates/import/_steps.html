@@ -1,3 +1,4 @@
+{# Indicador de los 4 pasos de la importación. Parámetro: paso (1 a 4); los anteriores salen tildados y el actual queda marcado. #}
 <ol class="steps" aria-label="Pasos de la importación">
   <li class="{% if paso == 1 %}now{% elif paso > 1 %}done{% endif %}"><i>{% if paso > 1 %}✓{% else %}1{% endif %}</i>Subir archivo</li>
   <li class="{% if paso == 2 %}now{% elif paso > 2 %}done{% endif %}"><i>{% if paso > 2 %}✓{% else %}2{% endif %}</i>Asignar columnas</li>

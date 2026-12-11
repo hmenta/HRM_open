@@ -1,6 +1,13 @@
 """Pruebas del módulo de RRHH: importador CSV, permisos, archivos subidos y inicio de sesión.
 
 Correr:  python manage.py test employees      (con DEBUG=True o SECRET_KEY definido en el entorno)
+
+Tres grupos de pruebas:
+  * ImportadorTests: el importador de CSV (employees/importer.py) llamado directamente, sin pasar por pantallas.
+  * PantallasTests: las pantallas de importación, de certificados y de legajos, y el acceso a los archivos subidos.
+  * IngresoTests: el inicio de sesión (bloqueo por intentos fallidos y pantalla única de ingreso).
+
+Las otras pruebas de la app están en tests_busqueda.py, tests_certificados.py y tests_seguridad.py.
 """
 import datetime
 import shutil
@@ -17,6 +24,7 @@ from . import importer
 from .models import (AbsenceCertificate, AbsenceCertificateDocument, Area, Employee, EmployeeDocument, ImportJob,
                      LeaveType, SocialWork, Sector, TerminationReasonCatalog)
 
+# Texto de ejemplo de un CSV de legajos (cabecera y dos filas válidas, con CRLF como lo exporta Excel); lo usan casi todas las pruebas.
 CABECERA = 'Legajo;Apellido;Nombre;DNI;CUIL;Mail;Puesto;Área;Sector;Obra social;Fecha de ingreso;Activo;Fecha de egreso;Motivo de baja\r\n'
 FILAS_OK = (
     '101;Pérez;Ana;30.111.222;27-30111222-4;ANA@x.com;Técnica;Laboratorio;Reparaciones;OSDE;01/03/2022;Sí;;\r\n'
@@ -25,11 +33,18 @@ FILAS_OK = (
 
 
 def csv_bytes(*partes, codificacion='cp1252'):
+    """Junta partes de texto y las codifica como lo haría Excel en Windows (cp1252), para subirlas como archivo."""
     return ''.join(partes).encode(codificacion)
 
 
 class ImportadorTests(TestCase):
+    """Importador de CSV: lectura, asignación de columnas, normalización de valores y reglas de legajos y ausencias.
+
+    Casi todas las pruebas arman un ImportJob con `job()` y llaman a planear() (revisión, no escribe) o aplicar() (escribe).
+    """
+
     def job(self, texto, kind='employees', opciones=None, mapeo=None, delimiter=';'):
+        """Crea un ImportJob con el texto dado; si no se pasa `mapeo`, asigna las columnas por nombre como la pantalla."""
         headers, filas = importer.leer_csv(texto, delimiter, 1000)
         return ImportJob.objects.create(
             kind=kind, filename='x.csv', content=texto, delimiter=delimiter, headers=headers, row_count=len(filas),
@@ -88,6 +103,7 @@ class ImportadorTests(TestCase):
         self.assertEqual(m['phone'], 'Teléfono de contacto')
 
     def test_valida_mapeo(self):
+        # Cada caso falla por una causa distinta: falta identificar a la persona, columna repetida, falta un dato obligatorio.
         h = ['Apellido', 'Nombre', 'DNI']
         self.assertFalse(importer.validar_mapeo('employees', {'last_name': 'Apellido', 'first_name': 'Nombre', 'dni': 'DNI'}, h))
         self.assertTrue(importer.validar_mapeo('employees', {'last_name': 'Apellido', 'first_name': 'Nombre'}, h))   # sin legajo/DNI/correo
@@ -115,6 +131,7 @@ class ImportadorTests(TestCase):
 
     # ---- legajos ----
     def test_revision_no_escribe_nada(self):
+        # planear() es la «vista previa» de la pantalla de revisión: no crea legajos ni catálogos.
         job = self.job(CABECERA + FILAS_OK)
         plan = importer.planear(job)
         self.assertEqual(plan.conteo()['nuevo'], 2)
@@ -141,6 +158,7 @@ class ImportadorTests(TestCase):
         self.assertIn('Área', creados)
 
     def test_reimportar_no_duplica(self):
+        # Importar dos veces el mismo archivo no duplica: sin «actualizar» las filas se omiten; con «actualizar» salen iguales.
         texto = CABECERA + FILAS_OK
         importer.aplicar(self.job(texto))
         plan, _a, _c = importer.aplicar(self.job(texto))
@@ -151,6 +169,7 @@ class ImportadorTests(TestCase):
         self.assertEqual(plan.conteo()['nuevo'], 0)
 
     def test_actualizar_completa_sin_borrar(self):
+        # Con «actualizar», una celda vacía del CSV nunca borra un dato que ya estaba cargado.
         importer.aplicar(self.job(CABECERA + FILAS_OK))
         texto = 'Legajo;Teléfono;Puesto\r\n101;11 5555-1234;\r\n'
         job = self.job(texto, opciones={'actualizar': True})
@@ -162,6 +181,7 @@ class ImportadorTests(TestCase):
         self.assertEqual(ana.email, 'ana@x.com')
 
     def test_errores_por_fila(self):
+        # Una fila mala no frena a las buenas: cada fila queda con su estado y solo se importan las correctas.
         texto = CABECERA + (
             '201;Soto;Eva;111;;eva@x.com;RRHH;;;;32/13/2020;Sí;;\r\n'          # fecha inválida
             '202;Ruiz;Tomás;222;;sin-arroba;RRHH;;;;01/01/2020;Sí;;\r\n'       # correo inválido
@@ -182,6 +202,7 @@ class ImportadorTests(TestCase):
         self.assertIsNone(Employee.objects.get(employee_leg='203').email)
 
     def test_reingreso_queda_en_el_historial_de_la_misma_persona(self):
+        # Una persona = un legajo: volver a entrar archiva el período anterior en vez de crear otro legajo (ver Employee.registrar_reingreso).
         importer.aplicar(self.job(CABECERA + '101;Pérez;Ana;30111222;27-30111222-4;ana@x.com;Técnica;;;;01/02/2015;No;01/03/2018;Renuncia\r\n'))
         ana = Employee.objects.get()
         # un legajo nuevo con el DNI de alguien que ya está no crea otra persona: el reingreso se registra desde la ficha
@@ -235,6 +256,7 @@ class ImportadorTests(TestCase):
         self.assertEqual(plan.conteo()['nuevo'], 1)         # encuentra los nombres sin importar mayúsculas
 
     def test_detener_si_hay_errores_no_guarda_nada(self):
+        # Con «detener_si_error» un solo error cancela toda la importación (tampoco se crean catálogos).
         texto = CABECERA + FILAS_OK + '203;Vera;Lía;333;;;RRHH;;;;32/13/2020;Sí;;\r\n'
         plan, abortado, creados = importer.aplicar(self.job(texto, opciones={'detener_si_error': True}))
         self.assertTrue(abortado)
@@ -243,6 +265,7 @@ class ImportadorTests(TestCase):
         self.assertEqual(creados, {})
 
     def test_persona_ambigua(self):
+        # El legajo apunta a una persona y el DNI a otra: no se adivina cuál es, la fila es un error.
         importer.aplicar(self.job(CABECERA + FILAS_OK))
         texto = 'Legajo;DNI;Apellido;Nombre\r\n101;28333444;X;Y\r\n'    # legajo de Ana + DNI de Luis
         plan = importer.planear(self.job(texto, opciones={'actualizar': True}))
@@ -276,6 +299,11 @@ class ImportadorTests(TestCase):
 
 
 class PantallasTests(TestCase):
+    """Pantallas de importación (flujo completo y permisos), certificados de ausencia, alta de legajos y acceso a /media.
+
+    `self.c` es un cliente con sesión iniciada de una persona de RR.HH. (permiso add_employee); `lector` no tiene permisos.
+    """
+
     @classmethod
     def setUpTestData(cls):
         cls.rrhh = User.objects.create_user('rrhh', password='clave-de-prueba-1234')
@@ -288,6 +316,7 @@ class PantallasTests(TestCase):
         self.c.force_login(self.rrhh)
 
     def test_requiere_sesion_y_permiso(self):
+        # Sin sesión va al login, sin permiso da 403, y a quien no puede importar ni se le muestra el enlace.
         r = Client().get(reverse('import_home'))
         self.assertEqual(r.status_code, 302)
         self.assertIn('/accounts/login/', r['Location'])
@@ -299,6 +328,7 @@ class PantallasTests(TestCase):
         self.assertNotContains(r, 'Importar datos')
 
     def test_flujo_completo(self):
+        # Recorre las pantallas en orden: subir, asignar columnas, revisar, aplicar y ver el resultado.
         r = self.c.get(reverse('import_home'))
         self.assertContains(r, 'Importar datos')
         archivo = SimpleUploadedFile('legajos.csv', csv_bytes(CABECERA, FILAS_OK), content_type='text/csv')
@@ -360,10 +390,12 @@ class PantallasTests(TestCase):
 
     # ---- certificados ----
     def _empleado(self):
+        """Un legajo mínimo (Pérez, Ana, nº 101) para las pruebas de certificados."""
         return Employee.objects.create(first_name='Ana', last_name='Pérez', email='ana@x.com', position='Técnica',
                                        hire_date=datetime.date(2022, 3, 1), employee_leg='101')
 
     def _form_ausencia(self, emp, **extra):
+        """Datos POST de un certificado de enfermedad del 3 al 5/3/2025; `extra` pisa o agrega campos."""
         tipo, _ = LeaveType.objects.get_or_create(code=5, defaults={'name': 'Licencia por Enfermedad', 'marks_absence': True,
                                                                     'certificate_reason': 'ENFERMEDAD'})
         datos = {'employee': emp.pk, 'leave_type': tipo.pk, 'start_date': '2025-03-03', 'end_date': '2025-03-05'}
@@ -372,6 +404,7 @@ class PantallasTests(TestCase):
 
     @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
     def test_certificado_se_guarda_completo_o_nada(self):
+        # Si un archivo adjunto es inválido no se guarda el certificado (antes quedaba un certificado sin su archivo).
         emp = self._empleado()
         malo = SimpleUploadedFile('virus.html', b'<script>alert(1)</script>')
         r = self.c.post(reverse('absence_create'), self._form_ausencia(emp, archivos=malo))
@@ -397,6 +430,7 @@ class PantallasTests(TestCase):
 
     # ---- legajos ----
     def _form_legajo(self, **extra):
+        """Datos POST mínimos para dar de alta un legajo con una fila de documento (formset «documents»); `extra` los pisa."""
         datos = {'first_name': 'Eva', 'last_name': 'Soto', 'email': 'EVA@x.com', 'position': 'RRHH', 'hire_date': '2025-02-01',
                  'is_active': 'on', 'dni': '30.111.999', 'documents-TOTAL_FORMS': '1', 'documents-INITIAL_FORMS': '0',
                  'documents-MIN_NUM_FORMS': '0', 'documents-MAX_NUM_FORMS': '1000', 'documents-0-title': 'DNI'}
@@ -405,6 +439,8 @@ class PantallasTests(TestCase):
 
     @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
     def test_alta_de_legajo_valida_adjuntos_y_normaliza(self):
+        # Rechaza un adjunto con extensión no permitida y uno que dice ser PDF pero no lo es; el válido se guarda,
+        # y el DNI y el correo se normalizan (sin puntos, en minúsculas).
         malo = SimpleUploadedFile('malo.html', b'<script>alert(1)</script>')
         r = self.c.post(reverse('employee_create'), self._form_legajo(**{'documents-0-document': malo}))
         self.assertEqual(r.status_code, 200)
@@ -426,6 +462,7 @@ class PantallasTests(TestCase):
 
     # ---- archivos subidos ----
     def test_los_archivos_subidos_exigen_sesion(self):
+        # /media/ solo se sirve con sesión, con el tipo de contenido correcto y sin salirse de la carpeta de archivos.
         carpeta = tempfile.mkdtemp()
         try:
             with override_settings(MEDIA_ROOT=carpeta):
@@ -446,11 +483,14 @@ class PantallasTests(TestCase):
 
 @override_settings(LOGIN_MAX_INTENTOS=3)
 class IngresoTests(TestCase):
+    """Inicio de sesión: bloqueo por intentos fallidos (tope LOGIN_MAX_INTENTOS) y pantalla única de ingreso."""
+
     def setUp(self):
         cache.clear()
         User.objects.create_user('rrhh', password='clave-de-prueba-1234')
 
     def test_bloquea_tras_varios_intentos_fallidos(self):
+        # El bloqueo se cuenta por usuario + IP: desde otra IP se puede entrar.
         c = Client()
         for _ in range(3):
             self.assertEqual(c.post(reverse('login'), {'username': 'rrhh', 'password': 'mala'}).status_code, 200)

@@ -1,3 +1,5 @@
+{# Cargar recibos, paso 2 (revisar). Viene de employees.recibos_views.carga_revisar (URL payslip_load_review). Es una simulación: todavía no se guarda ningún recibo. #}
+{# Variables: tanda, conteo, estado (filtro ?estado=), estados (pestañas con su cantidad), page (archivos paginados), personas (opciones del datalist), ignorados (archivos del ZIP que se descartaron). #}
 {% extends "base.html" %}
 {% block title %}Revisar carga de recibos{% endblock %}
 {% block content %}
@@ -21,6 +23,7 @@
 {% if ignorados %}
 <div class="alert info">{% include "partials/icon.html" with name="info" %}<div>Se ignoraron archivos del ZIP: {% for k, n in ignorados.items %}{{ n }} {{ k }}{% if not forloop.last %}; {% endif %}{% endfor %}.</div></div>
 {% endif %}
+{# Aviso: los archivos sin asignar, duplicados o con error no se cargan hasta que se resuelvan o se excluyan. #}
 {% if conteo.sin_asignar or conteo.duplicado or conteo.error %}
 <div class="alert warning" role="alert">
   {% include "partials/icon.html" with name="alert" %}
@@ -30,8 +33,10 @@
 </div>
 {% endif %}
 
+{# Personas para elegir en la columna "Asignar a". #}
 <datalist id="personas">{% for p in personas %}<option value="{{ p }}">{% endfor %}</datalist>
 
+{# Guarda las correcciones de la página (POST al mismo paso) y recalcula. Los campos ocultos conservan la página y el filtro; "n" lista los archivos de la página; persona_<n> y excluir_<n> son las elecciones de cada uno. #}
 <form method="post" action="{% url 'payslip_load_review' tanda.pk %}" data-once>
   {% csrf_token %}
   <input type="hidden" name="p" value="{{ page.number }}">
@@ -93,7 +98,9 @@
   <div class="row">
     <button class="btn ghost" type="submit" form="cancelar" data-confirm="¿Descartar estos archivos? Se borran del servidor.">Cancelar carga</button>
   </div>
+  {# Pasa a confirmar; queda deshabilitado mientras no haya nada para guardar. #}
   <a class="btn good{% if not conteo.a_guardar %} disabled{% endif %}" href="{% if conteo.a_guardar %}{% url 'payslip_load_confirm' tanda.pk %}{% else %}#{% endif %}"{% if not conteo.a_guardar %} aria-disabled="true"{% endif %}>Continuar: {{ conteo.a_guardar }} recibo{{ conteo.a_guardar|pluralize }} a cargar {% include "partials/icon.html" with name="right" %}</a>
 </div>
+{# Formulario de cancelar, referenciado por el atributo form del botón de arriba. #}
 <form id="cancelar" method="post" action="{% url 'payslip_load_cancel' tanda.pk %}">{% csrf_token %}</form>
 {% endblock %}

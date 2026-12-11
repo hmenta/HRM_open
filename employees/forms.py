@@ -1,3 +1,15 @@
+"""Formularios de la app «employees».
+
+Reúne los formularios que usan las vistas:
+
+- EmployeeForm: alta y edición del legajo. Normaliza DNI/CUIL/correo, impide duplicados y oculta los campos
+  sensibles (sueldo, banco, salud) a quien no tiene el permiso employees.view_sensitive.
+- RehireForm: reingreso de una persona dada de baja.
+- Formsets de documentos del legajo y de grupo familiar, que se guardan junto con el legajo.
+- AbsenceCertificateForm: certificados de ausencia (con varios archivos adjuntos); al guardar, el certificado
+  genera las novedades de cada día hábil (ver certificados.py).
+- CargaRecibosForm: pantalla de carga masiva de recibos de sueldo (la lógica de fondo está en recibos_carga.py).
+"""
 import datetime
 
 from django import forms
@@ -21,16 +33,24 @@ PERMISO_SENSIBLES = 'employees.view_sensitive'
 
 
 def _fecha():
+    """Widget de fecha: el selector nativo del navegador (type=date); el formato ISO es el que ese input espera."""
     return forms.DateInput(attrs={'type': 'date', 'class': 'form-control'}, format='%Y-%m-%d')
 
 
 def _texto(**extra):
+    """Widget de texto con el estilo de Bootstrap; `extra` suma atributos HTML (inputmode, list, maxlength...)."""
     return forms.TextInput(attrs={'class': 'form-control', **extra})
 
 
 # --- FORMULARIO DEL LEGAJO ---
 
 class EmployeeForm(forms.ModelForm):
+    """Alta y edición de un legajo.
+
+    Se le pasa `usuario=` para decidir si se muestran los campos sensibles. Los chequeos de unicidad dicen de quién
+    es el dato repetido, para que RR.HH. no cree un legajo nuevo cuando lo que corresponde es un reingreso.
+    """
+
     class Meta:
         model = Employee
         fields = [
@@ -88,6 +108,7 @@ class EmployeeForm(forms.ModelForm):
         # En la base es opcional (un legajo migrado no la tiene), pero al cargar o editar se pide.
         self.fields['hire_date'].required = True
         self.fields['sex'].choices = [('', 'Sin especificar')] + list(Employee.SEX_CHOICES)
+        # La plantilla consulta mostrar_sensibles para dibujar (o no) la sección de datos reservados.
         self.mostrar_sensibles = bool(usuario and usuario.has_perm(PERMISO_SENSIBLES))
         if not self.mostrar_sensibles:
             # Los campos que no están en el formulario no se tocan al guardar: sueldo, CBU, etc. se conservan.
@@ -95,7 +116,11 @@ class EmployeeForm(forms.ModelForm):
                 self.fields.pop(nombre, None)
 
     def _ya_existe(self, campo, valor, que):
-        """Una persona = un legajo: el DNI, el CUIL, el número de legajo y el correo no se repiten. El mensaje dice de quién es."""
+        """Una persona = un legajo: el DNI, el CUIL, el número de legajo y el correo no se repiten. El mensaje dice de quién es.
+
+        `campo` es el filtro del ORM (puede llevar lookups, como email__iexact) y `que` completa el texto del error.
+        Se excluye el propio legajo para que editarlo sin tocar el dato no falle.
+        """
         otro = Employee.objects.filter(**{campo: valor}).exclude(pk=self.instance.pk).first()
         if otro:
             donde = f' (legajo {otro.employee_leg})' if otro.employee_leg else ''
@@ -104,6 +129,7 @@ class EmployeeForm(forms.ModelForm):
                 'Si la persona volvió a ingresar, registrá el reingreso desde su ficha en vez de crear otro legajo.')
 
     def clean_employee_leg(self):
+        """Número de legajo sin espacios; vacío se guarda como NULL (así el unique no choca entre legajos sin número)."""
         leg = (self.cleaned_data.get('employee_leg') or '').strip()
         if not leg:
             return None
@@ -111,6 +137,7 @@ class EmployeeForm(forms.ModelForm):
         return leg
 
     def clean_dni(self):
+        """Deja el DNI solo con dígitos y verifica que no esté en otro legajo."""
         # Se guardan solo los números: 30.111.222 y 30111222 son el mismo DNI
         dni = self.cleaned_data.get('dni')
         if not dni:
@@ -122,6 +149,7 @@ class EmployeeForm(forms.ModelForm):
         return solo_numeros
 
     def clean_cuil(self):
+        """Da formato XX-XXXXXXXX-X al CUIL (si tiene 11 dígitos) y verifica que no esté repetido."""
         # 20301112224 se guarda como 20-30111222-4 (igual que al importar); si no tiene 11 números queda como se escribió
         cuil = (self.cleaned_data.get('cuil') or '').strip()
         if not cuil:
@@ -132,6 +160,7 @@ class EmployeeForm(forms.ModelForm):
         return cuil
 
     def clean_email(self):
+        """Correo en minúsculas; se compara sin distinguir mayúsculas contra los demás legajos."""
         # Vacío se guarda como NULL: el correo es único y opcional (muchos legajos del sistema anterior no lo tienen)
         email = (self.cleaned_data.get('email') or '').strip().lower() or None
         if email:
@@ -139,6 +168,7 @@ class EmployeeForm(forms.ModelForm):
         return email
 
     def clean(self):
+        """Validación cruzada: el egreso no puede ser anterior al ingreso."""
         datos = super().clean()
         ingreso, egreso = datos.get('hire_date'), datos.get('termination_date')
         if ingreso and egreso and egreso < ingreso:
@@ -148,6 +178,7 @@ class EmployeeForm(forms.ModelForm):
 
 class RehireForm(forms.Form):
     """Reingreso de una persona dada de baja: el ingreso que terminó pasa al historial y el legajo se reactiva."""
+    # Solo la fecha es obligatoria; lo demás se completa únicamente si cambia (ver Employee.registrar_reingreso).
     hire_date = forms.DateField(label='Fecha del nuevo ingreso', widget=_fecha())
     employee_leg = forms.CharField(label='Nuevo número de legajo', required=False, max_length=50, widget=_texto(),
                                    help_text='Dejalo vacío si conserva el mismo número.')
@@ -186,6 +217,8 @@ class BaseFamiliaFormSet(BaseInlineFormSet):
     """Los familiares nuevos se agregan al final del orden."""
 
     def save_new(self, form, commit=True):
+        # Se arma el objeto sin guardar para poder asignarle el `order` antes del save.
+        # El contador se calcula una sola vez (con el mayor orden existente) y se va incrementando por cada nuevo.
         obj = super().save_new(form, commit=False)
         self._ultimo_orden = getattr(self, '_ultimo_orden', None)
         if self._ultimo_orden is None:
@@ -199,14 +232,18 @@ class BaseFamiliaFormSet(BaseInlineFormSet):
 
 
 class FamiliarForm(forms.ModelForm):
+    """Un integrante del grupo familiar dentro del formset del legajo."""
+
     class Meta:
         model = FamilyMember
         fields = _CAMPOS_FAMILIA
 
     def clean_full_name(self):
+        """Colapsa los espacios repetidos o de los bordes."""
         return ' '.join((self.cleaned_data.get('full_name') or '').split())
 
     def clean_birth_date(self):
+        """No se acepta una fecha de nacimiento futura."""
         fecha = self.cleaned_data.get('birth_date')
         if fecha and fecha > datetime.date.today():
             raise forms.ValidationError('La fecha de nacimiento no puede ser futura.')
@@ -234,6 +271,8 @@ def familia_formset(puede_reservados=False):
 # --- CERTIFICADOS DE AUSENCIA ---
 
 class EmpleadoChoiceField(forms.ModelChoiceField):
+    """Selector de persona: muestra «Apellido, Nombre · legajo N» y marca las bajas, para distinguir homónimos."""
+
     def label_from_instance(self, obj):
         leg = f' · legajo {obj.employee_leg}' if obj.employee_leg else ''
         baja = '' if obj.is_active else ' (baja)'
@@ -241,6 +280,7 @@ class EmpleadoChoiceField(forms.ModelChoiceField):
 
 
 class MultipleFileInput(forms.ClearableFileInput):
+    """Input de archivo que acepta elegir varios a la vez (Django lo exige de forma explícita desde la 4.2)."""
     allow_multiple_selected = True
 
 
@@ -252,6 +292,8 @@ class MultipleFileField(forms.FileField):
         super().__init__(*args, **kwargs)
 
     def clean(self, data, initial=None):
+        # Django entrega una lista con todos los archivos: cada uno se limpia como un FileField común y además
+        # se valida con validar_adjunto (extensión, tamaño y contenido).
         archivos = data if isinstance(data, (list, tuple)) else [data]
         limpios = []
         for archivo in archivos:
@@ -266,6 +308,7 @@ class MultipleFileField(forms.FileField):
 class AbsenceCertificateForm(forms.ModelForm):
     """Alta y edición de un certificado. Al guardarlo, el certificado genera (o corrige) una novedad por cada día hábil del
     período en el legajo de la persona; ver certificados.sincronizar()."""
+    # Campos que no son del modelo: los archivos nuevos, los viejos a quitar y la opción de pisar novedades existentes.
     employee = EmpleadoChoiceField(queryset=Employee.objects.order_by('last_name', 'first_name'), label='Empleado',
                                    widget=forms.Select(attrs={'class': 'form-select select2-enable'}))
     leave_type = forms.ModelChoiceField(queryset=LeaveType.objects.none(), label='Tipo de licencia',
@@ -291,6 +334,7 @@ class AbsenceCertificateForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Tipos de licencia ofrecidos: los activos que están marcados como licencia con certificado.
         tipos = Q(certificate_reason__gt='', active=True)
         if self.instance.pk and self.instance.leave_type_id:
             tipos |= Q(pk=self.instance.leave_type_id)          # el tipo que ya tiene, aunque hoy no figure como licencia
@@ -304,12 +348,14 @@ class AbsenceCertificateForm(forms.ModelForm):
             del self.fields['quitar']
 
     def clean(self):
+        """Valida el período y avisa si pisaría novedades que la persona ya tiene en esos días."""
         datos = super().clean()
         persona, tipo, desde, hasta = (datos.get(k) for k in ('employee', 'leave_type', 'start_date', 'end_date'))
         if desde and hasta and hasta >= desde:
             if (hasta - desde).days > certificados.MAX_DIAS:
                 self.add_error('end_date', 'El período es demasiado largo: revisá el año.')
             elif persona and tipo and not datos.get('reemplazar'):
+                # Si no se tildó «reemplazar», cualquier novedad incompatible ya cargada frena el alta.
                 malos = certificados.conflictos(persona.pk, tipo, desde, hasta, self.instance.pk)
                 if malos:
                     detalle = ', '.join(f'{c.fecha:%d/%m/%Y} ({c.tipo})' for c in malos[:8]) + (' y más' if len(malos) > 8 else '')
@@ -319,6 +365,7 @@ class AbsenceCertificateForm(forms.ModelForm):
         return datos
 
     def save(self, commit=True):
+        """El motivo del certificado se deduce del tipo de licencia elegido (el usuario no lo carga aparte)."""
         cert = super().save(commit=False)
         cert.reason = cert.leave_type.certificate_reason or 'OTRO'
         if commit:
@@ -347,6 +394,7 @@ class ArchivosSinRevisar(forms.Field):
 
 
 class CargaRecibosForm(forms.Form):
+    """Primer paso de la carga masiva de recibos: mes, etiqueta de la liquidación y los PDF/ZIP a subir."""
     MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre',
              'noviembre', 'diciembre']
     year = forms.IntegerField(label='Año', min_value=1990, max_value=2100, widget=forms.NumberInput(attrs={'class': 'form-control'}))
@@ -361,10 +409,13 @@ class CargaRecibosForm(forms.Form):
     archivos = ArchivosSinRevisar(label='PDF o ZIP', widget=MultipleFileInput(attrs={'accept': '.pdf,.zip,application/pdf,application/zip'}))
 
     def clean_label(self):
+        """Etiqueta sin espacios en los bordes; vacía significa «usar la automática» (ver etiqueta())."""
         return (self.cleaned_data.get('label') or '').strip()
 
     def periodo(self):
+        """Primer día del mes elegido: así se guarda el período de un recibo."""
         return datetime.date(self.cleaned_data['year'], self.cleaned_data['month'], 1)
 
     def etiqueta(self):
+        """Etiqueta escrita por la persona, o «Sueldo <mes> <año>» si la dejó vacía."""
         return self.cleaned_data['label'] or f"Sueldo {self.MESES[self.cleaned_data['month'] - 1]} {self.cleaned_data['year']}"

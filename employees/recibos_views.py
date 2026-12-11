@@ -2,6 +2,15 @@
 
 Mismo estilo que el importador de CSV (import_views.py). Hace falta el permiso para agregar recibos
 (`employees.add_payslip`) y además el de verlos (`employees.view_payslips`), porque la pantalla muestra recibos.
+
+Todo gira en torno a una «tanda» (`PayslipBatch`): lo que se subió de una vez, con el período y la etiqueta del recibo
+(«Sueldo», «Aguinaldo 1er semestre 2026»...). Estados de la tanda: `uploaded` (en revisión), `applied` y `cancelled`.
+Los PDF quedan en una carpeta temporal hasta que se confirma; la lógica (lectura, emparejamiento con cada legajo, guardado)
+está en `recibos_carga.py` y acá solo se arman las pantallas:
+  1. `carga_inicio` / `carga_subir`  elegir período y archivos, y crear la tanda.
+  2. `carga_revisar`                 ver a quién se asigna cada archivo y corregir a mano (nada se guarda todavía).
+  3. `carga_confirmar` / `carga_aplicar`  pantalla de confirmación y carga real.
+  4. `carga_resultado`               resumen. `carga_cancelar` descarta una tanda en revisión.
 """
 import logging
 from functools import wraps
@@ -29,10 +38,12 @@ PERMISOS = ('employees.add_payslip', 'employees.view_payslips')
 
 
 def puede_cargar_recibos(usuario):
+    """True si el usuario tiene los dos permisos de `PERMISOS` (agregar y ver recibos)."""
     return all(usuario.has_perm(p) for p in PERMISOS)
 
 
 def _requiere_permiso(vista):
+    """Decorador de todas las vistas: exige sesión iniciada y `puede_cargar_recibos` (si no, 403)."""
     @wraps(vista)
     @login_required
     def envuelta(request, *args, **kwargs):
@@ -43,7 +54,8 @@ def _requiere_permiso(vista):
 
 
 def _tanda(request, pk):
-    """La tanda, solo para quien la subió (o un superusuario): tiene recibos de otras personas."""
+    """La tanda, solo para quien la subió (o un superusuario): tiene recibos de otras personas.
+    Para cualquier otro usuario responde 404 (no revela que existe)."""
     tanda = get_object_or_404(PayslipBatch, pk=pk)
     if tanda.created_by_id != request.user.pk and not request.user.is_superuser:
         raise Http404
@@ -51,6 +63,7 @@ def _tanda(request, pk):
 
 
 def _en_revision(request, tanda):
+    """Devuelve una redirección si la tanda ya no está en revisión (aplicada: al resultado; cancelada: al inicio); si no, None."""
     if tanda.status == 'applied':
         return redirect('payslip_load_result', pk=tanda.pk)
     if tanda.status == 'cancelled':
@@ -62,6 +75,8 @@ def _en_revision(request, tanda):
 # ------------------------------------------------------------------ 1. subir
 @_requiere_permiso
 def carga_inicio(request):
+    """Pantalla de inicio: formulario de subida y las últimas tandas (todas para un superusuario; si no, solo las propias).
+    De paso cancela las tandas que quedaron en revisión hace más de un día y borra sus archivos temporales."""
     recibos_carga.limpiar_vencidas()
     hoy = timezone.localdate()
     tandas = PayslipBatch.objects.select_related('created_by')
@@ -77,6 +92,8 @@ def carga_inicio(request):
 @_requiere_permiso
 @require_POST
 def carga_subir(request):
+    """Recibe los archivos (POST), crea la tanda y sigue a la revisión. Si el formulario es inválido vuelve a mostrarlo
+    (400); si `crear_tanda` falla (límites, ZIP dañado...) vuelve al inicio con el motivo."""
     form = CargaRecibosForm(request.POST, request.FILES)
     if not form.is_valid():
         return render(request, 'payslips/carga_inicio.html', {
@@ -98,12 +115,17 @@ def carga_subir(request):
 # ------------------------------------------------------------------ 2. revisar (simulación)
 @_requiere_permiso
 def carga_revisar(request, pk):
+    """Paso de revisión. Con GET muestra cada archivo con su estado (`recibos_carga.evaluar`), filtrable por estado.
+    Con POST guarda las correcciones hechas a mano (excluir un archivo o cambiar la persona) y la opción de reemplazar
+    existentes; sigue sin cargar ningún recibo. El POST bloquea la fila de la tanda (`select_for_update`) y exige que
+    siga en revisión: si otra pestaña ya la aplicó, redirige al resultado."""
     tanda = _tanda(request, pk)
     if (r := _en_revision(request, tanda)):
         return r
     padron = recibos_carga.Padron()
     if request.method == 'POST':
         try:
+            # Cada archivo viene con su número `n`; solo se toman los que son dígitos (el resto es basura del POST).
             cambios = {}
             for n in request.POST.getlist('n'):
                 if n.isdigit():
@@ -119,6 +141,7 @@ def carga_revisar(request, pk):
         except PayslipBatch.DoesNotExist:
             return redirect('payslip_load_result', pk=pk)
         messages.success(request, 'Cambios guardados. Los recibos todavía no se cargaron.')
+        # Se conserva el filtro y la página, pero solo si son valores simples (para no armar una URL con datos ajenos).
         q = {k: request.POST.get(k, '') for k in ('estado', 'p')}
         q = {k: v for k, v in q.items() if v and v.replace('_', '').isalnum()}
         return redirect(reverse('payslip_load_review', args=[pk]) + ('?' + urlencode(q) if q else ''))
@@ -139,6 +162,8 @@ def carga_revisar(request, pk):
 # ------------------------------------------------------------------ 3. confirmar y aplicar
 @_requiere_permiso
 def carga_confirmar(request, pk):
+    """Pantalla de confirmación antes de cargar: cuántos recibos se cargan, cuáles reemplazan uno existente y cuántos
+    quedan sin cargar. Si no hay ninguno listo, vuelve a la revisión."""
     tanda = _tanda(request, pk)
     if (r := _en_revision(request, tanda)):
         return r
@@ -155,6 +180,7 @@ def carga_confirmar(request, pk):
 @_requiere_permiso
 @require_POST
 def carga_aplicar(request, pk):
+    """Carga los recibos de verdad (solo POST). Es todo o nada: si falla algo no queda nada cargado y se vuelve a la revisión."""
     tanda = _tanda(request, pk)
     if (r := _en_revision(request, tanda)):
         return r
@@ -170,6 +196,7 @@ def carga_aplicar(request, pk):
 
 @_requiere_permiso
 def carga_resultado(request, pk):
+    """Resumen de una tanda ya aplicada (conteos y detalle de los primeros 200 archivos)."""
     tanda = _tanda(request, pk)
     if tanda.status == 'uploaded':
         return redirect('payslip_load_review', pk=pk)
@@ -185,6 +212,7 @@ def carga_resultado(request, pk):
 @_requiere_permiso
 @require_POST
 def carga_cancelar(request, pk):
+    """Descarta una tanda en revisión (solo POST) y borra sus archivos temporales."""
     tanda = _tanda(request, pk)
     if recibos_carga.cancelar(tanda):
         messages.success(request, 'Carga cancelada. Los archivos subidos se descartaron.')

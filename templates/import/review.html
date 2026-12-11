@@ -1,3 +1,5 @@
+{# Importar datos, paso 3 (revisar). Viene de employees.import_views.importar_revisar (URL import_review). Es una simulación: no se guarda nada. #}
+{# Variables: job, plan, conteo, estado (filtro ?estado=), estados (pestañas con su cantidad), page (filas paginadas), a_importar, errores_filas, con_periodos (hay filas con período desde-hasta que se abren en varias novedades), detener (opción "no importar nada si hay errores"), tipo_nombre. #}
 {% extends "base.html" %}
 {% block title %}Revisar importación{% endblock %}
 {% block content %}
@@ -11,6 +13,7 @@
 
 {% include "import/_steps.html" with paso=3 %}
 
+{# Cada cifra es un filtro: enlaza a ?estado=<clave>. La activa lleva la clase "on". #}
 <div class="tiles">
   {% for clave, texto, cls, n in estados %}
   <a class="tile {{ cls }}{% if estado == clave %} on{% endif %}" href="?estado={{ clave }}" aria-label="Ver solo: {{ texto }}"><b>{{ n }}</b><span>{{ texto }}</span></a>
@@ -18,6 +21,7 @@
 </div>
 {% if estado %}<p class="small"><a href="?">Ver todas las filas</a></p>{% endif %}
 
+{# Aviso de errores: es de error (rojo) si se pidió no importar nada con errores, y de advertencia si las filas malas simplemente se saltean. #}
 {% if conteo.error %}
 <div class="alert {% if detener %}error{% else %}warning{% endif %}" role="alert">
   {% include "partials/icon.html" with name="alert" %}
@@ -30,6 +34,7 @@
 </div>
 {% endif %}
 
+{# Catálogos (áreas, sectores, tipos, etc.) que no existen y se crearían al importar. #}
 {% if plan.catalogos_nuevos %}
 <div class="alert info">
   {% include "partials/icon.html" with name="info" %}
@@ -79,10 +84,12 @@
     <a class="btn ghost" href="{% url 'import_columns' job.pk %}">{% include "partials/icon.html" with name="left" %}Cambiar columnas u opciones</a>
     <button class="btn ghost" type="submit" form="cancelar" data-confirm="¿Descartar este archivo?">Cancelar importación</button>
   </div>
+  {# Aplica la importación (POST). Queda deshabilitado si no hay nada para importar o si hay errores y se eligió detener. data-confirm lo pide rrhh.js antes de enviar. #}
   <form method="post" action="{% url 'import_apply' job.pk %}" data-once data-confirm="Se van a guardar {{ a_importar }} {% if con_periodos %}novedad{{ a_importar|pluralize:",es" }}{% else %}fila{{ a_importar|pluralize }}{% endif %} en la base de datos. ¿Continuar?">
     {% csrf_token %}
     <button class="btn good" type="submit"{% if not a_importar or detener and conteo.error %} disabled{% endif %}>{% include "partials/icon.html" with name="check" %}Importar {{ a_importar }} {% if con_periodos %}novedad{{ a_importar|pluralize:",es" }}{% else %}fila{{ a_importar|pluralize }}{% endif %}</button>
   </form>
 </div>
+{# Formulario de cancelar, referenciado por el atributo form de los botones de arriba. #}
 <form id="cancelar" method="post" action="{% url 'import_cancel' job.pk %}">{% csrf_token %}</form>
 {% endblock %}

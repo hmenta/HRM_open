@@ -1,3 +1,5 @@
+{# Listado y buscador de legajos. Viene de employees.views.employee_list_view (URL employee_list). #}
+{# Variables: query, estado (activos o bajas), orden, page. La tabla está en _resultados.html: el buscador en vivo (pantallas.js) pide esta misma URL con parcial=1 y la vista devuelve solo esa tabla. #}
 {% extends "base.html" %}
 {% block title %}Legajos{% endblock %}
 {% block content %}
@@ -7,11 +9,13 @@
     <p class="lead">Personal de la empresa. Buscá por nombre, apellido, puesto, DNI, CUIL o número de legajo: no importan las mayúsculas ni las tildes y la lista se filtra mientras escribís.</p>
   </div>
   <div class="row">
+    {# Importar CSV: solo con employees.add_employee. #}
     {% if perms.employees.add_employee %}<a class="btn ghost" href="{% url 'import_home' %}">{% include "partials/icon.html" with name="upload" %}Importar CSV</a>{% endif %}
     <a class="btn" href="{% url 'employee_create' %}">{% include "partials/icon.html" with name="plus" %}Nuevo legajo</a>
   </div>
 </div>
 
+{# data-vivo="#resultados": pantallas.js filtra en vivo y reemplaza el contenido de #resultados sin recargar. Sin JavaScript funciona con el botón Buscar. #}
 <form class="search card" method="get" role="search" data-vivo="#resultados">
   <div class="grow">
     {% include "partials/icon.html" with name="search" %}
@@ -32,14 +36,18 @@
     <option value="egreso"{% if orden == 'egreso' %} selected{% endif %}>Ordenar: egreso (más recientes)</option>
   </select>
   <button class="btn" type="submit">Buscar</button>
+  {# data-limpiar: el botón se oculta mientras no haya búsqueda, estado ni orden distinto del de apellido (pantallas.js lo actualiza en vivo). #}
   <a class="btn ghost" href="{% url 'employee_list' %}" data-limpiar{% if not query and not estado and orden == 'apellido' %} hidden{% endif %}>Limpiar</a>
+  {# Exportar a Excel: solo con employees.export_data; la vista lo vuelve a exigir. #}
   {% if perms.employees.export_data %}
   {# Va dentro del formulario para llevarse la búsqueda, el estado y el orden que se estén viendo. Tiene que ir después de «Buscar» (que es el que responde al Enter). #}
   <button class="btn ghost" type="submit" formaction="{% url 'employee_export' %}" formmethod="get"
           title="Descarga un Excel con los legajos de esta búsqueda (todos si no hay filtros) y lo que cuelga de ellos: ingresos, familia, formación, ausencias, novedades, viáticos y el índice de archivos">{% include "partials/icon.html" with name="download" %}Exportar a Excel</button>
   {% endif %}
 </form>
+{# Región para lectores de pantalla: pantallas.js anuncia acá cuántos resultados hay. #}
 <p class="sr" id="estado-busqueda" role="status" aria-live="polite"></p>
 
+{# Contenedor que reemplaza el buscador en vivo. #}
 <div id="resultados">{% include "employees/_resultados.html" %}</div>
 {% endblock %}

@@ -1,4 +1,9 @@
-"""Validación de archivos subidos (fotos, documentos y certificados)."""
+"""Validación de archivos subidos (fotos, documentos y certificados).
+
+Se usan como `validators=[...]` en los campos de archivo de models.py y en los formularios de carga. No se confía
+en el nombre: además de la extensión se mira cómo empieza el archivo (su «firma»), y se limita el tamaño con
+SUBIDA_MAX_MB (configurable en settings). Los recibos de sueldo usan un tope propio (RECIBOS_MAX_MB).
+"""
 import os
 
 from django.conf import settings
@@ -14,11 +19,13 @@ _FIRMAS = {
 
 
 def _ya_guardado(f):
+    """True si el archivo ya está guardado en el almacenamiento (no es una subida nueva)."""
     # Los archivos que ya estaban guardados no se revisan de nuevo (solo los que se suben ahora).
     return getattr(f, '_committed', False)
 
 
 def _revisar_tamano(f, max_mb=None):
+    """Rechaza el archivo si pesa más que el tope en MB (por defecto SUBIDA_MAX_MB)."""
     max_mb = max_mb or settings.SUBIDA_MAX_MB
     if f.size > max_mb * 1024 * 1024:
         raise ValidationError(f'El archivo pesa más de {max_mb} MB.')
@@ -33,6 +40,8 @@ def validar_adjunto(f, max_mb=None):
     if ext not in _FIRMAS:
         raise ValidationError('Solo se aceptan archivos PDF, JPG o PNG.')
     _revisar_tamano(f, max_mb)
+    # Se leen los primeros bytes para comparar con la firma; después se vuelve al principio para que el
+    # almacenamiento guarde el archivo completo.
     f.seek(0)
     cabecera = f.read(16)
     f.seek(0)

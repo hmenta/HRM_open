@@ -1,4 +1,10 @@
-"""Endurecimiento chico de seguridad (2026-12-10, cruzado con la rama security/hardening-ola1-3 de HRM_open)."""
+"""Endurecimiento chico de seguridad (2026-12-10, cruzado con la rama security/hardening-ola1-3 de HRM_open).
+
+Dos grupos de pruebas:
+  * CacheDeAdjuntosTests: lo que se sirve desde /media no debe quedar en la caché del navegador si es de un legajo
+    (documentos, certificados, recibos), y la cookie CSRF no debe ser legible desde JavaScript.
+  * ConfiguracionInseguraTests: con DEBUG apagado, el sistema se niega a arrancar con una configuración insegura.
+"""
 import os
 import subprocess
 import sys
@@ -10,11 +16,15 @@ from django.test import TestCase, override_settings
 
 from .tests_pantallas import cerrar
 
+# Carpeta raíz del proyecto (donde está manage.py y el paquete de configuración hrm_open).
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class CacheDeAdjuntosTests(TestCase):
+    """Política de caché de /media y cookie CSRF."""
+
     def test_documentos_del_legajo_no_quedan_en_la_cache(self):
+        # Lo de un legajo se sirve con «no-store»; el logo de la empresa, que es público, sí puede cachearse unos minutos.
         with tempfile.TemporaryDirectory() as media:
             os.makedirs(os.path.join(media, 'legajos', '23', 'licencias'))
             with open(os.path.join(media, 'legajos', '23', 'licencias', 'cert.pdf'), 'wb') as f:
@@ -40,6 +50,10 @@ class ConfiguracionInseguraTests(TestCase):
     """Con DEBUG apagado, la clave de ejemplo y ALLOWED_HOSTS=* no dejan arrancar."""
 
     def _check(self, **env):
+        """Intenta importar la configuración en un proceso aparte (con DEBUG=False) y devuelve su resultado.
+
+        `env` pisa variables de entorno; el código de salida distinto de 0 significa que la configuración se rechazó.
+        """
         entorno = dict(os.environ, DEBUG='False', SECRET_KEY='x' * 60, ALLOWED_HOSTS='portal.cronon.local')
         entorno.update(env)
         # cargar la configuración como lo hace gunicorn al arrancar

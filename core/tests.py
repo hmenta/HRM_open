@@ -1,3 +1,8 @@
+"""Pruebas de `core`: perfiles de permisos (core/perfiles.py), cálculo de reportes (core/reportes.py), vistas y Excel.
+
+Los reportes se prueban con datos chicos de resultado conocido (enero a marzo de 2026), por eso las fechas son fijas.
+Correr:  python manage.py test core
+"""
 import datetime
 import io
 from unittest import mock
@@ -20,10 +25,12 @@ D = datetime.date
 
 
 def claves(grupo):
+    """Conjunto de permisos del grupo, como «app.codename»."""
     return {f'{p.content_type.app_label}.{p.codename}' for p in grupo.permissions.select_related('content_type')}
 
 
 class PerfilesTests(TestCase):
+    """Perfiles de permisos de RRHH (core/perfiles.py): qué incluye cada uno y cómo se sincronizan."""
     def test_los_cuatro_perfiles_se_crean_al_migrar(self):
         self.assertEqual(set(Group.objects.filter(name__startswith='RRHH · ').values_list('name', flat=True)), set(perfiles.NOMBRES_PERFILES))
 
@@ -131,6 +138,7 @@ class PerfilesTests(TestCase):
 # Reportes
 # ------------------------------------------------------------------------------------------------
 def persona(apellido, ingreso, egreso=None, activo=None, **kw):
+    """Crea un legajo de prueba. Si no se indica `activo`, queda activo solo cuando no tiene fecha de egreso."""
     return Employee.objects.create(first_name='X', last_name=apellido, hire_date=ingreso, termination_date=egreso,
                                    is_active=(egreso is None) if activo is None else activo, **kw)
 
@@ -241,6 +249,7 @@ class ReportesCalculoTests(TestCase):
         self.assertEqual(self.calcular(D(2020, 1, 1), D(2020, 1, 31))['postulaciones'], 0)
 
     def test_cantidad_de_consultas_fija(self):
+        """Agregar legajos y novedades no cambia la cantidad de consultas a la base (no hay consultas por fila)."""
         with CaptureQueriesContext(connection) as pocas:
             self.calcular()
         for i in range(25):
@@ -265,6 +274,7 @@ class ReportesCalculoTests(TestCase):
 
 
 class ReportesVistasTests(TestCase):
+    """Vistas de reportes: acceso por permiso, escape de textos y descarga en Excel."""
     @classmethod
     def setUpTestData(cls):
         cls.sin = User.objects.create_user('sin', password='x' * 12)
@@ -352,6 +362,7 @@ class ReportesVistasTests(TestCase):
 
 
 class ReportesFechasExtremasTests(TestCase):
+    """Fechas fuera de rango en la URL no deben romper la pantalla."""
     def test_fechas_absurdas_no_dan_500(self):
         from django.contrib.auth.models import User
         root = User.objects.create_superuser('root-extremo', 'r@x.com', 'Clave-de-prueba-9271')

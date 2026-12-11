@@ -53,6 +53,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.recorder import MigrationRecorder
 from django.utils.dateparse import parse_datetime, parse_time
 
+# Alias con el que se registra en Django la conexión (solo lectura) al SQLite de origen, para leerlo con el ORM.
 ALIAS_ORIGEN = 'origen_sqlite'
 
 # Tablas que NO se copian (ver la explicación arriba).
@@ -60,6 +61,7 @@ MODELOS_EXCLUIDOS = (Session,)
 
 LIMITE_EJEMPLOS = 5          # cuántas claves se muestran por cada problema
 LIMITE_DIFERENCIAS = 20      # cuántas diferencias se muestran por tabla en la verificación
+# Filas por lote al copiar y al verificar (equilibrio entre memoria y cantidad de consultas).
 TAMANO_LOTE = 1000
 
 # Rangos de los enteros de PostgreSQL (integer = 4 bytes, bigint = 8, smallint = 2; los «positivos» llevan CHECK >= 0).
@@ -69,6 +71,7 @@ _RANGOS = {
     'PositiveBigIntegerField': (0, 2 ** 63 - 1),
     'SmallAutoField': (1, 2 ** 15 - 1), 'AutoField': (1, 2 ** 31 - 1), 'BigAutoField': (1, 2 ** 63 - 1),
 }
+# SQLite guarda las fechas como texto: tienen que ser aaaa-mm-dd exacto.
 _FECHA = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 
 
@@ -159,12 +162,15 @@ class Revision:
             grupo['ejemplos'].append(pk)
 
     def __bool__(self):
+        """True si hay problemas (permite `if revision:`)."""
         return bool(self.grupos)
 
     def total(self):
+        """Cantidad total de filas con problemas."""
         return sum(g['n'] for g in self.grupos.values())
 
     def lineas(self):
+        """Genera una línea de texto por grupo de problemas, ordenados por tabla y campo."""
         for (tabla, campo, motivo), g in sorted(self.grupos.items(), key=lambda kv: (kv[0][0], kv[0][1] or '', kv[0][2])):
             donde = f'{tabla}.{campo}' if campo else tabla
             filas = 'fila' if g['n'] == 1 else 'filas'
@@ -191,6 +197,8 @@ def _validador_de(campo):
     base = _campo_base(campo)
     interno = base.get_internal_type()
 
+    # Cada bloque devuelve una función que mira el valor crudo que dejó SQLite y lista por qué PostgreSQL lo rechazaría.
+    # SQLite acepta casi cualquier cosa en cualquier columna, por eso se controla el tipo además del contenido.
     if isinstance(base, (models.CharField, models.TextField, models.FileField)):
         maximo = getattr(base, 'max_length', None)
 
@@ -257,6 +265,7 @@ def _validador_de(campo):
             if d is None or not d.is_finite():
                 return ['no es un número válido']
             d = contexto.create_decimal(d)
+            # Cantidad de dígitos de la parte entera; numeric(p,s) admite p-s.
             enteros = d.adjusted() + 1 if d != 0 else 1
             if enteros > digitos - lugares:
                 return [f'no entra en numeric({digitos},{lugares})']
@@ -377,6 +386,7 @@ def _grupos_unicos(modelo):
 
 
 def _revisar_unicos(origen, modelo, revision):
+    """Valores repetidos en campos únicos (SQLite no siempre los hizo cumplir; PostgreSQL sí). Los NULL no cuentan como repetidos."""
     tabla = modelo._meta.db_table
     for columnas in _grupos_unicos(modelo):
         lista = ', '.join(f'"{c}"' for c in columnas)
@@ -426,10 +436,12 @@ def _describir(error):
 
 
 def _nombre(conexion, tabla):
+    """Nombre de tabla o columna entre comillas según el motor (para armar SQL a mano)."""
     return conexion.ops.quote_name(tabla)
 
 
 def _columna_pk(modelo):
+    """Atributo de la clave primaria del modelo (para una FK-pk es el *_id)."""
     return modelo._meta.pk.attname
 
 
@@ -544,6 +556,7 @@ class Command(BaseCommand):
         finally:
             origen.close()
 
+        # Fin de los controles: desde acá se escribe en el destino.
         self._registrar_alias_origen(ruta)
         try:
             resultados = self._copiar(modelos, destino, vaciar=opciones['vaciar'])
@@ -559,6 +572,7 @@ class Command(BaseCommand):
 
     # ------------------------------------------------------------------------------------------ controles
     def _abrir_origen(self, ruta):
+        """Abre el SQLite en solo lectura. Los textos mal codificados no cortan la lectura: se informan en la revisión."""
         try:
             origen = sqlite3.connect(f'{ruta.as_uri()}?mode=ro', uri=True)
             origen.text_factory = lambda b: b.decode('utf-8', errors='surrogateescape')    # un texto roto se informa, no corta
@@ -568,6 +582,7 @@ class Command(BaseCommand):
         return origen
 
     def _controlar_origen(self, origen):
+        """Chequeo de integridad de SQLite; si el archivo está dañado no se sigue."""
         resultado = [f for (f,) in origen.execute('PRAGMA quick_check')]
         if resultado != ['ok']:
             raise CommandError('La base de origen está dañada (PRAGMA quick_check): ' + '; '.join(resultado[:5]))
@@ -599,6 +614,7 @@ class Command(BaseCommand):
         self.stdout.write(f'Migraciones: origen y destino coinciden ({len(en_destino)} aplicadas).')
 
     def _controlar_tablas(self, modelos, destino):
+        """Que el destino tenga todas las tablas (es decir, que se haya corrido `migrate`)."""
         existentes = set(destino.introspection.table_names())
         faltan = sorted(m._meta.db_table for m in modelos if m._meta.db_table not in existentes)
         if faltan:
@@ -615,6 +631,7 @@ class Command(BaseCommand):
                                                  + ', '.join(otras)))
 
     def _controlar_sembradas(self, destino):
+        """Sin --vaciar, se niega si las tablas que cargan las migraciones fueron tocadas a mano (se perderían al reemplazarlas)."""
         difieren = sembradas_que_difieren(destino.alias)
         if difieren:
             raise CommandError(
@@ -624,6 +641,7 @@ class Command(BaseCommand):
                 'con --vaciar.')
 
     def _controlar_destino_vacio(self, modelos, destino):
+        """Sin --vaciar, se niega si alguna tabla del destino (salvo las sembradas por las migraciones) ya tiene filas."""
         sembradas = tablas_sembradas()
         con_datos = []
         with destino.cursor() as cursor:
@@ -647,12 +665,17 @@ class Command(BaseCommand):
         registrar_conexion_sqlite(ALIAS_ORIGEN, f'{ruta.as_uri()}?mode=ro')
 
     def _copiar(self, modelos, destino, vaciar):
+        """Corre la copia y traduce un rechazo de PostgreSQL a un error legible (sin valores); la transacción ya se revirtió."""
         try:
             return self._copiar_en_una_transaccion(modelos, destino, vaciar)
         except DatabaseError as error:
             raise CommandError(f'PostgreSQL rechazó los datos y se revirtió todo, no se copió nada: {_describir(error)}')
 
     def _copiar_en_una_transaccion(self, modelos, destino, vaciar):
+        """Todo o nada: bloquea las tablas, las vacía, copia, reinicia secuencias y verifica, dentro de una sola transacción.
+
+        Si la verificación encuentra diferencias se lanza un error y se revierte todo. Devuelve [(tabla, filas origen, filas destino, diferencias)].
+        """
         resultados = []
         diferencias_total = 0
         with transaction.atomic(using=destino.alias):
@@ -697,6 +720,7 @@ class Command(BaseCommand):
                 cursor.execute(sql)
 
     def _imprimir_resumen(self, resultados):
+        """Tabla final con filas de origen y destino por tabla y el detalle (acotado) de las diferencias."""
         ancho = max(len(r[0]) for r in resultados)
         self.stdout.write('')
         self.stdout.write(f'{"Tabla".ljust(ancho)}  {"Origen":>8}  {"Destino":>8}  Verificación')

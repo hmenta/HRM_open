@@ -1,7 +1,14 @@
 """Configuración del módulo de Recursos Humanos (HRM) del Portal de Servicio de Cronon.
 
 Todo lo que cambia entre la PC de desarrollo y el servidor se toma del archivo .env o de
-variables de entorno (ver .env.example).
+variables de entorno (ver .env.example). Se lee con python-decouple: primero la variable de
+entorno, después el .env y, si no está en ninguno, el valor por defecto que figura acá.
+
+Los valores por defecto están pensados para ser seguros (producción: DEBUG apagado, cookies
+con nombre propio, bloqueo de intentos de clave). Los bloques siguen este orden: entorno y
+hosts, dirección dentro del portal, aplicaciones y middleware, base de datos, archivos
+estáticos y subidos, sesión y cookies, cabeceras de seguridad, enlaces con el portal y agente
+de IA para CV.
 """
 from pathlib import Path
 
@@ -17,26 +24,33 @@ DEBUG = config('DEBUG', default=False, cast=bool)
 
 _CLAVE_INSEGURA = 'django-insecure-cambiar-esta-clave-en-produccion'
 SECRET_KEY = config('SECRET_KEY', default=_CLAVE_INSEGURA)
-# también el texto de ejemplo de .env.example (si alguien copia el archivo sin cambiarlo)
+# Con DEBUG apagado se rechaza la clave de ejemplo de acá y también el texto de ejemplo de .env.example
+# (por si alguien copia el archivo sin cambiarlo): firmar sesiones con una clave pública sería inseguro.
 if not DEBUG and SECRET_KEY in (_CLAVE_INSEGURA, 'django-insecure-key', 'generar-una-clave-larga-y-secreta', ''):
     raise ImproperlyConfigured('Falta SECRET_KEY en el archivo .env (con DEBUG apagado no se puede usar la clave de ejemplo).')
 
+# Nombres de servidor con los que se puede entrar (lista separada por comas). Defiende contra cabeceras Host falsas.
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='127.0.0.1,localhost', cast=Csv())
 if not DEBUG and '*' in ALLOWED_HOSTS:
     raise ImproperlyConfigured('ALLOWED_HOSTS no puede ser «*» con DEBUG apagado: poné los nombres reales (por ejemplo portal.cronon.local).')
-# Orígenes confiables para los formularios (CSRF) cuando se entra por un nombre: http://portal.cronon.local
+# Orígenes confiables para los formularios (CSRF) cuando se entra por un nombre: http://portal.empresa.local
+# (con el esquema, http:// o https://; lista separada por comas).
 CSRF_TRUSTED_ORIGINS = config('CSRF_TRUSTED_ORIGINS', default='', cast=Csv())
 
 # Carpeta donde viven la base de datos y los archivos subidos (en Docker: un volumen).
 DATA_DIR = Path(config('DATA_DIR', default=str(BASE_DIR)))
 
 # --- Dirección dentro del portal --------------------------------------------------------
-# El módulo se publica como http://portal.cronon.local/rrhh/ (URL_PREFIX=rrhh). Vacío = en la raíz.
+# El módulo se publica como http://portal.empresa.local/rrhh/ (URL_PREFIX=rrhh). Vacío = en la raíz.
+# PREFIJO ('/rrhh' o '') se reutiliza más abajo para los archivos estáticos, /media/ y las cookies;
+# FORCE_SCRIPT_NAME hace que Django genere todas las URL con ese prefijo.
 _prefijo = config('URL_PREFIX', default='').strip().strip('/')
 PREFIJO = f'/{_prefijo}' if _prefijo else ''
 FORCE_SCRIPT_NAME = PREFIJO or None
 
 # --- Aplicaciones -----------------------------------------------------------------------
+# core = reportes y perfiles de permisos; accounts = ingreso y admin de usuarios; employees = legajos y
+# demás pantallas de RRHH; recruitment = selección de personal y portal público de postulación.
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
@@ -50,6 +64,8 @@ INSTALLED_APPS = [
     'recruitment',
 ]
 
+# El orden importa: WhiteNoise va justo después de SecurityMiddleware para servir los estáticos sin pasar por
+# el resto, y la sesión tiene que estar antes que la autenticación y los mensajes.
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
@@ -61,6 +77,7 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
+# Mapa principal de URL (ver hrm_open/urls.py).
 ROOT_URLCONF = 'hrm_open.urls'
 
 TEMPLATES = [
@@ -83,6 +100,7 @@ TEMPLATES = [
     },
 ]
 
+# Punto de entrada para gunicorn (hrm_open/wsgi.py).
 WSGI_APPLICATION = 'hrm_open.wsgi.application'
 
 # Base de datos: SQLite por defecto (db.sqlite3 en DATA_DIR) o la que indique DATABASE_URL, por ejemplo
@@ -101,6 +119,7 @@ if DATABASES['default']['ENGINE'] == 'django.db.backends.postgresql':
     DATABASES['default']['CONN_HEALTH_CHECKS'] = True
     DATABASES['default'].setdefault('OPTIONS', {}).setdefault('connect_timeout', 10)
 
+# Reglas para las claves de usuario: largo mínimo de 10 y nada de claves comunes, numéricas o parecidas al usuario.
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
     {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 10}},
@@ -108,6 +127,7 @@ AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
 
+# Idioma y zona horaria de la empresa. Con USE_TZ las fechas se guardan en UTC y se muestran en esta zona.
 LANGUAGE_CODE = 'es-AR'
 TIME_ZONE = 'America/Argentina/Buenos_Aires'
 USE_I18N = True
@@ -117,6 +137,8 @@ USE_TZ = True
 STATIC_URL = f'{PREFIJO}/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static']
+# Los estáticos los sirve WhiteNoise (se juntan con collectstatic al construir la imagen); en desarrollo, con
+# DEBUG, los busca directo en las carpetas de cada app.
 STORAGES = {
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
     'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage'},
@@ -127,7 +149,9 @@ WHITENOISE_USE_FINDERS = DEBUG
 # los entrega la vista protegida de /media/, que exige haber iniciado sesión.
 MEDIA_URL = f'{PREFIJO}/media/'
 MEDIA_ROOT = DATA_DIR / 'media'
+# Tope de tamaño de lo que se sube, en MB (validado en los formularios; nginx tiene su propio límite).
 SUBIDA_MAX_MB = config('SUBIDA_MAX_MB', default=10, cast=int)          # documentos y fotos
+# Por encima de FILE_UPLOAD_MAX_MEMORY_SIZE Django pasa el archivo a disco temporal en vez de tenerlo en memoria.
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 5000    # el formulario de columnas del importador tiene muchos campos
@@ -139,9 +163,11 @@ DATA_UPLOAD_MAX_NUMBER_FILES = 1000     # carga de recibos: se pueden elegir cie
 IMPORT_MAX_MB = config('IMPORT_MAX_MB', default=8, cast=int)
 IMPORT_MAX_FILAS = config('IMPORT_MAX_FILAS', default=20000, cast=int)
 
+# Tipo de clave primaria por defecto de los modelos nuevos.
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # --- Inicio de sesión y cookies ---------------------------------------------------------
+# Nombres de URL (ver hrm_open/urls.py): adónde se manda a quien no inició sesión y adónde va tras entrar o salir.
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'dashboard'
 LOGOUT_REDIRECT_URL = 'login'
@@ -157,16 +183,20 @@ SESSION_COOKIE_SAMESITE = 'Lax'
 # Poner COOKIES_SEGURAS=True cuando el portal se publique con HTTPS.
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = config('COOKIES_SEGURAS', default=False, cast=bool)
 
-# La sesión se cierra al cerrar el navegador y por inactividad (en segundos).
+# La sesión se cierra al cerrar el navegador y por inactividad (en segundos). Como se guarda en cada pedido
+# (SESSION_SAVE_EVERY_REQUEST), la edad de la cookie cuenta desde el último movimiento, no desde el ingreso.
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_COOKIE_AGE = config('SESION_INACTIVIDAD_SEG', default=600, cast=int)   # 10 minutos, como el original
 SESSION_SAVE_EVERY_REQUEST = True
 
-# Intentos de clave fallidos permitidos antes de bloquear un rato (ver accounts/views.py)
+# Intentos de clave fallidos permitidos antes de bloquear un rato (ver accounts/views.py).
+# LOGIN_BLOQUEO_SEG es cuánto dura el bloqueo (900 s = 15 minutos).
 LOGIN_MAX_INTENTOS = config('LOGIN_MAX_INTENTOS', default=5, cast=int)
 LOGIN_BLOQUEO_SEG = config('LOGIN_BLOQUEO_SEG', default=900, cast=int)
 
 # --- Cabeceras de seguridad -------------------------------------------------------------
+# El navegador no adivina el tipo de archivo, no manda el Referer a otros sitios y no deja incrustar las
+# pantallas en un iframe ajeno (clickjacking).
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = 'same-origin'
 X_FRAME_OPTIONS = 'DENY'
@@ -177,12 +207,14 @@ PORTAL_URL = config('PORTAL_URL', default='/')      # "← Portal de Servicio" e
 PORTAL_ENABLED = config('PORTAL_ENABLED', default=True, cast=bool)
 
 # --- Agente de IA que lee CV (cv_agent; LLM local con Ollama) ------------------------------
+# Apagado por defecto: sin CV_AGENT_ENABLED=True no se llama al modelo. Ver cv_agent/parser.py.
 CV_AGENT_ENABLED = config('CV_AGENT_ENABLED', default=False, cast=bool)
 OLLAMA_BASE_URL = config('OLLAMA_BASE_URL', default='http://localhost:11434')   # solo la base, sin /api/chat
 OLLAMA_CV_MODEL = config('OLLAMA_CV_MODEL', default='qwen2.5:7b')
 OLLAMA_API_KEY = config('OLLAMA_API_KEY', default='')           # opcional: Bearer (Open WebUI)
 OLLAMA_TIMEOUT_SECONDS = config('OLLAMA_TIMEOUT_SECONDS', default=60, cast=int)
 
+# Los registros salen por consola (los recoge Docker/gunicorn). LOG_LEVEL sube o baja el detalle.
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,

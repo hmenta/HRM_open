@@ -1,3 +1,6 @@
+{# Planilla de carga rápida de novedades y certificados. Viene de employees.views.novedades_cargar_view (URL attendance_load). #}
+{# Variables: licencias y otros (tipos con y sin certificado), motivos, personas (opciones del datalist), max_mb y max_archivos (límites de subida). #}
+{# Toda la planilla la arma y la envía static/rrhh/js/carga.js: cada fila se guarda por separado con un POST a la URL de data-url (attendance_load_row), que responde JSON. #}
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Carga rápida de novedades{% endblock %}
@@ -11,9 +14,11 @@
   <a class="btn ghost" href="{% url 'absence_create' %}">{% include "partials/icon.html" with name="doc" %}Un certificado con más detalle</a>
 </div>
 
+{# Contenedor que lee carga.js. data-url: a dónde se envía cada fila; data-max-mb y data-max-archivos: límites que se validan en el navegador. #}
 <div class="card" id="carga"
      data-url="{% url 'attendance_load_row' %}" data-max-mb="{{ max_mb }}" data-max-archivos="{{ max_archivos }}">
   {% csrf_token %}
+  {# Lista de personas para autocompletar el campo de cada fila ("legajo · Apellido, Nombre"). #}
   <datalist id="personas">{% for p in personas %}<option value="{{ p.valor }}">{% endfor %}</datalist>
 
   <div class="ayuda-carga">
@@ -34,10 +39,12 @@
       <thead>
         <tr><th class="n">#</th><th>Persona (legajo o nombre)</th><th>Tipo de novedad</th><th>Motivo <small>(opcional)</small></th><th>Desde</th><th>Hasta <small>(opcional)</small></th><th>Comentario</th><th>Comprobantes</th><th>Estado</th><th></th></tr>
       </thead>
+      {# carga.js agrega acá las filas, clonando el molde de abajo. #}
       <tbody id="filas"></tbody>
     </table>
   </div>
 
+  {# Molde de una fila: carga.js lo clona. Las clases f-* identifican cada campo. data-lic marca los tipos que piden certificado; data-detalle, los motivos que piden escribir un detalle (muestran f-detalle-motivo). #}
   <template id="molde-fila">
     <tr class="fila">
       <td class="n"></td>
@@ -78,10 +85,12 @@
     </div>
   </div>
 
+  {# Pegado desde Excel: carga.js lo convierte en filas (ver su cabecera para el orden de columnas). #}
   <details class="sp pegar">
     <summary>Pegar desde Excel</summary>
     <p class="muted small">Copiá las celdas de la planilla de novedades con las columnas <b>Legajo, Tipo, Motivo, Desde, Hasta, Tiempo a justificar, Detalle del motivo, Comentario</b> (en ese orden, el de la plantilla de Excel; la columna del nombre de la persona, si la hay, se ignora; de «Motivo» en adelante pueden quedar vacías) y pegalas acá. Si copiás también la fila de títulos, se usa para ubicar las columnas y no arma una fila. El tiempo (por ejemplo 0:04) se suma al comentario. Un motivo que no está en la lista queda como «Sin motivo» y se avisa. Después adjuntás los escaneos fila por fila.</p>
     <textarea id="pegado" rows="4" placeholder="23&#9;Llegada Tarde&#9;Problema de Transporte&#9;30/10/2026&#9;&#9;0:04"></textarea>
+    {# El enlace al importador solo se muestra a quien puede importar. #}
     {% if perms.employees.add_employee %}<p class="muted small">¿Es una planilla grande? Usá <a href="{% url 'import_home' %}?tipo=novelties">Importar desde Excel</a> (<a href="{% url 'import_template' 'novelties' %}?formato=xlsx">plantilla</a>): se sube el archivo entero y se revisa antes de guardar.</p>{% endif %}
     <div class="row sp"><button type="button" class="btn ghost" id="b-pegar">Armar las filas</button><span class="muted small" id="aviso-pegado"></span></div>
   </details>

@@ -1,5 +1,14 @@
 """Carga masiva de recibos de sueldo: subir PDF (sueltos o en un ZIP), revisar a quién se asigna cada uno y aplicar.
 
+Flujo (las pantallas están en `recibos_views.py`):
+  1. SUBIR. Se eligen período, etiqueta («Sueldo», «Aguinaldo...») y archivos. `crear_tanda` valida todo y crea un
+     `PayslipBatch` («tanda») en estado `uploaded`; cada PDF queda en una carpeta temporal y se anota como un «item» en
+     `tanda.items` (nombre, persona propuesta, error si lo hay). Todavía no se creó ningún recibo.
+  2. REVISAR. `evaluar` calcula qué pasaría con cada archivo y `corregir` aplica lo que la persona cambia a mano
+     (excluir un archivo, asignarlo a otra persona). Se repite las veces que haga falta.
+  3. APLICAR. `aplicar` crea o reemplaza los `PaySlip` de una sola vez y limpia los archivos temporales.
+  4. Una tanda que nadie termina se cancela sola a las 24 horas (`limpiar_vencidas`); también se puede `cancelar`.
+
 Qué hace cada parte:
   * `crear_tanda`   lee lo subido (con límites), valida cada PDF, lo guarda en una carpeta temporal fuera de media y propone
                     a qué legajo va, SOLO con coincidencias exactas del nombre del archivo.
@@ -46,6 +55,7 @@ MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto
 
 # ------------------------------------------------------------------ límites (se pueden cambiar en settings)
 def _limite(nombre, por_defecto):
+    """Valor de un límite: el de settings si está definido, si no el por defecto."""
     return getattr(settings, nombre, por_defecto)
 
 
@@ -71,6 +81,7 @@ def max_mb_por_archivo():
 
 
 def max_por_archivo():
+    """Tope por PDF, en bytes."""
     return max_mb_por_archivo() * 1024 * 1024
 
 
@@ -80,14 +91,17 @@ class ErrorCarga(Exception):
 
 # ------------------------------------------------------------------ carpeta temporal
 def carpeta_base():
+    """Carpeta (fuera de `media`) donde viven los PDF de las tandas en revisión; así nadie los puede pedir por la web."""
     return Path(settings.DATA_DIR) / 'subidas' / 'recibos'
 
 
 def carpeta_tanda(tanda_id):
+    """Carpeta temporal de una tanda."""
     return carpeta_base() / str(tanda_id)
 
 
 def borrar_carpeta(tanda_id):
+    """Borra la carpeta temporal de una tanda (si no existe no pasa nada)."""
     shutil.rmtree(carpeta_tanda(tanda_id), ignore_errors=True)
 
 
@@ -107,10 +121,12 @@ def etiqueta_persona(apellido, nombre, legajo, pk):
 
 
 def _solo_digitos(texto):
+    """Deja solo los números del texto."""
     return re.sub(r'\D+', '', texto or '')
 
 
 def _clave_legajo(texto):
+    """Forma comparable de un legajo: si es numérico se le sacan los ceros de la izquierda («0123» = «123»); si no, en minúsculas."""
     t = (texto or '').strip().lower()
     return (t.lstrip('0') or '0') if t.isdigit() else t
 
@@ -119,6 +135,8 @@ class Padron:
     """Todas las personas en memoria, para comparar cada nombre de archivo sin consultar la base cada vez."""
 
     def __init__(self):
+        # Cada índice va de identificador a un CONJUNTO de personas: si un DNI o un legajo está repetido, se detecta
+        # (más de una persona) y no se asigna solo.
         self.por_dni, self.por_cuil, self.por_leg = defaultdict(set), defaultdict(set), defaultdict(set)
         self.etiquetas, self.por_etiqueta = {}, {}
         for pk, dni, cuil, leg, ape, nom in Employee.objects.values_list(
@@ -136,6 +154,7 @@ class Padron:
             self.por_leg[_clave_legajo(leg)].add(pk)
 
     def nombres(self, ids):
+        """Las etiquetas de varias personas, separadas por comas (para los mensajes)."""
         return ', '.join(self.etiquetas.get(i, f'id {i}') for i in sorted(ids))
 
     def resolver_texto(self, texto):
@@ -169,6 +188,8 @@ def _parece_fecha(digitos):
 
 def identificadores(nombre):
     """Lo que el nombre del archivo dice de la persona: lista de (tipo, valor) con tipo LEGAJO, CUIL, DNI o FECHA."""
+    # Orden de búsqueda: primero lo que trae marca clara (legajo, CUIL, DNI con puntos) y cada hallazgo se borra del
+    # texto, para que sus dígitos no se vuelvan a leer como un DNI suelto.
     resto = sin_tildes(os.path.splitext(os.path.basename(nombre or ''))[0])
     encontrados = []
 
@@ -209,10 +230,13 @@ def es_aguinaldo(texto):
 
 
 def etiqueta_aguinaldo(periodo):
+    """Etiqueta normal de un aguinaldo según el mes del período (hasta junio es el 1.er semestre)."""
     return f"Aguinaldo {'1er' if periodo.month <= 6 else '2do'} semestre {periodo.year}"
 
 
 class Resultado:
+    """Resultado de `emparejar`: la persona hallada (o None), cómo se halló (`metodo`), un mensaje para mostrar y,
+    si hay dudas, las personas candidatas."""
     def __init__(self, persona=None, metodo='', mensaje='', candidatos=()):
         self.persona, self.metodo, self.mensaje, self.candidatos = persona, metodo, mensaje, list(candidatos)
 
@@ -263,6 +287,7 @@ def _leer_limitado(f, limite):
 
 
 def _ruta_rara(nombre):
+    """True si el nombre de una entrada del ZIP intenta salir de su carpeta (absoluta, con «..», con unidad de disco o con NUL)."""
     n = nombre.replace('\\', '/')
     partes = [p for p in n.split('/') if p]
     return ('\x00' in n or n.startswith('/') or re.match(r'^[A-Za-z]:', n) is not None
@@ -270,6 +295,7 @@ def _ruta_rara(nombre):
 
 
 def _es_enlace(info):
+    """True si la entrada del ZIP es un enlace simbólico (no se siguen)."""
     return (info.external_attr >> 16) & 0o170000 == 0o120000
 
 
@@ -283,6 +309,9 @@ class _Lector:
         self.items, self.ignorados, self.total = [], defaultdict(int), 0
 
     def agregar(self, nombre_original, datos, origen):
+        """Suma un archivo a la tanda. `datos` son sus bytes, o None si ya se sabe que pesa de más. Un archivo con problemas
+        no corta la carga: queda como item con `error` (se ve en la revisión y no se carga). Lo único que corta es pasar
+        el máximo de archivos o de bytes totales (`ErrorCarga`)."""
         if len(self.items) >= max_archivos():
             raise ErrorCarga(f'Hay demasiados archivos: el máximo es {max_archivos()} por tanda. Dividilos en dos.')
         base = os.path.basename(nombre_original.replace('\\', '/'))[:150]
@@ -313,9 +342,12 @@ class _Lector:
         item.update(employee_id=r.persona, metodo=r.metodo, mensaje=r.mensaje, candidatos=sorted(r.candidatos))
 
     def pdf_suelto(self, f):
+        """Un PDF subido directamente."""
         self.agregar(f.name or 'recibo.pdf', _leer_limitado(f, max_por_archivo()), 'PDF')
 
     def zip(self, f):
+        """Un ZIP subido: se revisa por dentro (cantidad de entradas, tamaño descomprimido) y se agrega cada PDF.
+        Se ignoran las carpetas, los archivos ocultos, los enlaces, las rutas raras y lo que no sea PDF (se cuentan en `ignorados`)."""
         if f.size > max_zip_bytes():
             raise ErrorCarga(f'El ZIP «{os.path.basename(f.name)[:80]}» pesa más de {max_zip_bytes() // 1048576} MB.')
         try:
@@ -341,11 +373,13 @@ class _Lector:
                 if not partes[-1].lower().endswith('.pdf'):
                     self.ignorados['que no son PDF'] += 1
                     continue
+                # Con contraseña no se puede leer: se agrega igual, como item con error, para que se vea en la revisión.
                 if info.flag_bits & 0x1:
                     self.agregar(nombre, b'', origen)
                     self.items[-1]['error'] = 'Está protegido con contraseña.'
                     self.items[-1]['archivo'] = ''
                     continue
+                # Se descarta por el tamaño declarado sin descomprimir; `_leer_limitado` vuelve a controlarlo al leer.
                 if info.file_size > max_por_archivo():
                     self.agregar(nombre, None, origen)
                     continue
@@ -379,6 +413,7 @@ def _ajustar_etiqueta(items, periodo, etiqueta, etiqueta_auto):
 def crear_tanda(usuario, periodo, etiqueta, reemplazar, archivos, etiqueta_auto=False):
     """Lee lo subido y deja una tanda en revisión. No toca ningún recibo. Lanza ErrorCarga si no se pudo.
     `etiqueta_auto`: la etiqueta no la escribió el usuario (se puede cambiar a la de aguinaldo según los archivos)."""
+    # El id se genera antes de crear la tanda porque la carpeta temporal lleva ese nombre.
     tanda_id = uuid.uuid4()
     lector = _Lector(tanda_id, Padron(), periodo)
     try:
@@ -397,7 +432,7 @@ def crear_tanda(usuario, periodo, etiqueta, reemplazar, archivos, etiqueta_auto=
             id=tanda_id, period=periodo, label=etiqueta, replace=reemplazar, items=lector.items, created_by=usuario,
             summary={'ignorados': dict(lector.ignorados)})
     except BaseException:
-        borrar_carpeta(tanda_id)
+        borrar_carpeta(tanda_id)          # si algo falla no tiene que quedar basura en el disco
         raise
     log.info('Carga de recibos %s: %s subió %s archivo(s) para %s', tanda.pk, usuario, len(lector.items), etiqueta)
     return tanda
@@ -413,7 +448,10 @@ ESTADOS = [  # (clave, texto, clase de color)
 
 def evaluar(tanda, padron=None):
     """Estado de cada archivo de la tanda. Devuelve (filas, conteo). Cada fila es el item más: estado, persona, avisos,
-    id del recibo que reemplazaría."""
+    id del recibo que reemplazaría.
+    Reglas: un recibo es único por persona y etiqueta. Si la persona ya tiene uno con esa etiqueta y el mismo período,
+    se reemplaza (solo si la tanda lo pide) o se saltea; si es de otro período, nunca se toca. Dos archivos de la misma
+    persona en la tanda son «duplicado» y ninguno se carga hasta que se excluya uno. No escribe nada."""
     padron = padron or Padron()
     items = tanda.items
     por_persona = defaultdict(list)
@@ -421,6 +459,8 @@ def evaluar(tanda, padron=None):
         if not it['excluido'] and not it['error'] and it['employee_id']:
             por_persona[it['employee_id']].append(it['n'])
     ids = [i for i in por_persona]
+    # `existentes`: recibos que ya tiene la persona con la misma etiqueta. `otros`: otros recibos del mismo período
+    # con otra etiqueta (solo para avisar, p. ej. un sueldo y un aguinaldo del mismo mes).
     existentes = {p.employee_id: p for p in PaySlip.objects.filter(employee_id__in=ids, label=tanda.label)}
     otros = defaultdict(list)
     for emp, etiqueta in (PaySlip.objects.filter(employee_id__in=ids, period=tanda.period).exclude(label=tanda.label)
@@ -492,12 +532,14 @@ def corregir(tanda, padron, cambios):
 
 # ------------------------------------------------------------------ aplicar
 def _nombre_guardado(nombre_original):
+    """Nombre seguro para guardar el PDF (sin carpetas ni caracteres raros, con la extensión conservada)."""
     nombre = get_valid_filename(os.path.basename(nombre_original)) or 'recibo.pdf'
     raiz, ext = os.path.splitext(nombre)
     return raiz[:100] + (ext or '.pdf')
 
 
 def _borrar_archivo_si_nadie_lo_usa(storage, nombre):
+    """Borra el archivo de un recibo reemplazado, salvo que otro recibo lo siga usando. Nunca lanza error."""
     try:
         if nombre and not PaySlip.objects.filter(file=nombre).exists():
             storage.delete(nombre)
@@ -506,6 +548,7 @@ def _borrar_archivo_si_nadie_lo_usa(storage, nombre):
 
 
 def _borrar_carpeta_seguro(tanda_id):
+    """`borrar_carpeta` sin dejar subir errores (se usa después de confirmar la transacción)."""
     try:
         borrar_carpeta(tanda_id)
     except Exception:
@@ -527,6 +570,7 @@ def aplicar(tanda, usuario):
             filas, conteo = evaluar(tanda)
             creados = reemplazados = 0
             detalle, viejos = [], []
+            # Se guardan los recibos «listos» y los que reemplazan; el resto no se toca.
             for f in filas:
                 if f['estado'] not in ('listo', 'reemplaza'):
                     continue
@@ -550,6 +594,7 @@ def aplicar(tanda, usuario):
                     creados += 1
                 detalle.append({'nombre': f['nombre'], 'persona': f['persona'],
                                 'resultado': 'Reemplazado' if f['estado'] == 'reemplaza' else 'Cargado'})
+            # Los que no se cargaron también figuran en el detalle, con el motivo.
             for f in filas:
                 if f['estado'] not in ('listo', 'reemplaza'):
                     detalle.append({'nombre': f['nombre'], 'persona': f['persona'],
@@ -559,6 +604,7 @@ def aplicar(tanda, usuario):
                            detalle_total=len(detalle))
             PayslipBatch.objects.filter(pk=tanda.pk).update(status='applied', applied_at=timezone.now(), summary=resumen,
                                                             items=[])
+            # Lo que toca el disco va en `on_commit`: solo se borran el archivo viejo y la carpeta temporal si la base confirmó.
             transaction.on_commit(lambda: confirmado.append(True))
             for viejo in viejos:
                 transaction.on_commit(lambda v=viejo: _borrar_archivo_si_nadie_lo_usa(storage, v))
@@ -578,6 +624,7 @@ def aplicar(tanda, usuario):
 
 
 def cancelar(tanda):
+    """Cancela una tanda en revisión y borra sus archivos. Devuelve False si ya no estaba en revisión (p. ej. ya se aplicó)."""
     if PayslipBatch.objects.filter(pk=tanda.pk, status='uploaded').update(status='cancelled', items=[]):
         borrar_carpeta(tanda.pk)
         return True

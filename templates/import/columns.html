@@ -1,3 +1,5 @@
+{# Importar datos, paso 2 (asignar columnas). Viene de employees.import_views.importar_columnas (URL import_columns). #}
+{# Variables: job, tipo_nombre, campos (cada uno con su campo y la columna elegida), headers (columnas del archivo), opciones, filas_muestra (primeras filas) y muestras (ejemplos por columna, para el JavaScript). #}
 {% extends "base.html" %}
 {% block title %}Asignar columnas{% endblock %}
 {% block content %}
@@ -26,6 +28,7 @@
               {% if item.campo.ayuda %}<small>{{ item.campo.ayuda }}</small>{% endif %}
             </td>
             <td>
+              {# data-mapa: rrhh.js muestra al lado un ejemplo del dato de la columna elegida (celda data-ejemplo). #}
               <select name="col_{{ item.campo.clave }}" id="col_{{ item.campo.clave }}" data-mapa>
                 <option value="">— No importar —</option>
                 {% for h in headers %}<option value="{{ h }}"{% if h == item.elegida %} selected{% endif %}>{{ h }}</option>{% endfor %}
@@ -59,9 +62,11 @@
     </div>
   </div>
 
+  {# Ejemplos por columna en JSON (id "muestras"): los lee rrhh.js. #}
   {{ muestras|json_script:"muestras" }}
 
   <div class="actionbar">
+    {# Este botón envía el formulario #cancelar de más abajo (atributo form), que está fuera del formulario principal para no anidar formularios. #}
     <button class="btn ghost" type="submit" form="cancelar" data-confirm="¿Descartar este archivo?">Cancelar importación</button>
     <button class="btn" type="submit">Revisar antes de importar {% include "partials/icon.html" with name="right" %}</button>
   </div>

@@ -7,6 +7,7 @@
 (function () {
   'use strict';
 
+  // El lienzo no está en las plantillas: se crea y se agrega al principio del body. La clase .fondo-vivo (rrhh.css) lo deja fijo y detrás del contenido; la clase fondo-on en el html apaga la trama estática de respaldo.
   var canvas = document.createElement('canvas');
   canvas.className = 'fondo-vivo';
   canvas.setAttribute('aria-hidden', 'true');
@@ -20,8 +21,10 @@
   var w = 0, h = 0, dpr = 1, nodos = [], pulsos = [], anillos = [], ultimo = 0, corre = false, proximo = 0;
   var mouse = { x: -9999, y: -9999, on: false };
 
+  // Número al azar entre a y b.
   function azar(a, b) { return a + Math.random() * (b - a); }
 
+  // Ajusta el lienzo al tamaño de la ventana y crea los nodos (más grande la pantalla, más nodos: entre 28 y 90). Se repite al cambiar el tamaño.
   function armar() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     w = window.innerWidth; h = window.innerHeight;
@@ -40,6 +43,7 @@
     pulsos = []; anillos = [];
   }
 
+  // Resplandor: círculo con degradé radial que se desvanece hacia afuera.
   function glow(x, y, r, rgb, a) {
     var g = ctx.createRadialGradient(x, y, 0, x, y, r);
     g.addColorStop(0, 'rgba(' + rgb + ',' + a + ')'); g.addColorStop(1, 'rgba(' + rgb + ',0)');
@@ -53,15 +57,19 @@
     ctx.beginPath(); ctx.arc(x, y + s * .95, s * .95, 3.6, 5.82); ctx.closePath(); ctx.fill();
   }
 
+  // Mueve los nodos, decide qué pares se vinculan por cercanía y maneja los pulsos y anillos. Devuelve los vínculos para dibujarlos. dt: segundos desde el cuadro anterior; t: milisegundos.
   function actualizar(dt, t) {
+    // Distancia máxima para vincular dos nodos (crece con el ancho de la pantalla).
     var D = Math.min(190, Math.max(130, w / 9));
     nodos.forEach(function (n) {
       n.x += n.vx * dt; n.y += n.vy * dt;
       n.x += Math.sin(t / 3000 + n.fase) * 4 * dt; // respiración suave
+      // El cursor atrae a los nodos que están a menos de 230 px.
       if (mouse.on) {
         var dx = mouse.x - n.x, dy = mouse.y - n.y, d = Math.hypot(dx, dy);
         if (d < 230 && d > 1) { var f = (1 - d / 230) * 38 * n.z * dt; n.x += dx / d * f; n.y += dy / d * f; }
       }
+      // Al salir por un borde, el nodo reaparece por el opuesto.
       if (n.x < -30) { n.x = w + 30; } else if (n.x > w + 30) { n.x = -30; }
       if (n.y < -30) { n.y = h + 30; } else if (n.y > h + 30) { n.y = -30; }
     });
@@ -94,6 +102,7 @@
     return links;
   }
 
+  // Dibuja un cuadro completo: brillos de fondo, vínculos, cursor, anillos, nodos y pulsos.
   function dibujar(t, dt) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
@@ -155,6 +164,7 @@
     });
   }
 
+  // Bucle de animación. Se corta solo cuando corre pasa a false (pestaña oculta). dt tiene un tope de 0,1 s para que no haya saltos después de una pausa.
   function cuadro(ahora) {
     if (!corre) { return; }
     var dt = Math.min((ahora - ultimo) / 1000, .1);
@@ -163,6 +173,7 @@
     requestAnimationFrame(cuadro);
   }
 
+  // Con "reducir movimiento" se dibuja un solo cuadro quieto; si no, arranca el bucle.
   function arrancar() {
     if (quieto) { dibujar(0, 0); return; }
     if (!corre) { corre = true; ultimo = performance.now(); requestAnimationFrame(cuadro); }

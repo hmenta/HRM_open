@@ -44,6 +44,12 @@ OPERACION_CARGA = {
 CONSULTA_SIN_VER = SIN_RECIBOS | {'importjob'}
 
 
+# Reglas de qué permisos entra en cada perfil (se aplican en `permisos_del_perfil`):
+#   Administración = todos los de core, employees y recruitment.
+#   Operación = ve todo lo de employees (menos lo reservado y recibos) y carga/corrige legajos y lo que cuelga de ellos; ve reportes.
+#   Reclutamiento = ver, agregar y modificar en recruitment.
+#   Consulta = solo ver en employees y recruitment (menos lo reservado, recibos e importaciones).
+
 def tablas_listas(using='default'):
     """True si ya existen las tablas de auth (por ejemplo `migrate core 0001` en una base vacía todavía no las tiene)."""
     try:
@@ -61,24 +67,28 @@ def crear_permisos(using='default'):
 
 
 def _todos(using):
+    """Todos los permisos de las apps de RRHH que hoy existen en la base."""
     from django.contrib.auth.models import Permission
     return (Permission.objects.using(using).filter(content_type__app_label__in=APPS_RRHH)
             .select_related('content_type'))
 
 
 def _clave(p):
+    """Nombre completo del permiso, como lo pregunta `has_perm`: «app.codename»."""
     return f'{p.content_type.app_label}.{p.codename}'
 
 
 def permisos_del_perfil(nombre, using='default'):
     """Lista de Permission que le corresponden al perfil, según los permisos que existen ahora."""
     todos = list(_todos(using))
+    # Administración se lleva todo; los demás perfiles se arman filtrando.
     if nombre == PERFIL_ADMINISTRACION:
         return todos
     elegidos = []
     for p in todos:
         app, modelo, accion = p.content_type.app_label, p.content_type.model, p.codename.split('_', 1)[0]
         clave = _clave(p)
+        # `accion` es el prefijo del codename (view, add, change, delete); `es_modelo` descarta permisos especiales como view_reports.
         es_modelo = p.codename == f'{accion}_{modelo}'            # permiso estándar view/add/change/delete del modelo
         if nombre == PERFIL_OPERACION:
             if clave in RESERVADOS or modelo in SIN_RECIBOS:
@@ -101,6 +111,8 @@ def permisos_del_perfil(nombre, using='default'):
 def asegurar_perfiles(using='default', solo_nuevos=False, exacto=False):
     """Crea los perfiles y les asigna sus permisos. Devuelve {nombre: (creado, agregados, quitados)}.
 
+    Es idempotente: se puede correr todas las veces que haga falta.
+
     solo_nuevos: a los perfiles que ya existían no se les toca nada (lo que usa `migrate`).
     exacto: además de agregar lo que falta, quita los permisos que el perfil no debería tener."""
     from django.contrib.auth.models import Group
@@ -111,6 +123,7 @@ def asegurar_perfiles(using='default', solo_nuevos=False, exacto=False):
         if not creado and solo_nuevos:
             resultado[nombre] = (False, 0, 0)
             continue
+        # deben = lo que el perfil tiene que tener; tiene = lo que tiene hoy en la base.
         deben = {p.pk: p for p in permisos_del_perfil(nombre, using)}
         tiene = set(grupo.permissions.using(using).values_list('pk', flat=True))
         faltan = [p for pk, p in deben.items() if pk not in tiene]

@@ -1,3 +1,4 @@
+"""URL de los reportes (pantalla y descarga en Excel). Se incluyen desde hrm_open/urls.py."""
 from django.urls import path
 
 from . import views

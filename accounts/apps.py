@@ -1,3 +1,4 @@
+"""Configuración de la app `accounts` (ingreso al sistema y administración endurecida de usuarios)."""
 from django.apps import AppConfig
 
 

@@ -6,6 +6,16 @@ con su contexto, y quien carga solo tiene que cargar el certificado una vez.
 
 También carga novedades sueltas (llegadas tarde, vacaciones, remoto...) con o sin comprobante (`registrar`) y arma los
 certificados del historial a partir de las novedades del sistema anterior que tenían comprobante (`armar_desde_novedades`).
+
+Piezas principales:
+  * dias_del_periodo / feriados_en / son_consecutivos: manejo de días hábiles (lunes a viernes sin feriados activos).
+  * conflictos: qué novedades ya cargadas pisaría un certificado.
+  * sincronizar: deja las novedades de un certificado iguales a su período (crea, corrige y quita).
+  * registrar: punto de entrada de la carga rápida (novedades sueltas o certificados, con sus archivos).
+  * configurar_tipos / armar_desde_novedades: ayudas para la migración del sistema anterior.
+
+Las novedades que genera un certificado quedan marcadas (`certificate` y `auto_generated`) para poder mantenerlas o
+borrarlas junto con él; ver también models._limpiar_novedades_del_certificado.
 """
 import datetime
 import os
@@ -20,6 +30,7 @@ from django.utils.text import get_valid_filename
 from .models import (AbsenceCertificate, AbsenceCertificateDocument, AttendanceDocument, AttendanceRecord, Holiday,
                      LeaveType)
 
+# El código es el `code` de LeaveType (el número que tenía el tipo en el sistema anterior).
 # Tipos de novedad del sistema anterior (código) que son licencias con certificado, y el motivo del certificado.
 MOTIVO_POR_CODIGO = {
     5: 'ENFERMEDAD', 40: 'ENFERMEDAD', 52: 'ENFERMEDAD', 50: 'ENFERMEDAD', 6: 'ENFERMEDAD', 41: 'ENFERMEDAD', 42: 'ENFERMEDAD',
@@ -31,6 +42,7 @@ CODIGO_POR_MOTIVO = {'ENFERMEDAD': 5, 'FAMILIAR': 24, 'ESTUDIO': 2, 'MUDANZA': 1
 
 MAX_DIAS = 370          # un período más largo casi seguro es un error de tipeo en el año
 
+# Un día donde ya hay algo cargado: fecha, nombre del tipo (o del motivo) que hay y a qué certificado pertenece (si lo hay).
 Conflicto = namedtuple('Conflicto', 'fecha tipo certificado_id')
 
 
@@ -52,6 +64,7 @@ def dias_del_periodo(desde, hasta, feriados=None):
     if not desde or not hasta or hasta < desde:
         return []
     dias = [desde + datetime.timedelta(days=i) for i in range((hasta - desde).days + 1)]
+    # weekday() < 5 es de lunes a viernes.
     de_semana = [d for d in dias if d.weekday() < 5]
     if not de_semana:
         return dias
@@ -65,7 +78,8 @@ def son_consecutivos(a, b, feriados=()):
     feriados activos que se pasan en `feriados`, un conjunto de fechas)."""
     dif = (b - a).days
     if dif <= 1:
-        return dif >= 0
+        return dif >= 0       # 0 o 1 día de distancia; si b es anterior a a, no
+    # Hay días en el medio: solo cuenta como seguido si todos ellos son fin de semana o feriado.
     medio = [a + datetime.timedelta(days=i) for i in range(1, dif)]
     return all(d.weekday() >= 5 or d in feriados for d in medio)
 
@@ -77,6 +91,7 @@ def configurar_tipos(modelo_tipo=LeaveType, modelo_novedad=AttendanceRecord):
     """Completa en los tipos de novedad qué marcan (ausencia, llegada tarde, retiro antes) según cómo se usaron en el
     sistema anterior, y cuáles son licencias con certificado. No pisa lo que ya se cambió a mano. Devuelve cuántos tipos tocó.
     Los modelos se pueden pasar para usarla desde una migración de datos (modelos históricos)."""
+    # Cuántas novedades tiene cada tipo y cuántas fueron ausencia / llegada tarde / retiro antes (una sola consulta).
     estadisticas = {
         fila['leave_type_id']: fila for fila in modelo_novedad.objects.filter(leave_type__isnull=False)
         .values('leave_type_id').annotate(n=Count('id'), aus=Count('id', filter=Q(absence=True)),
@@ -88,9 +103,11 @@ def configurar_tipos(modelo_tipo=LeaveType, modelo_novedad=AttendanceRecord):
         motivo = MOTIVO_POR_CODIGO.get(tipo.code)
         if motivo and not tipo.certificate_reason:
             tipo.certificate_reason, cambio = motivo, True
+        # Solo se deducen las marcas si el tipo no tiene ninguna (no se pisa lo configurado a mano).
         if not (tipo.marks_absence or tipo.marks_late or tipo.marks_early):
             est = estadisticas.get(tipo.pk)
             if est and est['n']:
+                # Una marca se activa si se dio en la mitad o más de las novedades de ese tipo.
                 marcas = (est['aus'] * 2 >= est['n'], est['tarde'] * 2 >= est['n'], est['temprano'] * 2 >= est['n'])
             else:                              # sin uso en el historial: se deduce del nombre
                 nombre = tipo.name.lower()
@@ -106,11 +123,13 @@ def configurar_tipos(modelo_tipo=LeaveType, modelo_novedad=AttendanceRecord):
 
 def tipo_por_defecto(motivo):
     """El tipo de novedad que corresponde a un motivo de certificado cuando no se eligió uno."""
+    # Primero el tipo histórico de ese motivo; si no existe, el primero activo que sea licencia con ese motivo.
     tipo = LeaveType.objects.filter(certificate_reason=motivo, code=CODIGO_POR_MOTIVO.get(motivo)).first()
     return tipo or LeaveType.objects.filter(certificate_reason=motivo, active=True).order_by('code', 'name').first()
 
 
 def _campos_del_tipo(tipo):
+    """Valores con los que se crea o corrige una novedad según su tipo (marcas de ausencia, tarde, retiro)."""
     return {'leave_type': tipo, 'working_day': True, 'late_arrival': tipo.marks_late, 'early_departure': tipo.marks_early,
             # un certificado de licencia es siempre una ausencia
             'absence': tipo.marks_absence or bool(tipo.certificate_reason)}
@@ -123,6 +142,7 @@ def conflictos(employee_id, tipo, desde, hasta, certificado_pk=None):
     """Días del período que ya tienen otra novedad (u otro certificado) y que el certificado pisaría.
     No son conflicto: las novedades del propio certificado ni la misma licencia ya anotada sin certificado (se toma)."""
     malos = []
+    # Solo importan los días hábiles: es donde el certificado generaría novedades.
     registros = (AttendanceRecord.objects.filter(employee_id=employee_id, date__in=dias_del_periodo(desde, hasta))
                  .select_related('leave_type').order_by('date'))
     for r in registros:
@@ -142,6 +162,8 @@ def sincronizar(cert, reemplazar=False):
 
     Las novedades que generó el propio certificado se mantienen enteras (tipo y marcas). Las que ya existían del sistema
     anterior se enlazan y toman el tipo, pero conservan sus marcas y sus datos: si se borra el certificado, quedan."""
+    # Pasos: 1) validar y detectar conflictos, 2) soltar lo de otra persona, 3) crear/corregir un registro por cada día hábil,
+    # 4) limpiar lo que quedó fuera del período. Todo en una transacción: o se hace completo o no se hace nada.
     tipo = cert.leave_type
     if tipo is None:
         raise ValueError('El certificado no tiene tipo de licencia.')
@@ -166,12 +188,13 @@ def sincronizar(cert, reemplazar=False):
     motivos_propios = {(r.reason_id, r.reason_detail) for r in existentes.values() if r.certificate_id == cert.pk and r.reason_id}
     heredado = dict(zip(('reason_id', 'reason_detail'), next(iter(motivos_propios)))) if len(motivos_propios) == 1 else {}
     for dia in dias:
-        r = existentes.pop(dia, None)
+        r = existentes.pop(dia, None)       # lo que no se saque de acá queda como «sobrante» para el final
         if r is None:
             AttendanceRecord.objects.create(employee_id=cert.employee_id, date=dia, certificate=cert, auto_generated=True,
                                             comments='', **campos, **heredado)
             creadas += 1
             continue
+        # Tres casos: novedad del propio certificado, la misma licencia anotada sin certificado, u otra cosa (se pisa).
         propia = r.certificate_id == cert.pk
         misma_licencia = r.certificate_id is None and r.leave_type_id == tipo.pk
         if propia or misma_licencia:
@@ -208,7 +231,7 @@ def sincronizar(cert, reemplazar=False):
 # Carga de novedades sueltas y de certificados (carga rápida)
 # =====================================================================================
 class ErrorDeCarga(Exception):
-    """Algo de la fila no se pudo cargar; el mensaje es para quien carga."""
+    """Algo de la fila no se pudo cargar; el mensaje es para quien carga. `conflictos` lista los días que chocan (si aplica)."""
 
     def __init__(self, mensaje, conflictos=()):
         super().__init__(mensaje)
@@ -218,6 +241,7 @@ class ErrorDeCarga(Exception):
 def _mismo_archivo(doc, archivo, nombre_original=''):
     """True si `doc` (ya guardado) es el mismo archivo que se está subiendo: igual tamaño y mismo nombre
     (el almacenamiento agrega un sufijo de 7 caracteres cuando el nombre ya existía)."""
+    # Se compara por tamaño y por nombre porque no se guarda un hash del contenido.
     try:
         if doc.file.size != archivo.size:
             return False
@@ -253,6 +277,7 @@ def _adjuntar(modelo, archivos, existentes=(), **campos):
 
 
 def _plural(n, singular, plural):
+    """'1 archivo' / '3 archivos'."""
     return f'{n} {singular if n == 1 else plural}'
 
 
@@ -263,6 +288,8 @@ def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), ree
     Lanza ErrorDeCarga si no se pudo (no queda nada a medias). Repetir la misma carga no duplica nada.
     `motivo` (NoveltyReason, opcional) y `detalle_motivo`: se ponen en las novedades creadas o reemplazadas; a las que ya estaban
     (mismo tipo) solo se les completa si no tenían motivo. «Otros» (pide detalle) sin detalle es un error."""
+    # Orden: 1) validar los datos, 2) detectar conflictos (sin reemplazar, se corta acá), 3) crear certificado o novedades,
+    # 4) guardar los archivos al final. @transaction.atomic deshace todo si algo falla.
     hasta = hasta or desde
     detalle_motivo = (detalle_motivo or '').strip()[:200]
     if motivo is not None and motivo.requires_detail and not detalle_motivo:
@@ -296,6 +323,7 @@ def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), ree
         cola = ('si querés pisarla.' if not otros else 'si querés cambiarlo.' if not malos else 'si querés pisar todo eso.')
         raise ErrorDeCarga(' '.join(partes) + ' Tildá «Reemplazar» ' + cola, malos + otros)
 
+    # --- Rama 1: licencia con certificado. Se crea el certificado y él genera las novedades.
     if tipo.certificate_reason:
         nuevo = cert is None
         if nuevo:
@@ -325,13 +353,14 @@ def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), ree
             return 'Motivo cargado en el certificado.'
         return 'Ya estaba cargado.'
 
+    # --- Rama 2: novedad común. Un día suelto se carga siempre (aunque sea fin de semana); un período, solo los días hábiles.
     campos = _campos_del_tipo(tipo)
     dias = [desde] if hasta == desde else dias_del_periodo(desde, hasta)
     if not dias:      # p. ej. 24 y 25/12 cargados como feriados: no hay ningún día en el que poner la novedad
         raise ErrorDeCarga('Todos los días del período son feriados o fin de semana: no hay días hábiles para cargar la novedad. '
                            'Si corresponde, cargala día por día.')
     existentes ={r.date: r for r in AttendanceRecord.objects.filter(employee=employee, date__in=dias)}
-    primera = None
+    primera = None          # los comprobantes se cuelgan de la novedad del primer día
     creadas = actualizadas = 0
     for dia in dias:
         r = existentes.get(dia)
@@ -367,6 +396,7 @@ def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), ree
         previos = list(AttendanceDocument.objects.filter(employee=employee, record=primera))
         guardados, _repetidos = _adjuntar(AttendanceDocument, archivos, previos, employee=employee, record=primera,
                                           date=primera.date, order=len(previos) + 1)
+    # Mensaje final según lo que realmente cambió (repetir una carga idéntica no hace nada).
     if not creadas and not actualizadas and not guardados:
         return 'Ya estaba cargada.'
     if creadas:
@@ -388,6 +418,7 @@ def armar_desde_novedades(aplicar=False):
     Con aplicar=False no guarda nada: solo cuenta. Devuelve un diccionario con el resumen."""
     resumen = {'tipos_configurados': 0, 'novedades_de_licencia': 0, 'grupos': 0, 'certificados': 0, 'archivos': 0,
                'sin_comprobante': 0, 'ya_tenian_certificado': 0, 'por_motivo': defaultdict(int), 'por_dias': defaultdict(int)}
+    # Con aplicar=False todo se hace igual dentro de la transacción y al final se deshace (ensayo en seco).
     with transaction.atomic():
         resumen['tipos_configurados'] = configurar_tipos()
         tipos = {t.pk: t for t in LeaveType.objects.exclude(certificate_reason='')}
@@ -402,6 +433,7 @@ def armar_desde_novedades(aplicar=False):
             ocupados[emp].append((desde, hasta))
         resumen['novedades_de_licencia'] = len(registros)
 
+        # Se agrupan las novedades seguidas de la misma persona y tipo (ya vienen ordenadas por persona, tipo y fecha).
         grupos, actual = [], []
         for r in registros:
             if actual and (r.employee_id, r.leave_type_id) == (actual[-1].employee_id, actual[-1].leave_type_id) \
@@ -416,6 +448,7 @@ def armar_desde_novedades(aplicar=False):
         resumen['grupos'] = len(grupos)
 
         for grupo in grupos:
+            # Solo se arma certificado si algún día del grupo tiene comprobante; se juntan los archivos sin repetir.
             archivos = []
             for r in grupo:
                 for d in documentos.get(r.pk, []):

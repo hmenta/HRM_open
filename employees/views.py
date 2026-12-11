@@ -1,3 +1,20 @@
+"""Vistas principales de Chronon RH (app `employees`).
+
+Acá están casi todas las pantallas que usa el personal de RRHH:
+
+* Panel principal (`dashboard_view`).
+* Legajos: lista con buscador en vivo, exportación a Excel, alta, edición y reingreso.
+* Ficha del legajo, dividida en secciones (resumen, familia, formación, documentos, recibos, asistencia, etc.).
+  Cada sección tiene su función `_sec_*` y se registra en `_SECCION_VISTAS`; así cada pantalla carga solo lo que muestra.
+* Certificados de ausencia (alta, edición, borrado) y las novedades de asistencia que generan.
+* Novedades de asistencia de todo el personal (filtros, CSV/Excel) y la planilla de carga rápida.
+* Viáticos (lotes de rendición).
+* `media_view`: entrega los archivos subidos, con control de permisos.
+
+Las vistas de importación están en `import_views.py` y las de recibos de sueldo en `recibos_views.py`.
+Los permisos «sensibles» (datos reservados, recibos, exportar) se chequean con `has_perm` y, cuando falta el permiso,
+los datos reservados ni siquiera se leen de la base (ver `_cargar_legajo`).
+"""
 import csv
 import datetime
 import json
@@ -51,6 +68,7 @@ MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto
 # Ayudantes
 # ==========================================
 def _pagina(request, consulta, por_pagina=POR_PAGINA):
+    """Página de resultados pedida en `?p=` (si viene mal o fuera de rango, Django devuelve una página válida)."""
     return Paginator(consulta, por_pagina).get_page(request.GET.get('p'))
 
 
@@ -79,6 +97,7 @@ def _color(valor):
 
 
 def _edad(desde, hasta):
+    """Años cumplidos entre `desde` (nacimiento) y `hasta`, o None si falta una fecha o están al revés."""
     if not desde or not hasta or hasta < desde:
         return None
     return hasta.year - desde.year - ((hasta.month, hasta.day) < (desde.month, desde.day))
@@ -122,6 +141,9 @@ def _q_persona(texto, prefijo='', puesto=False):
 
 
 class _Eco:
+    """Falso archivo para `csv.writer`: `write` devuelve lo escrito en vez de guardarlo, así cada fila se puede
+    emitir apenas se arma (receta de Django para CSV en streaming) y no hay que tener todo en memoria."""
+
     def write(self, valor):
         return valor
 
@@ -137,6 +159,7 @@ def _csv_respuesta(nombre, encabezado, filas):
     escritor = csv.writer(_Eco(), delimiter=';')
 
     def generar():
+        # El primer carácter es un BOM: hace que Excel reconozca el UTF-8 (si no, rompe las tildes).
         yield '﻿'
         yield escritor.writerow(encabezado)
         for fila in filas:
@@ -149,6 +172,7 @@ def _csv_respuesta(nombre, encabezado, filas):
 
 
 def _si_no(valor):
+    """True/False/None como «Sí»/«No»/vacío (para las columnas del CSV)."""
     return {True: 'Sí', False: 'No'}.get(valor, '')
 
 
@@ -156,10 +180,12 @@ _EXT_EN_PANTALLA = {'.pdf', '.jpg', '.jpeg', '.png', '.webp'}      # el navegado
 
 
 def _en_pantalla(nombre):
+    """True si el archivo se puede mostrar en el navegador (PDF e imágenes) según su extensión."""
     return os.path.splitext(nombre or '')[1].lower() in _EXT_EN_PANTALLA
 
 
 def _ext(nombre):
+    """Extensión en mayúsculas y sin punto («PDF»), para mostrar de qué tipo es el archivo."""
     return os.path.splitext(nombre or '')[1].lstrip('.').upper()
 
 
@@ -168,9 +194,11 @@ def _ext(nombre):
 # ==========================================
 @login_required
 def dashboard_view(request):
+    """Panel principal: cifras de personal (activos, bajas, ingresos y egresos del año), resumen de novedades del mes
+    por tipo, viáticos del año y cumpleaños del mes. Cualquier usuario con sesión lo ve."""
     hoy = timezone.localdate()
     ini_mes = hoy.replace(day=1)
-    fin_mes = (ini_mes + datetime.timedelta(days=32)).replace(day=1)
+    fin_mes = (ini_mes + datetime.timedelta(days=32)).replace(day=1)       # primer día del mes siguiente (límite exclusivo)
     ini_anio = datetime.date(hoy.year, 1, 1)
     personas = Employee.objects.aggregate(activos=Count('id', filter=Q(is_active=True)), total=Count('id'))
     novedades_mes = AttendanceRecord.objects.filter(date__gte=ini_mes, date__lt=fin_mes)
@@ -178,6 +206,7 @@ def dashboard_view(request):
                                           tardes=Count('id', filter=Q(late_arrival=True)))
     por_tipo = list(novedades_mes.values('leave_type__name', 'leave_type__color').annotate(n=Count('id'))
                     .order_by('-n', 'leave_type__name')[:6])
+    # El ancho de cada barra es relativo al tipo más frecuente (con un mínimo para que siempre se vea).
     maximo = por_tipo[0]['n'] if por_tipo else 1
     for fila in por_tipo:
         fila['nombre'] = fila['leave_type__name'] or 'Sin tipo'
@@ -216,7 +245,8 @@ _ORDENES = {
 
 def _legajos_filtrados(request, consulta):
     """Aplica a `consulta` (legajos) lo que se pidió en la lista: texto, estado y orden. Devuelve (consulta, texto, estado, orden).
-    Lo usan la lista y la exportación a Excel, para que el Excel traiga lo mismo que se está viendo."""
+    Lo usan la lista y la exportación a Excel, para que el Excel traiga lo mismo que se está viendo.
+    Un orden o un estado desconocidos se ignoran (se usa el orden por apellido y no se filtra por estado)."""
     query = request.GET.get('q', '').replace('\x00', '').strip()      # PostgreSQL rechaza NUL
     estado = request.GET.get('estado', '')
     orden = request.GET.get('orden', '') if request.GET.get('orden', '') in _ORDENES else 'apellido'
@@ -278,15 +308,18 @@ def employee_export_view(request):
 # 2. ALTA DE LEGAJO
 # ==========================================
 def _tipos_documento():
+    """Tipos de documento ya usados en algún legajo (se sugieren al cargar uno nuevo)."""
     return list(EmployeeDocument.objects.exclude(doc_type='').order_by('doc_type').values_list('doc_type', flat=True).distinct())
 
 
 def _parentescos():
+    """Parentescos para sugerir en el grupo familiar: los de siempre más los que se escribieron a mano (hasta 40)."""
     usados = FamilyMember.objects.exclude(relationship='').values_list('relationship', flat=True).distinct()[:40]
     return PARENTESCOS + sorted(set(usados) - set(PARENTESCOS), key=str.lower)
 
 
 def _contexto_formulario(form, formset, familia, accion, employee=None):
+    """Contexto común del formulario de legajo (alta y edición). `accion` es el título: «Nuevo» o «Editar»."""
     return {'form': form, 'formset': formset, 'familia_formset': familia, 'action': accion, 'employee': employee,
             'tipos_documento': _tipos_documento(), 'parentescos': _parentescos()}
 
@@ -294,6 +327,7 @@ def _contexto_formulario(form, formset, familia, accion, employee=None):
 def _guardar_legajo(request, form, formset, familia):
     """Valida el legajo, sus documentos y su grupo familiar JUNTOS (se evalúan los tres para mostrar todos los errores) y guarda
     todo en una sola transacción. Devuelve True si se guardó; si algo está mal no se guarda nada."""
+    # Se evalúan los tres antes de decidir (sin cortocircuito) para que la pantalla muestre todos los errores de una vez.
     validos = [form.is_valid(), formset.is_valid(), familia is None or familia.is_valid()]
     if not all(validos):
         return False
@@ -334,6 +368,8 @@ def employee_create_view(request):
 # ==========================================
 @login_required
 def employee_update_view(request, pk):
+    """Edición de un legajo, con sus documentos y su grupo familiar. Mismo esquema que el alta: valida todo junto y
+    guarda en una transacción. Los campos reservados solo se ven y se editan con el permiso de datos sensibles."""
     employee = get_object_or_404(Employee, pk=pk)
     Familia = familia_formset(request.user.has_perm(PERMISO_SENSIBLES))
     if request.method == 'POST':
@@ -355,6 +391,8 @@ def employee_update_view(request, pk):
 # ==========================================
 @login_required
 def employee_rehire_view(request, pk):
+    """Registra el reingreso de una persona dada de baja. Exige `employees.change_employee`. El legajo tiene que estar
+    de baja: `registrar_reingreso` (en el modelo) archiva el ingreso anterior en el historial y abre el nuevo."""
     if not request.user.has_perm('employees.change_employee'):
         raise PermissionDenied
     employee = get_object_or_404(Employee, pk=pk)
@@ -399,13 +437,14 @@ _MENU = [
     ('reservado', 'Datos reservados', 'lock', ()),
     ('sistema', 'Sistema anterior', 'db', ()),
 ]
-_SECCIONES = {m[0] for m in _MENU}
+_SECCIONES = {m[0] for m in _MENU}       # las direcciones válidas de `employee_section`; otra cosa es 404
 
 # Columnas del sistema anterior (en legacy_data) que corresponden a datos reservados: sueldo, banco, salud, beneficiario...
 _LEGACY_RESERVADO = re.compile(r'sueldo|salari|banco|cbu|cta|cuenta|sangre|factor|medic|salud|prepaga|benef|apto|seguro', re.I)
 
 
 def _texto_legacy(valor):
+    """Un dato del sistema anterior como texto para la tabla («—» si está vacío)."""
     if valor is None or valor == '':
         return '—'
     if isinstance(valor, bool):
@@ -416,12 +455,15 @@ def _texto_legacy(valor):
 
 
 def _filas_legacy(employee, ve_reservado):
+    """Pares (columna, valor) de `legacy_data` ordenados por nombre. Sin el permiso de datos reservados se saltean las
+    columnas cuyo nombre coincide con `_LEGACY_RESERVADO` (sueldo, banco, salud...)."""
     datos = employee.legacy_data if isinstance(employee.legacy_data, dict) else {}
     return [(clave, _texto_legacy(datos[clave])) for clave in sorted(datos)
             if ve_reservado or not _LEGACY_RESERVADO.search(clave)]
 
 
 def _cargar_legajo(request, pk):
+    """El legajo de la ficha, con las relaciones de uso común ya traídas. 404 si no existe."""
     consulta = Employee.objects.select_related('area_rel', 'sector_rel', 'social_work_rel', 'agreement_rel',
                                                'termination_reason_rel')
     if not request.user.has_perm(PERMISO_SENSIBLES):
@@ -431,6 +473,8 @@ def _cargar_legajo(request, pk):
 
 
 def _menu(employee, activa, ve_recibos, ve_reservado, filas_legacy):
+    """Menú lateral de la ficha: una entrada por sección con su cantidad de filas (`n`, None si no corresponde) y su enlace.
+    Las secciones «Recibos» y «Datos reservados» solo aparecen si el usuario tiene el permiso."""
     items = []
     for slug, etiqueta, icono, relaciones in _MENU:
         if (slug == 'recibos' and not ve_recibos) or (slug == 'reservado' and not ve_reservado):
@@ -452,6 +496,9 @@ def _menu(employee, activa, ve_recibos, ve_reservado, filas_legacy):
 
 @login_required
 def employee_detail_view(request, pk, seccion='resumen'):
+    """Ficha del legajo: muestra UNA sección por pantalla (así carga rápido aunque haya cientos de filas).
+    Cada sección arma su contexto en una función `_sec_*` (ver `_SECCION_VISTAS`) y se dibuja con
+    `employees/secciones/<seccion>.html`. Sección desconocida: 404; «recibos» y «reservado» sin permiso: 403."""
     if seccion not in _SECCIONES:
         raise Http404
     ve_recibos = request.user.has_perm(PERMISO_RECIBOS)
@@ -469,12 +516,14 @@ def employee_detail_view(request, pk, seccion='resumen'):
 
 
 def _meses(desde, hasta):
+    """Meses completos entre dos fechas (0 si falta alguna o están al revés). Sirve para sumar la antigüedad de varios ingresos."""
     if not desde or not hasta or hasta < desde:
         return 0
     return max((hasta.year - desde.year) * 12 + hasta.month - desde.month - (1 if hasta.day < desde.day else 0), 0)
 
 
 def _texto_meses(meses):
+    """«3 años y 2 meses» a partir de una cantidad de meses (mismo formato que `_antiguedad`)."""
     anios, resto = divmod(meses, 12)
     partes = []
     if anios:
@@ -484,6 +533,7 @@ def _texto_meses(meses):
     return ' y '.join(partes) or 'menos de un mes'
 
 
+# Las funciones `_sec_*` reciben (request, employee, filas_legacy) y devuelven el contexto propio de cada sección de la ficha.
 def _sec_resumen(request, employee, filas_legacy):
     hoy = timezone.localdate()
     return {
@@ -513,6 +563,7 @@ def _sec_ingresos(request, employee, filas_legacy):
 
 
 def _sec_familia(request, employee, filas_legacy):
+    """Grupo familiar con la edad de cada integrante."""
     hoy = timezone.localdate()
     familiares = list(employee.family.all())
     for f in familiares:
@@ -521,6 +572,7 @@ def _sec_familia(request, employee, filas_legacy):
 
 
 def _sec_formacion(request, employee, filas_legacy):
+    """Títulos, idiomas y certificaciones."""
     return {
         'titulos': list(employee.degrees.all()),
         'idiomas': list(employee.languages.all()),
@@ -529,6 +581,7 @@ def _sec_formacion(request, employee, filas_legacy):
 
 
 def _sec_documentos(request, employee, filas_legacy):
+    """Documentos del legajo agrupados por tipo (los más nuevos primero dentro de cada grupo)."""
     docs = list(employee.documents.all())
     for d in docs:
         d.en_pantalla = _en_pantalla(d.document.name)
@@ -544,6 +597,7 @@ def _sec_documentos(request, employee, filas_legacy):
 
 
 def _sec_recibos(request, employee, filas_legacy):
+    """Recibos de sueldo agrupados por año. El permiso se chequea antes, en `employee_detail_view`."""
     recibos = list(employee.payslips.all())
     for r in recibos:
         r.en_pantalla = _en_pantalla(r.file.name)
@@ -557,7 +611,7 @@ def _sec_recibos(request, employee, filas_legacy):
     return {'grupos': grupos, 'total': len(recibos)}
 
 
-_POR_PAGINA_ASISTENCIA = 100
+_POR_PAGINA_ASISTENCIA = 100      # filas por página en la sección «Asistencia» de la ficha
 
 
 def _comprobantes(r):
@@ -640,6 +694,9 @@ def _agrupar_novedades(registros):
 
 
 def _sec_asistencia(request, employee, filas_legacy):
+    """Novedades de asistencia de la persona, de a un año por vez (`?anio=`), con filtro por tipo (`?tipo=`: id o «sin»)
+    y dos vistas (`?vista=`): «agrupada» junta los días seguidos y los certificados en una fila; «dia» muestra una fila por día.
+    Además trae los totales por tipo, los archivos sueltos (sin novedad asociada) y los feriados del año."""
     base = employee.attendance.all()
     anios = sorted({d.year for d in base.dates('date', 'year')}, reverse=True)
     try:
@@ -648,7 +705,7 @@ def _sec_asistencia(request, employee, filas_legacy):
         anio = None
     if anio not in anios:
         anio = anios[0] if anios else None
-    tipo = request.GET.get('tipo', '')
+    tipo = request.GET.get('tipo', '')       # los totales siempre cuentan todo el año; el tipo solo filtra la lista
     vista = 'dia' if request.GET.get('vista') == 'dia' else 'agrupada'
     if anio is None:
         return {'anios': [], 'anio': None, 'page': Paginator([], 1).get_page(1), 'totales': [], 'tipo': '', 'vista': vista}
@@ -692,11 +749,13 @@ def _sec_asistencia(request, employee, filas_legacy):
 
 
 def _sec_licencias(request, employee, filas_legacy):
+    """Certificados de ausencia de la persona, los más nuevos primero."""
     return {'ausencias': list(employee.absence_certificates.select_related('leave_type').prefetch_related('documents')
                               .order_by('-start_date', '-created_at'))}
 
 
 def _sec_viaticos(request, employee, filas_legacy):
+    """Rendiciones de viáticos de la persona con el total."""
     rendiciones = list(employee.expense_reports.select_related('batch').order_by(F('batch__date').desc(nulls_last=True), '-batch__number'))
     return {'rendiciones': rendiciones, 'total': sum((r.amount for r in rendiciones), 0)}
 
@@ -717,6 +776,7 @@ def _sec_sistema(request, employee, filas_legacy):
     return {'filas': filas_legacy}
 
 
+# Qué función arma el contexto de cada sección (las claves son las de `_MENU`).
 _SECCION_VISTAS = {
     'resumen': _sec_resumen, 'familia': _sec_familia, 'formacion': _sec_formacion, 'documentos': _sec_documentos,
     'recibos': _sec_recibos, 'asistencia': _sec_asistencia, 'licencias': _sec_licencias, 'viaticos': _sec_viaticos,
@@ -733,6 +793,7 @@ def absence_list_view(request):
     """Historial de certificados con búsqueda por legajo, nombre, apellido, DNI o CUIL."""
     query = request.GET.get('q', '').replace('\x00', '').strip()
     solo = request.GET.get('ver', '')
+    # «sin_archivos» muestra los certificados que todavía no tienen ningún comprobante adjunto.
     certificados_qs = (AbsenceCertificate.objects.select_related('employee', 'leave_type').prefetch_related('documents')
                        .order_by('-start_date', '-created_at'))
     if query:
@@ -748,7 +809,8 @@ def absence_list_view(request):
 
 def _guardar_certificado(request, form, certificado=None):
     """Guarda el certificado, sus archivos y las novedades que genera, todo junto o nada. Devuelve el certificado o None
-    (en ese caso el error ya quedó en el formulario)."""
+    (en ese caso el error ya quedó en el formulario). Deja en `cert.resumen` cuántas novedades se crearon, actualizaron
+    y quitaron en el legajo (lo usa `_mensaje_certificado`)."""
     try:
         with transaction.atomic():
             cert = form.save()
@@ -765,6 +827,7 @@ def _guardar_certificado(request, form, certificado=None):
 
 
 def _mensaje_certificado(cert, accion):
+    """Texto de confirmación: «Certificado guardado (2 novedades nuevas, 1 quitada en el legajo).»"""
     creadas, actualizadas, quitadas = cert.resumen
     partes = []
     if creadas:
@@ -839,7 +902,9 @@ _CONDICIONES = [
 
 
 def _novedades_filtradas(request):
-    """Aplica los filtros de la pantalla de novedades. Devuelve (consulta sin el filtro de tipo, consulta final, filtros, avisos)."""
+    """Aplica los filtros de la pantalla de novedades. Devuelve (consulta sin el filtro de tipo, consulta final, filtros, avisos).
+    La consulta «sin el filtro de tipo» sirve para los totales por tipo (si no, al elegir un tipo los otros quedarían en cero).
+    `filtros` trae los valores ya limpios (un valor inválido se vacía) y `avisos` los mensajes de fechas mal escritas."""
     filtros = {k: request.GET.get(k, '').replace('\x00', '').strip() for k in ('q', 'tipo', 'motivo', 'desde', 'hasta', 'cond', 'estado')}
     avisos = []
     consulta = AttendanceRecord.objects.all()
@@ -886,6 +951,7 @@ def _novedades_filtradas(request):
 
 
 def _exportar_novedades(consulta):
+    """CSV con las novedades filtradas (una fila por novedad). Se genera en streaming y los textos pasan por `_anti_formula`."""
     consulta = (consulta.select_related('employee', 'leave_type', 'reason')
                 .annotate(n_propios=Count('documents', distinct=True), n_del_certificado=Count('certificate__documents', distinct=True))
                 .order_by('-date', 'employee__last_name', 'employee__first_name'))
@@ -909,6 +975,7 @@ def _exportar_novedades(consulta):
 def attendance_list_view(request):
     """Novedades de asistencia de todo el personal: búsqueda por persona, tipo, fechas y condición; paginado y exportable."""
     sin_tipo, consulta, filtros, avisos = _novedades_filtradas(request)
+    # La misma pantalla exporta lo que se está viendo: `?formato=csv` o `?formato=xlsx` (sin paginar).
     if request.GET.get('formato') == 'csv':
         return _exportar_novedades(consulta)
     if request.GET.get('formato') == 'xlsx':
@@ -921,6 +988,8 @@ def attendance_list_view(request):
               ('Año pasado', f'desde={hoy.year - 1}-01-01&hasta={hoy.year - 1}-12-31')]
     por_tipo = list(sin_tipo.values('leave_type_id', 'leave_type__name', 'leave_type__color').annotate(n=Count('id'))
                     .order_by('-n', 'leave_type__name'))
+    # Se arman dos juegos de parámetros para los enlaces: uno para los botones de exportar (sin `formato`) y otro
+    # para los de cada tipo (sin página, tipo ni formato).
     sin_formato = request.GET.copy()
     sin_formato.pop('formato', None)
     base_formato = sin_formato.urlencode()
@@ -953,11 +1022,13 @@ def attendance_list_view(request):
 # ==========================================
 # 6 bis. CARGA RÁPIDA DE NOVEDADES Y CERTIFICADOS (pantalla tipo planilla: una fila por novedad, con sus comprobantes)
 # ==========================================
-_MAX_ARCHIVOS_POR_FILA = 10
+_MAX_ARCHIVOS_POR_FILA = 10      # tope de comprobantes que se pueden subir en una misma fila de la planilla
 
 
 def _resolver_persona(texto):
-    """La persona que se escribió o se eligió de la lista («499 · Pérez, Ana»): por legajo, legajo anterior, DNI o nombre."""
+    """La persona que se escribió o se eligió de la lista («499 · Pérez, Ana»): por legajo, legajo anterior, DNI o nombre.
+    Devuelve un `Employee` o levanta `certificados.ErrorDeCarga` si no encuentra a nadie o si hay más de una coincidencia
+    (nunca adivina: ante la duda pide que se elija de la lista)."""
     t = re.sub(r'\(baja\)', '', texto or '', flags=re.I).strip()
     if not t:
         raise certificados.ErrorDeCarga('Falta la persona.')
@@ -991,7 +1062,9 @@ def _resolver_persona(texto):
 
 @login_required
 def novedades_cargar_view(request):
-    """Planilla para cargar muchas novedades seguidas (llegadas tarde, certificados escaneados, vacaciones...)."""
+    """Planilla para cargar muchas novedades seguidas (llegadas tarde, certificados escaneados, vacaciones...).
+    Solo arma la pantalla (tipos, motivos y lista de personas); cada fila se guarda después con `novedades_cargar_fila_view`.
+    Los tipos que piden certificado van como «licencias» y el resto como «otros»; los más usados salen primero."""
     tipos = list(LeaveType.objects.filter(active=True).annotate(usos=Count('records')).order_by('-usos', 'name'))
     personas = [{'valor': f'{p.employee_leg or "S/N"} · {p.last_name}, {p.first_name}' + ('' if p.is_active else ' (baja)')}
                 for p in Employee.objects.only('employee_leg', 'last_name', 'first_name', 'is_active')
@@ -1004,7 +1077,10 @@ def novedades_cargar_view(request):
 
 @login_required
 def novedades_cargar_fila_view(request):
-    """Guarda UNA fila de la planilla (la pantalla las envía de a una, así cada comprobante sube por separado)."""
+    """Guarda UNA fila de la planilla (la pantalla las envía de a una, así cada comprobante sube por separado).
+    Responde siempre JSON: `{'ok': True, 'mensaje', 'persona', 'url'}` o `{'ok': False, 'error'}` (con `conflicto` si
+    ya había novedades cargadas en esos días y hay que confirmar el reemplazo). Un solo día = «desde» sin «hasta».
+    La carga en sí (certificado, novedades y archivos) la hace `certificados.registrar`."""
     from django.http import JsonResponse
     if request.method != 'POST':
         return JsonResponse({'ok': False, 'error': 'Método no permitido.'}, status=405)
@@ -1061,6 +1137,8 @@ def novedades_cargar_fila_view(request):
 # ==========================================
 @login_required
 def expense_list_view(request):
+    """Lotes de viáticos con búsqueda (detalle, número de lote o persona) y filtro por fechas. Cada lote muestra sus
+    rendiciones, resalta las de la persona buscada y marca si la suma de las filas no coincide con el total del lote."""
     q = request.GET.get('q', '').replace('\x00', '').strip()
     desde, hasta = _fecha(request.GET.get('desde')), _fecha(request.GET.get('hasta'))
     lotes = ExpenseBatch.objects.all()
@@ -1116,6 +1194,7 @@ def media_view(request, path):
     es_recibo = _es_ruta_de_recibos(path) or _es_ruta_de_recibos(os.path.relpath(ruta, settings.MEDIA_ROOT))
     if es_recibo and not request.user.has_perm(PERMISO_RECIBOS):
         raise PermissionDenied          # antes de mirar si existe: no se revela qué recibos hay
+    # Se chequea también la ruta ya resuelta por si el path trae «..» o alias que apunten a la carpeta de recibos.
     # Los CV de postulantes (cvs/...) son datos personales: solo con acceso a Reclutamiento
     rel = os.path.relpath(ruta, settings.MEDIA_ROOT).replace(os.sep, '/')
     es_cv = rel.lower().startswith('cvs/')
@@ -1123,6 +1202,7 @@ def media_view(request, path):
         raise PermissionDenied
     if not os.path.isfile(ruta):
         raise Http404
+    # PDF e imágenes se abren en el navegador; todo lo demás se descarga.
     tipo = mimetypes.guess_type(ruta)[0] or 'application/octet-stream'
     en_pantalla = tipo in _VER_EN_PANTALLA
     respuesta = FileResponse(open(ruta, 'rb'), content_type=tipo if en_pantalla else 'application/octet-stream',

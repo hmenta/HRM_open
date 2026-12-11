@@ -30,6 +30,7 @@ FORMULA_AUSENTISMO = ('Ausentismo del mes = días de ausencia ÷ (días hábiles
 # Período
 # ------------------------------------------------------------------------------------------------
 def _fecha(texto):
+    """Texto AAAA-MM-DD a fecha; None si está vacío, mal escrito o fuera de 1900-2100."""
     try:
         fecha = datetime.date.fromisoformat((texto or '').strip())
     except ValueError:
@@ -38,6 +39,7 @@ def _fecha(texto):
 
 
 def _hace_meses(fecha, meses):
+    """Primer día del mes que queda `meses` meses antes de `fecha`."""
     total = fecha.year * 12 + fecha.month - 1 - meses
     return datetime.date(total // 12, total % 12 + 1, 1)
 
@@ -89,6 +91,7 @@ def feriados_activos(desde, hasta):
 
 
 def dias_habiles(ini, fin, feriados):
+    """Cantidad de días de lunes a viernes entre `ini` y `fin` (ambos incluidos), sin contar los `feriados`."""
     dia, n = ini, 0
     while dia <= fin:
         if dia.weekday() < 5 and dia not in feriados:
@@ -103,14 +106,21 @@ def dias_habiles(ini, fin, feriados):
 def dotacion_en(fechas):
     """{fecha: personas en la dotación ese día}, con una consulta por modelo (Employee y Historial de ingresos)."""
     fechas = sorted(set(fechas))
+    # Una agregación con un Count condicional por fecha: una sola consulta por modelo sin importar cuántas fechas se pidan.
+    # Legajos: ingresó hasta la fecha y no se había ido (o sigue activo sin fecha de egreso).
     legajos = {f'd{i}': Count('id', filter=Q(hire_date__lte=d) & (Q(termination_date__gt=d) | Q(termination_date__isnull=True, is_active=True)))
                for i, d in enumerate(fechas)}
+    # Períodos anteriores de quien volvió: cuentan si ese período abarcaba la fecha (ingreso hasta ella y egreso posterior).
     previos = {f'd{i}': Count('id', filter=Q(hire_date__lte=d, termination_date__gt=d)) for i, d in enumerate(fechas)}
     a, b = Employee.objects.aggregate(**legajos), EmploymentPeriod.objects.aggregate(**previos)
     return {d: a[f'd{i}'] + b[f'd{i}'] for i, d in enumerate(fechas)}
 
 
 def _por_mes(modelo, campo, desde, hasta, extra=None):
+    """{primer día del mes: cantidad} de `modelo` agrupado por el campo fecha `campo`, dentro del período.
+
+    Se ignoran los registros sin fecha de ingreso (hire_date), porque no se sabe cuándo estuvieron. `extra` es un Q opcional.
+    """
     consulta = modelo.objects.filter(**{f'{campo}__gte': desde, f'{campo}__lte': hasta, 'hire_date__isnull': False})
     if extra:
         consulta = consulta.filter(extra)
@@ -118,6 +128,7 @@ def _por_mes(modelo, campo, desde, hasta, extra=None):
 
 
 def _ancho(valor, maximo):
+    """Ancho en % (mínimo 3, para que se vea) de una barra respecto del máximo de la serie; 0 si no hay valor."""
     return max(3, round(100 * valor / maximo)) if valor and maximo else 0
 
 
@@ -125,11 +136,17 @@ def _ancho(valor, maximo):
 # Reporte completo
 # ------------------------------------------------------------------------------------------------
 def armar_reportes(desde, hasta):
+    """Calcula todos los reportes del período y devuelve un dict listo para la plantilla y para el Excel.
+
+    Secciones: dotación por área y sector, ingresos/egresos/rotación, ausentismo y llegadas tarde, y selección (embudo de
+    postulaciones y búsquedas abiertas). Las claves ('ancho', 'ancho_aus', etc.) son porcentajes para dibujar barras.
+    """
     meses = meses_del_periodo(desde, hasta)
     feriados, hay_feriados = feriados_activos(desde, hasta)
     out = {'desde': desde, 'hasta': hasta, 'hay_feriados': hay_feriados, 'feriados_en_periodo': len(feriados)}
 
     # --- Dotación activa hoy por área y por sector ---
+    # Una sola consulta agrupada; los legajos sin área o sector van a una fila «Sin ... asignado».
     filas = (Employee.objects.filter(is_active=True).values('area_rel__name', 'sector_rel__name', 'sector_rel__area_rel__name').annotate(n=Count('id')))
     por_area, por_sector = {}, {}
     for f in filas:
@@ -147,8 +164,10 @@ def armar_reportes(desde, hasta):
             x['ancho'] = _ancho(x['n'], maximo)
 
     # --- Ingresos, egresos y rotación ---
+    # La dotación «al inicio» se mide el día anterior al comienzo del período; la de cada mes, en su último día dentro del período.
     dia_antes = desde - datetime.timedelta(days=1)
     dot = dotacion_en([dia_antes, hasta] + [m['fin'] for m in meses])
+    # Los movimientos salen de dos fuentes: legajos actuales y períodos anteriores (reingresos) del Historial de ingresos.
     ingresos, egresos = {}, {}
     for modelo in (Employee, EmploymentPeriod):
         for k, n in _por_mes(modelo, 'hire_date', desde, hasta).items():
@@ -161,6 +180,7 @@ def armar_reportes(desde, hasta):
     total_ing, total_egr = sum(m['ingresos'] for m in meses), sum(m['egresos'] for m in meses)
     inicio, fin = dot[dia_antes], dot[hasta]
     promedio = (inicio + fin) / 2
+    # Casos que el cálculo no puede ubicar en el tiempo: se informan aparte para que no pasen inadvertidos.
     sin_ingreso = Employee.objects.filter(hire_date__isnull=True).aggregate(
         total=Count('id'), con_baja=Count('id', filter=Q(termination_date__gte=desde, termination_date__lte=hasta)))
     out.update({
@@ -176,11 +196,13 @@ def armar_reportes(desde, hasta):
     habil = Q(date__week_day__in=[2, 3, 4, 5, 6])              # lunes a viernes (Django: 1 = domingo)
     if feriados:
         habil &= ~Q(date__in=list(feriados))
+    # Ausencia: marcada en la novedad o por el tipo de licencia; las llegadas tarde se cuentan todos los días, no solo los hábiles.
     ausente = Q(absence=True) | Q(leave_type__marks_absence=True)
     tarde = Q(late_arrival=True) | Q(leave_type__marks_late=True)
     novedades = {f['m']: f for f in AttendanceRecord.objects.filter(date__gte=desde, date__lte=hasta)
                  .annotate(m=TruncMonth('date')).values('m')
                  .annotate(aus=Count('id', filter=ausente & habil), tar=Count('id', filter=tarde))}
+    # base = días hábiles × dotación (los «días-persona» posibles). El ausentismo del período es el total de ausencias sobre la suma de bases.
     base_total = dias_total = 0
     for m in meses:
         f = novedades.get(m['clave'], {})
@@ -203,7 +225,9 @@ def armar_reportes(desde, hasta):
     out['grafico'] = _geometria_movimientos(meses, max_mov)
 
     # --- Selección (recruitment) ---
+    # Import local para no acoplar la carga de este módulo con recruitment.
     from recruitment.models import Application, Position
+    # Postulaciones creadas en el período, contadas por etapa actual (no es un embudo histórico: cada una cuenta donde está hoy).
     cuenta = dict(Application.objects.filter(created_at__date__gte=desde, created_at__date__lte=hasta)
                   .values_list('stage').annotate(n=Count('id')))
     embudo = [{'etapa': nombre, 'n': cuenta.get(clave, 0)} for clave, nombre in Application.Stage.choices]
@@ -211,6 +235,7 @@ def armar_reportes(desde, hasta):
     for e in embudo:
         e['ancho'] = _ancho(e['n'], maximo)
     out['embudo'], out['postulaciones'] = embudo, sum(e['n'] for e in embudo)
+    # Búsquedas abiertas con la cantidad de postulaciones (de siempre, no solo del período); las 30 con más.
     abiertas = Position.objects.filter(status=Position.Status.OPEN)
     out['busquedas_abiertas'] = abiertas.count()
     out['busquedas'] = [{'titulo': p.title, 'cliente': p.client, 'postulaciones': p.n}

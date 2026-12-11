@@ -1,4 +1,5 @@
 /* Recursos Humanos: ayudantes de las pantallas de legajos, novedades y viáticos (sin librerías). */
+// Se carga en todas las pantallas (base.html). Reconoce: select[data-autosubmit], form[data-vivo] con su botón [data-limpiar], el contador [data-total] y la región #estado-busqueda (listado de legajos), [data-abrir-todo] y [data-cerrar-todo] (recibos), y .sidenav (ficha del legajo).
 (function () {
   'use strict';
 
@@ -20,6 +21,7 @@
     var limpiar = form.querySelector('[data-limpiar]');
     var espera = null, pedido = null, numero = 0;
 
+    // Pide los resultados con los datos actuales del formulario. Descarta respuestas viejas (numero) y aborta el pedido anterior; ante cualquier falla envía el formulario de la forma normal.
     function buscar() {
       var datos = new URLSearchParams();
       new FormData(form).forEach(function (valor, clave) { if (typeof valor === 'string' && valor !== '') datos.append(clave, valor); });
@@ -51,11 +53,13 @@
       });
     }
 
+    // Espera un poco antes de buscar para no pedir en cada tecla.
     function programar(demora) {
       clearTimeout(espera);
       espera = setTimeout(buscar, demora);
     }
 
+    // Se busca al escribir (con una demora de 250 ms) y apenas se cambia un filtro.
     form.querySelectorAll('input[type=search]').forEach(function (campo) {
       campo.addEventListener('input', function () { programar(250); });
     });

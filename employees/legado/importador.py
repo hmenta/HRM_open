@@ -4,6 +4,18 @@ Idempotente: cada registro se busca por su clave (nro de legajo, legacy_key, (le
 lote...) y solo se escribe si cambió algo. Todo corre en una transacción: si algo falla no queda nada a medias en la base
 (los archivos ya ubicados se reutilizan en la corrida siguiente). Con simular=True la transacción se deshace al final y no se
 escribe nada en disco.
+
+Orden de los pasos (cada uno es un método del Importador, todos dentro de la misma transacción):
+  catálogos → legajos (+ historial de ingresos) → grupo familiar → formación → casos → documentos → recibos → tipos de
+  novedad → novedades → comprobantes → licencias → viáticos → resto de las tablas (solo para el informe).
+Los legajos van primero porque todo lo demás cuelga de ellos (self.legajos: nro de legajo → Employee).
+
+Convenciones del código:
+  R / S           prefijos de las tablas de la exportación: bd_RRHH__ y bd_SyeGral__.
+  `t`             la `Tabla` del informe de la tabla de origen que se está procesando (cuenta creadas, salteadas, avisos).
+  _sincronizar    patrón común: se arma la lista de lo deseado [(clave, campos)] y se crea/actualiza solo lo que difiere.
+  legacy_data     lo que no tiene campo propio en el sistema nuevo se guarda crudo en un JSON del registro, para no perderlo.
+Cuando hay un dato dudoso se importa igual y se deja un aviso en el informe; solo se saltea lo que no se puede guardar.
 """
 import datetime as dt
 import re
@@ -36,11 +48,13 @@ _LEGAJO_MAPEADAS = {
     'leg_beneffecnac', 'leg_benefnrodoc', 'leg_emergencia', 'leg_ultnivestudio', 'leg_estfinalizado', 'leg_estencurso',
     'leg_fecegre', 'leg_motivo', 'leg_sueldobruto', 'leg_banco', 'leg_cbu', 'leg_prepaga', 'leg_prepagaplan', 'leg_tipocta',
 }
+# Ídem para las tablas de SyeGral (entidad, persona, domicilio) que se vuelcan en el legajo.
 _ENTIDAD_MAPEADAS = {'ent_codent', 'ent_apellido', 'ent_nombre', 'ent_imagen__archivo', 'ent_imagen__bytes', 'ent_imagen__tipo'}
 _PERSONA_MAPEADAS = {'ent_codent', 'entp_sexo', 'entp_fecnac', 'testc_codestc', 'entp_paisnac'}
 _DOMICILIO_MAPEADAS = {'ent_codent', 'entd_calle', 'entd_altura', 'entd_piso', 'entd_dpto', 'entd_localidad', 'entd_codpos'}
 
 # Motivos de LegLicencias → AbsenceCertificate.reason
+# Código del motivo en el sistema viejo → motivo del certificado nuevo. Los que no están acá quedan como 'OTRO'.
 _MOTIVO_LICENCIA = {5: 'ENFERMEDAD', 13: 'MUDANZA', 2: 'ESTUDIO', 24: 'FAMILIAR'}
 
 # Fotos: formatos que el navegador muestra
@@ -57,6 +71,7 @@ _SIN_DESTINO = {
 
 
 def _vacio(v):
+    """True si es None o un texto en blanco."""
     return v is None or (isinstance(v, str) and v.strip() == '')
 
 
@@ -71,6 +86,7 @@ def _limpio(fila, excluir):
 
 
 def _igual(actual, nuevo):
+    """Compara el valor de un campo del modelo con el nuevo. Para archivos compara el nombre (FieldFile vs. texto)."""
     if hasattr(actual, 'storage') and hasattr(actual, 'name'):   # FieldFile
         actual = actual.name or ''
         nuevo = nuevo or ''
@@ -84,11 +100,17 @@ def _hora_o_nada(valor):
 
 
 def _orden_legajo(nro):
+    """Clave para ordenar números de legajo: los numéricos por valor y primero; los que no son número, después y como texto."""
     n = N.entero(nro)
     return (0, n, '') if n is not None else (1, 0, str(nro))
 
 
 class Importador:
+    """Corre la importación completa y devuelve el `Informe`.
+
+    Parámetros: carpeta (la exportación), convertidos (carpeta con los TIFF pasados a PDF), simular (deshace todo al final),
+    sin_archivos (solo datos), media_root (destino de los archivos; por defecto settings.MEDIA_ROOT) y log (función para mostrar avance).
+    """
     def __init__(self, carpeta, convertidos=None, simular=False, sin_archivos=False, media_root=None, log=None):
         self.carpeta = Path(carpeta)
         self.convertidos = Path(convertidos) if convertidos else None
@@ -103,6 +125,11 @@ class Importador:
 
     # ================================================================== principal
     def correr(self):
+        """Ejecuta todos los pasos en una sola transacción y devuelve el informe.
+
+        En simulación se hace rollback al final. Si no, los archivos reemplazados se borran recién cuando la transacción se
+        confirma (on_commit), para que un fallo no deje registros apuntando a archivos ya borrados.
+        """
         self.fuente = Fuente(self.carpeta)
         self.archivos = Archivos(self.fuente, self.media_root, self.convertidos, simular=self.simular)
         self.informe.extra.update({
@@ -153,6 +180,7 @@ class Importador:
         return self.informe
 
     def _contar_tif(self):
+        """Cuántos archivos TIFF hay en la exportación (para avisar si falta --convertidos)."""
         n = 0
         for tabla, col in ((R + 'LegAttachs', 'lega_docbinario'), (R + 'LegRecibos', 'legr_recibo'),
                            (R + 'NovedadesAttachs', 'nova_docbinario')):
@@ -161,11 +189,13 @@ class Importador:
         return n
 
     def _tabla(self, nombre, destino):
+        """La `Tabla` del informe para una tabla de origen, con su cantidad de filas y la del manifiesto."""
         return self.informe.tabla(nombre, destino, origen=self.fuente.contar(nombre),
                                   manifiesto=self.fuente.filas_manifiesto(nombre))
 
     @staticmethod
     def _nombres_en_uso():
+        """Nombres de archivo (relativos a MEDIA_ROOT) que hoy usan registros de la base."""
         nombres = set()
         for modelo, campo in ((EmployeeDocument, 'document'), (PaySlip, 'file'), (AttendanceDocument, 'file'),
                               (AbsenceCertificateDocument, 'file'), (Employee, 'photo'), (CompanySettings, 'logo')):
@@ -173,13 +203,19 @@ class Importador:
         return nombres
 
     def _reservar_archivos_existentes(self):
+        """Avisa a `Archivos` qué nombres ya están ocupados, para no pisarlos ni repetirlos."""
         self.archivos.reservar(self._nombres_en_uso())
 
     def _despues_de_confirmar(self):
+        """Se ejecuta al confirmar la transacción: borra los archivos que quedaron reemplazados y ya nadie usa."""
         self.archivos.borrar_reemplazados(self._nombres_en_uso())
 
     def _sincronizar(self, t, modelo, existentes, deseados):
-        """deseados: [(clave, campos)]. Crea lo que falta y actualiza lo que cambió, en bloque. Devuelve existentes."""
+        """Crea lo que falta y actualiza lo que cambió, en bloque (bulk_create / bulk_update).
+
+        `existentes` es {clave: objeto} de lo que ya hay en la base; se completa con los creados y se devuelve.
+        `deseados` es [(clave, campos)]. Cuenta cada resultado en `t` (creada / actualizada / sin cambios).
+        """
         nuevos, cambiados, campos_cambiados = [], [], set()
         for clave, campos in deseados:
             obj = existentes.get(clave)
@@ -208,9 +244,11 @@ class Importador:
 
     @staticmethod
     def _nro(fila):
+        """Número de legajo de una fila (texto, o None)."""
         return N.texto(fila.get('leg_nroleg'))
 
     def _legajo(self, t, fila, campo='leg_nroleg'):
+        """Employee del legajo al que apunta la fila; si no existe, la saltea en `t` y devuelve None."""
         nro = N.texto(fila.get(campo))
         emp = self.legajos.get(nro) if nro else None
         if emp is None:
@@ -219,6 +257,7 @@ class Importador:
 
     # ================================================================== catálogos
     def _catalogos(self):
+        """Carga en self.cat los catálogos chicos (parentescos, países, bancos...) como {id: nombre} para traducir ids a texto, y crea las obras sociales."""
         f = self.fuente
         cat = {}
         for clave, tabla, k, v in (
@@ -258,6 +297,7 @@ class Importador:
             t.resultado(True, None)
 
     def _nombre_catalogo(self, clave, valor):
+        """Nombre de un valor de catálogo; '' si es 0, vacío, no existe o es «N/A»."""
         if valor is None or N.entero(valor) == 0 or str(valor).strip() in ('', '0'):
             return ''
         nombre = self.cat[clave].get(str(valor).strip(), '')
@@ -528,6 +568,7 @@ class Importador:
         viejo al más reciente (sin fecha de ingreso = el más viejo)."""
         padre = {n: n for n in planes}
 
+        # Union-find con compresión de caminos: devuelve el representante del grupo de `n`.
         def raiz(n):
             while padre[n] != n:
                 padre[n] = padre[padre[n]]
@@ -756,6 +797,7 @@ class Importador:
 
     # ================================================================== familia y formación
     def _familia(self):
+        """Grupo familiar. La clave es (persona, orden); si el orden se repite entre legajos de un reingreso, se renumera."""
         t = self._tabla(R + 'LegFamilia', 'FamilyMember')
         existentes = {(m.employee_id, m.order): m for m in FamilyMember.objects.all()}
         deseados, vistos, personas = [], set(), {}
@@ -790,6 +832,7 @@ class Importador:
         self._sincronizar(t, FamilyMember, existentes, deseados)
 
     def _formacion(self):
+        """Idiomas, títulos, certificaciones e historial de puestos: cuatro tablas parecidas, cada una con su clave natural para no duplicar."""
         f = self.fuente
         # Idiomas
         t = self._tabla(R + 'LegIdioma', 'EmployeeLanguage')
@@ -868,6 +911,7 @@ class Importador:
 
     # ================================================================== casos
     def _casos(self):
+        """Casos del legajo y sus anotaciones. Los casos se numeran por persona; si dos legajos de un reingreso repiten el número, se suma 1000."""
         f = self.fuente
         t = self._tabla(R + 'LegCasos', 'EmployeeCase')
         existentes = {(c.employee_id, c.number): c for c in EmployeeCase.objects.all()}
@@ -925,10 +969,12 @@ class Importador:
 
     # ================================================================== documentos
     def _sin_archivos(self, t):
+        """Con --sin-archivos: cuenta como salteadas todas las filas de la tabla (que solo tiene archivos)."""
         for _ in range(t.origen):
             t.saltear('no se importan archivos (--sin-archivos)')
 
     def _documentos(self):
+        """Documentos del legajo (LegAttachs). La clave es '<legajo>/<orden>' (legacy_key) y el archivo va a legajos/<nro>/documentos/."""
         t = self._tabla(R + 'LegAttachs', 'EmployeeDocument')
         if self.sin_archivos:
             return self._sin_archivos(t)
@@ -980,6 +1026,7 @@ class Importador:
 
     # ================================================================== recibos
     def _recibos(self):
+        """Recibos de sueldo. Se identifican por (persona, etiqueta de la liquidación); el período se deduce del texto de la etiqueta."""
         t = self._tabla(R + 'LegRecibos', 'PaySlip')
         if self.sin_archivos:
             return self._sin_archivos(t)
@@ -996,6 +1043,7 @@ class Importador:
             tipo = N.texto(fila.get('legr_recibo__tipo'))
             clave = (emp.pk, etiqueta)
             if clave in vistos:
+                # Misma liquidación y mismo archivo = duplicado exacto (se saltea). Mismo nombre con otro archivo: se conserva con «(2)».
                 if vistos[clave] == arch:
                     t.saltear('recibo repetido (misma liquidación y mismo archivo)', self._nro(fila))
                     continue
@@ -1037,6 +1085,7 @@ class Importador:
 
     # ================================================================== novedades
     def _tipos_novedad(self):
+        """Tipos de novedad (TipoLicencias → LeaveType), con el color convertido de formato Windows a #rrggbb. La clave es el código viejo."""
         t = self._tabla(R + 'TipoLicencias', 'LeaveType')
         existentes = {x.code: x for x in LeaveType.objects.exclude(code__isnull=True)}
         deseados, vistos = [], set()
@@ -1051,6 +1100,10 @@ class Importador:
         self.tipos_novedad = self._sincronizar(t, LeaveType, existentes, deseados)
 
     def _novedades(self):
+        """Novedades de asistencia (una por persona y día → AttendanceRecord).
+
+        Si el sistema viejo tiene dos el mismo día se juntan en una, completando los campos vacíos de la primera.
+        """
         t = self._tabla(R + 'NovedadesFichadas', 'AttendanceRecord')
         existentes = {(r.employee_id, r.date): r for r in AttendanceRecord.objects.all()}
         deseados, por_clave = [], {}
@@ -1101,6 +1154,7 @@ class Importador:
             self.informe.extra['novedades: columnas sin campo en el modelo (quedan en la exportación)'] = dict(sin_destino)
 
     def _comprobantes(self):
+        """Comprobantes (archivos) de las novedades. Cuelgan de la novedad del mismo día si existe; si no, quedan sueltos con aviso."""
         t = self._tabla(R + 'NovedadesAttachs', 'AttendanceDocument')
         if self.sin_archivos:
             return self._sin_archivos(t)
@@ -1144,6 +1198,10 @@ class Importador:
 
     # ================================================================== licencias (LegLicencias → certificados)
     def _licencias(self):
+        """Licencias del sistema viejo → certificados de ausencia (con su archivo).
+
+        El motivo se traduce con _MOTIVO_LICENCIA; el tipo original y el horario van al texto de observaciones.
+        """
         t = self._tabla(R + 'LegLicencias', 'AbsenceCertificate + documento')
         existentes = {(c.employee_id, c.start_date, c.end_date, c.reason): c for c in AbsenceCertificate.objects.all()}
         for fila in self._ordenar(self.fuente.filas(R + 'LegLicencias')):
@@ -1168,6 +1226,7 @@ class Importador:
             partes.append(f'Sistema anterior: licencia nro {nrosec}')
             campos = {'employee_id': emp.pk, 'reason': motivo, 'start_date': desde, 'end_date': hasta,
                       'observations': '\n'.join(partes)}
+            # Clave natural del certificado: no hay un id estable en el sistema viejo, así que se identifica por persona, fechas y motivo.
             clave = (emp.pk, desde, hasta, motivo)
             cert = existentes.get(clave)
             creado = cert is None
@@ -1209,6 +1268,7 @@ class Importador:
 
     # ================================================================== viáticos
     def _viaticos(self):
+        """Viáticos: lotes (ExpenseBatch) y rendiciones por persona (ExpenseReport). Dos rendiciones de la misma persona en un lote se suman."""
         f = self.fuente
         t = self._tabla(R + 'ViaticosLote', 'ExpenseBatch')
         existentes = {b.number: b for b in ExpenseBatch.objects.all()}

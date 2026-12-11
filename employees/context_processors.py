@@ -1,3 +1,4 @@
+"""Context processor de la app: datos de la empresa disponibles en todas las plantillas (ver settings.TEMPLATES)."""
 from django.conf import settings
 from django.db import DatabaseError
 

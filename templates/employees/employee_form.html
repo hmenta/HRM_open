@@ -1,3 +1,5 @@
+{# Alta y edición de un legajo, con sus documentos y su grupo familiar. Viene de employees.views.employee_create_view (URL employee_create) y employee_update_view (URL employee_update). #}
+{# Variables: form, formset (documentos), familia_formset, action ("Nuevo" o "Editar"), employee (solo al editar), parentescos y tipos_documento (sugerencias). Todo se valida junto: si algo falla no se guarda nada. #}
 {% extends "base.html" %}
 {% load static %}
 {% block title %}{{ action }} legajo{% endblock %}
@@ -10,11 +12,13 @@
   </div>
 </div>
 
+{# Listas de sugerencias para campos de texto libre (se enlazan por el atributo list del campo). #}
 <datalist id="estados-civiles"><option value="Soltero/a"><option value="Casado/a"><option value="Divorciado/a"><option value="Viudo/a"><option value="Unión convivencial"></datalist>
 <datalist id="niveles-estudio"><option value="Primario completo"><option value="Secundario incompleto"><option value="Secundario completo"><option value="Terciario incompleto"><option value="Terciario completo"><option value="Universitario incompleto"><option value="Universitario completo"><option value="Posgrado"></datalist>
 <datalist id="parentescos">{% for p in parentescos %}<option value="{{ p }}">{% endfor %}</datalist>
 <datalist id="tipos-documento">{% for t in tipos_documento %}<option value="{{ t }}">{% endfor %}</datalist>
 
+{# multipart: lleva la foto y los documentos. data-once evita el doble envío (rrhh.js). #}
 <form method="post" enctype="multipart/form-data" class="card" data-once novalidate>
   {% csrf_token %}
   {% if form.non_field_errors or formset.non_form_errors or familia_formset.non_form_errors %}
@@ -88,6 +92,7 @@
   </div>
   {% if request.user.is_staff %}<p class="muted small">Los títulos, idiomas y certificaciones se cargan desde la <a href="{% url 'admin:index' %}" target="_blank" rel="noopener">Administración</a> (dentro del legajo).</p>{% endif %}
 
+  {# Datos reservados (sueldo, banco, salud, beneficiario): el formulario solo los incluye si el usuario tiene el permiso employees.view_sensitive. #}
   {% if form.mostrar_sensibles %}
   <h2 class="section-t">{% include "partials/icon.html" with name="lock" %}Datos reservados</h2>
   <p class="muted small">Sueldo, banco, salud y beneficiario. Solo los ve y los edita quien tiene el permiso correspondiente.</p>
@@ -118,6 +123,7 @@
 
   <h2 class="section-t" id="familia">{% include "partials/icon.html" with name="users" %}Grupo familiar</h2>
   <p class="muted small">Cargá cada familiar en una fila. Para sacar a alguien, tildá «Quitar este familiar». Las filas vacías se ignoran.</p>
+  {# Grupo familiar: formset de Django. familia.js agrega filas nuevas clonando la plantilla #familia-vacio; sin JavaScript quedan las filas vacías que arma el formset. #}
   {{ familia_formset.management_form }}
   <div id="familia-filas">
   {% for f in familia_formset %}
@@ -126,11 +132,14 @@
   </div>
   {% endfor %}
   </div>
+  {# Molde de una fila nueva: empty_form tiene el prefijo __prefix__, que familia.js reemplaza por el número de fila. #}
   <template id="familia-vacio"><div class="subform" data-familiar>{% with f=familia_formset.empty_form %}{% include "employees/_familiar_fila.html" %}{% endwith %}</div></template>
+  {# Nace oculto (hidden): familia.js lo muestra, así que sin JavaScript no aparece. #}
   <p><button type="button" class="btn ghost sm" id="familia-agregar" hidden>{% include "partials/icon.html" with name="plus" %}Agregar otro familiar</button></p>
 
   <h2 class="section-t" id="documentos">{% include "partials/icon.html" with name="file" %}Documentación adjunta</h2>
   <p class="muted small">Cargá cada documento con su tipo (DNI, Alta Temprana, Otros…) y un título. Se aceptan PDF, JPG y PNG de hasta 10 MB.</p>
+  {# Documentación adjunta: formset de documentos del legajo. DELETE marca el documento para quitarlo al guardar. #}
   {{ formset.management_form }}
   {% for f in formset %}
   <div class="subform">

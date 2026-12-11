@@ -1,3 +1,5 @@
+{# Portal de empleo: búsquedas abiertas y formulario para dejar el CV. Pública (sin sesión). Viene de recruitment.views.portal_apply (URL recruitment:portal_apply); da 404 si el portal está deshabilitado (PORTAL_ENABLED). #}
+{# Variables: form (PortalApplyForm), abiertas (búsquedas vigentes: solo título y descripción, el cliente es interno) y honeypot (nombre del campo trampa). #}
 {% extends "portal/base.html" %}
 {% block title %}Postulate{% endblock %}
 {% block content %}
@@ -26,6 +28,7 @@
   <div class="form-grid">
     {% for field in form %}<div class="wide">{% include "partials/field.html" with field=field %}</div>{% endfor %}
   </div>
+  {# Campo trampa anti-bots (honeypot): una persona no lo ve ni lo completa. Si llega con algo, la vista descarta el envío en silencio y muestra la página de gracias. #}
   <div class="hp" aria-hidden="true">
     <label for="id_{{ honeypot }}">No completar este campo</label>
     <input type="text" id="id_{{ honeypot }}" name="{{ honeypot }}" value="" tabindex="-1" autocomplete="off">
@@ -34,5 +37,6 @@
     <button class="btn good" type="submit">{% include "partials/icon.html" with name="check" %}Enviar mi CV</button>
   </div>
 </form>
+{# Quien tiene sesión (por ejemplo, RRHH probando el portal) ve el enlace para volver a Reclutamiento. #}
 {% if user.is_authenticated %}<p class="small"><a href="{% url 'recruitment:position_list' %}">Volver a Reclutamiento</a></p>{% endif %}
 {% endblock %}

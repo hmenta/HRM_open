@@ -1,6 +1,12 @@
 """Pruebas de los feriados (modelo, comando de carga, días hábiles de los certificados, no regresión de lo ya armado)
 y de la edición de familiares en la pantalla del legajo. Todos los datos son inventados.
 
+Feriados: un feriado activo no cuenta como día hábil al armar las novedades de un certificado (`certificados.dias_del_periodo`)
+ni corta un período de vacaciones en la ficha. La regla de «no regresión» es que cargar feriados nuevos NO cambia lo que
+ya estaba guardado: solo afecta a lo que se cargue después. Se prueba también el comando `cargar_feriados`.
+Familia: el grupo familiar se edita desde el mismo formulario del legajo (alta, cambio y baja en una sola operación) y la
+columna «a cargo en la prepaga» es un dato reservado.
+
 Correr:  DEBUG=True python manage.py test employees.tests_feriados_familia
 """
 import datetime
@@ -33,6 +39,8 @@ def referencia_sin_feriados(desde, hasta):
 
 
 class BaseFeriados(TestCase):
+    """Una persona, un tipo de licencia con certificado (enfermedad), vacaciones y un usuario con sesión iniciada."""
+
     @classmethod
     def setUpTestData(cls):
         cls.ana = Employee.objects.create(first_name='Ana', last_name='Pérez', email='ana@x.com', employee_leg='101',
@@ -47,14 +55,17 @@ class BaseFeriados(TestCase):
         self.c.force_login(self.user)
 
     def cert(self, desde, hasta, tipo=None):
+        """Crea un certificado de Ana (por defecto de enfermedad) sin generar sus novedades."""
         tipo = tipo or self.enf
         return AbsenceCertificate.objects.create(employee=self.ana, reason=tipo.certificate_reason, leave_type=tipo,
                                                  start_date=desde, end_date=hasta)
 
     def fechas(self):
+        """Las fechas de las novedades de Ana, en orden."""
         return [r.date for r in AttendanceRecord.objects.filter(employee=self.ana).order_by('date')]
 
     def huella(self):
+        """Foto de todas las novedades y certificados: sirve para comprobar que algo NO cambió nada."""
         return (sorted(AttendanceRecord.objects.values_list('pk', 'employee_id', 'date', 'leave_type_id', 'certificate_id',
                                                             'auto_generated', 'absence', 'comments')),
                 sorted(AbsenceCertificate.objects.values_list('pk', 'employee_id', 'start_date', 'end_date', 'leave_type_id')))
@@ -64,7 +75,10 @@ class BaseFeriados(TestCase):
 # Modelo y comando
 # =========================================================================
 class FeriadoModeloYComandoTests(BaseFeriados):
+    """El modelo `Holiday` (fecha única) y el comando `cargar_feriados` (idempotente, con simulación y validaciones)."""
+
     def csv(self, texto, codificacion='utf-8'):
+        """Escribe `texto` en un archivo temporal (con esa codificación) y devuelve su ruta."""
         carpeta = tempfile.mkdtemp(prefix='rrhh-fer-')
         self.addCleanup(shutil.rmtree, carpeta, True)
         ruta = os.path.join(carpeta, 'feriados.csv')
@@ -73,6 +87,7 @@ class FeriadoModeloYComandoTests(BaseFeriados):
         return ruta
 
     def cargar(self, ruta, *args):
+        """Corre el comando `cargar_feriados` sobre ese archivo y devuelve lo que imprimió."""
         salida = StringIO()
         call_command('cargar_feriados', ruta, *args, stdout=salida)
         return salida.getvalue()
@@ -137,6 +152,8 @@ class FeriadoModeloYComandoTests(BaseFeriados):
 # Días hábiles
 # =========================================================================
 class DiasHabilesTests(BaseFeriados):
+    """`dias_del_periodo` y `son_consecutivos`: cómo los feriados cambian los días hábiles y la agrupación de la ficha."""
+
     def test_sin_feriados_es_identico_a_antes(self):
         for desde, hasta in ((D(2025, 3, 3), D(2025, 3, 5)), (D(2025, 3, 6), D(2025, 3, 11)), (D(2025, 3, 8), D(2025, 3, 9)),
                              (D(2025, 3, 8), D(2025, 3, 8)), (D(2025, 12, 29), D(2026, 1, 5)), (D(2025, 3, 5), D(2025, 3, 5)),
@@ -201,7 +218,10 @@ class DiasHabilesTests(BaseFeriados):
 # Certificados nuevos y editados
 # =========================================================================
 class CertificadosYFeriadosTests(BaseFeriados):
+    """Los feriados al cargar o editar certificados, y que cargarlos después no altere lo ya guardado."""
+
     def form(self, **extra):
+        """Datos de un certificado de enfermedad de Ana del 03 al 07/03/2025; `extra` pisa campos."""
         datos = {'employee': self.ana.pk, 'leave_type': self.enf.pk, 'start_date': '2025-03-03', 'end_date': '2025-03-07',
                  'observations': ''}
         datos.update(extra)
@@ -304,6 +324,7 @@ class CertificadosYFeriadosTests(BaseFeriados):
 # Grupo familiar editable en la pantalla del legajo
 # =========================================================================
 def _usuario(nombre, *permisos):
+    """Usuario con solo esos permisos (por `codename`)."""
     u = User.objects.create_user(nombre, password='x')
     for codigo in permisos:
         u.user_permissions.add(Permission.objects.get(codename=codigo))
@@ -311,6 +332,8 @@ def _usuario(nombre, *permisos):
 
 
 class FamiliaTests(TestCase):
+    """Edición del grupo familiar dentro del formulario del legajo (formset `family`): validación, permisos y datos de control."""
+
     @classmethod
     def setUpTestData(cls):
         cls.lector = _usuario('lector')
@@ -323,11 +346,13 @@ class FamiliaTests(TestCase):
                                                  in_health_plan=False)
 
     def cliente(self, user):
+        """Cliente de pruebas con la sesión de `user` ya iniciada."""
         c = Client()
         c.force_login(user)
         return c
 
     def url(self):
+        """Dirección de la edición del legajo de Eva."""
         return reverse('employee_update', args=[self.eva.pk])
 
     def datos(self, filas=None, extra=0, **otros):
@@ -349,6 +374,7 @@ class FamiliaTests(TestCase):
         return datos
 
     def familiares(self):
+        """Foto de los familiares guardados de Eva, para comparar antes y después."""
         return list(FamilyMember.objects.filter(employee=self.eva).order_by('order', 'pk')
                     .values_list('full_name', 'relationship', 'order', 'in_health_plan'))
 
@@ -419,6 +445,7 @@ class FamiliaTests(TestCase):
         self.assertEqual(list(nuevo.family.values_list('full_name', 'order')), [('Hijo Nuevo', 1), ('Otro', 2)])
 
     def test_datos_de_control_manipulados_no_dan_500(self):
+        # Los «datos de control» del formset (TOTAL_FORMS, INITIAL_FORMS, ids) vienen del navegador y se pueden falsificar.
         antes = self.familiares()
         for roto in ({'family-TOTAL_FORMS': 'abc'}, {'family-TOTAL_FORMS': '9999999'}, {'family-INITIAL_FORMS': 'x'},
                      {'family-0-id': 'abc'}):
@@ -469,6 +496,8 @@ class FamiliaTests(TestCase):
 
 
 class FeriadosAuditoriaTests(BaseFeriados):
+    """Casos que salieron de la auditoría de feriados."""
+
     def test_novedad_de_varios_dias_todos_feriados_da_un_error_claro(self):
         Holiday.objects.create(date=D(2025, 3, 5), name='Feriado 1')
         Holiday.objects.create(date=D(2025, 3, 6), name='Feriado 2')

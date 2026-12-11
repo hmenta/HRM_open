@@ -1,3 +1,10 @@
+"""Modelos de Reclutamiento.
+
+- Position (búsqueda): un puesto a cubrir, con estado, fechas de vigencia y vacantes.
+- Candidate (postulante): una persona, única por email, con su CV y los datos que se le extraen.
+- Application (postulación): une un postulante con una búsqueda y guarda la etapa actual dentro del flujo de selección.
+- StageLog: historial de cada cambio de etapa (quién, cuándo y por qué).
+"""
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -87,6 +94,7 @@ class Candidate(models.Model):
 class Application(models.Model):
     """Postulación de un candidato a una búsqueda, con etapa dentro del flujo."""
 
+    # Etapas del flujo. NO_APLICA y BAJA son de descarte; CONTRATADO cierra el proceso; las demás son intermedias.
     class Stage(models.TextChoices):
         NEW = "nuevo", "Nuevo"
         REVIEW = "en_revision", "En revisión"
@@ -102,6 +110,7 @@ class Application(models.Model):
     candidate = models.ForeignKey(Candidate, on_delete=models.CASCADE, related_name="applications")
     position = models.ForeignKey(Position, on_delete=models.CASCADE, related_name="applications")
     stage = models.CharField("Etapa", max_length=20, choices=Stage.choices, default=Stage.NEW)
+    # Notas libres por etapa, como {clave de etapa: texto}; solo hay una nota por etapa (ver views.application_save_stage_note).
     stage_notes = models.JSONField("Notas por etapa", default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -109,6 +118,7 @@ class Application(models.Model):
     class Meta:
         ordering = ["-created_at"]
         constraints = [
+            # Un postulante no puede estar dos veces en la misma búsqueda (si vuelve, se reactiva la postulación existente).
             models.UniqueConstraint(fields=["candidate", "position"], name="uniq_candidate_position"),
         ]
 
@@ -133,4 +143,5 @@ class StageLog(models.Model):
 
     @property
     def from_stage_label(self):
+        """Nombre legible de la etapa de origen (o el valor crudo si no está entre las etapas; vacío en la primera carga)."""
         return dict(Application.Stage.choices).get(self.from_stage, self.from_stage)

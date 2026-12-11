@@ -1,4 +1,9 @@
-"""Funciones puras para pasar los valores del sistema anterior a los del RRHH nuevo (sin acceso a la base)."""
+"""Funciones puras para pasar los valores del sistema anterior a los del RRHH nuevo (sin acceso a la base).
+
+Los datos viejos vienen sucios (textos con espacios, fechas «vacías» de SQL Server en 1900, horas con fracciones, motivos de
+baja escritos a mano, períodos de recibos como «Septiempre 2020»). Estas funciones los llevan a valores limpios o a None/'' y
+nunca fallan por un dato raro: lo que no se entiende se devuelve vacío para que el importador lo cuente como aviso.
+"""
 import datetime as dt
 import difflib
 import re
@@ -18,11 +23,13 @@ def texto(valor):
 
 
 def texto_o_vacio(valor, largo=None):
+    """Como `texto`, pero devuelve '' en vez de None y, si se pasa `largo`, corta a ese largo (para campos con max_length)."""
     t = texto(valor) or ''
     return t[:largo] if largo else t
 
 
 def sin_acentos(t):
+    """Saca los acentos y diacríticos (descomposición NFKD)."""
     return ''.join(c for c in unicodedata.normalize('NFKD', t) if not unicodedata.combining(c))
 
 
@@ -32,6 +39,7 @@ def clave_texto(t):
 
 
 def entero(valor):
+    """Convierte a int tolerando '12', '12.0' y números; None si está vacío o no se entiende."""
     if valor is None or valor == '':
         return None
     try:
@@ -41,6 +49,7 @@ def entero(valor):
 
 
 def decimal(valor, cero_es_vacio=False):
+    """Convierte a Decimal con 2 decimales (acepta coma decimal). None si no se entiende; con `cero_es_vacio`, el 0 también da None."""
     if valor is None or str(valor).strip() == '':
         return None
     try:
@@ -65,6 +74,7 @@ def booleano(valor):
 
 
 def solo_digitos(valor):
+    """Deja solo los dígitos del texto."""
     return re.sub(r'\D', '', str(valor or ''))
 
 
@@ -197,11 +207,13 @@ def mes_de_palabra(palabra):
         return _ABREV[p]
     if len(p) < 5 or p in _NO_MES:
         return None
+    # Último recurso: errores de tipeo («Septimbre», «Agsoto»). El corte 0.78 es estricto para no confundir otras palabras con un mes.
     parecido = difflib.get_close_matches(p, MESES.keys(), n=1, cutoff=0.78)
     return MESES[parecido[0]] if parecido else None
 
 
 def _anio(texto_anio):
+    """Año de 2 o 4 dígitos → año completo (los de 2 dígitos son 20xx). None si queda fuera de 1990-2099 (descarta números que no son años)."""
     a = int(texto_anio)
     if a < 100:
         a += 2000
@@ -243,6 +255,7 @@ def periodo_recibo(etiqueta):
         a = _anio(m.group(2))
         if a:
             return dt.date(a, int(m.group(1)), 1), a
+    # Ningún formato numérico cerró: se busca un año suelto y un nombre de mes por separado.
     anios = [a for a in (_anio(x) for x in re.findall(r'(?<!\d)((?:19|20)\d{2})(?!\d)', t)) if a]
     palabras = re.findall(r'[a-z]+', t)
     mes = None
@@ -272,6 +285,7 @@ def periodo_recibo(etiqueta):
 
 # ---------------------------------------------------------------- nombres de archivo
 def slug(texto_libre, largo=60, defecto='archivo'):
+    """Texto libre → fragmento apto para nombre de archivo (minúsculas, sin acentos ni símbolos); `defecto` si queda vacío."""
     s = slugify(re.sub(r'[^\w\s-]', ' ', sin_acentos(str(texto_libre or ''))))[:largo].strip('-')
     return s or defecto
 

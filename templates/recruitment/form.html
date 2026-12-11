@@ -1,5 +1,8 @@
+{# Formulario genérico de Reclutamiento. Lo usa recruitment.views._form_page para: nueva búsqueda, editar búsqueda y nuevo postulante (y la edición de postulante). #}
+{# Variables: form, heading (título), cancel_url. #}
 {% extends "base.html" %}
 {% block title %}{{ heading }}{% endblock %}
+{# Muestra el encabezado normal (block.super) solo si hay sesión. #}
 {% block topbar %}{% if user.is_authenticated %}{{ block.super }}{% endif %}{% endblock %}
 {% block content %}
 {% if cancel_url %}<a class="crumb" href="{{ cancel_url }}">{% include "partials/icon.html" with name="left" %}Volver</a>{% endif %}

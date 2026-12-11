@@ -1,3 +1,6 @@
+{# Pantalla de reportes de RRHH (dotación, rotación, ausentismo y selección). Viene de core.views.reportes_view (URL reports). Exige el permiso core.view_reports (si no, 403). #}
+{# Variables: r (todos los datos: cifras, áreas, sectores, meses, gráfico, embudo, búsquedas), avisos, desde y hasta (período, por defecto los últimos 12 meses) y consulta (período para el enlace de descarga a Excel, reports_export). #}
+{# Solo muestra totales, no datos de personas. Los estilos propios están en static/rrhh/css/reportes.css. #}
 {% extends "base.html" %}
 {% load static l10n %}
 {% block title %}Reportes{% endblock %}
@@ -20,6 +23,7 @@
 
 {% for a in avisos %}<div class="alert warning sp" role="status">{% include "partials/icon.html" with name="alert" %}<div>{{ a }}</div></div>{% endfor %}
 
+{# La rotación y el ausentismo son None (se muestran con una raya) si no hay datos para calcularlos. #}
 <div class="tiles sp">
   <div class="tile ok"><b>{{ r.activos_hoy }}</b><span>personas activas hoy</span></div>
   <div class="tile info"><b>{{ r.ingresos }}</b><span>ingresos en el período</span></div>
@@ -34,6 +38,7 @@
   <div class="card">
     <h2>Dotación activa por área</h2>
     {% if r.areas %}
+    {# Barras: el ancho (porcentaje) lo calcula core.reportes. #}
     <ul class="barras">
       {% for a in r.areas %}<li><span class="etq" title="{{ a.nombre }}">{{ a.nombre }}</span><span class="barra"><i style="width:{{ a.ancho }}%"></i></span><b>{{ a.n }}</b></li>{% endfor %}
     </ul>
@@ -52,7 +57,9 @@
 <div class="card sp">
   <h2>Ingresos y egresos por mes</h2>
   <div class="rep-scroll">
+  {# Sin localizar: los números van como atributos SVG y con coma decimal no se dibujarían. #}
   {% localize off %}
+  {# Gráfico de barras en SVG: dos barras por mes (ingresos y egresos). Las coordenadas y alturas ya vienen calculadas en r.grafico; el detalle accesible está en la tabla de abajo. #}
   <svg class="rep-grafico" viewBox="0 0 {{ r.grafico.ancho }} {{ r.grafico.alto_total }}" role="img" aria-label="Ingresos y egresos por mes; el detalle está en la tabla de abajo">
     <line class="eje" x1="0" y1="{{ r.grafico.base }}" x2="{{ r.grafico.ancho }}" y2="{{ r.grafico.base }}"/>
     {% for c in r.grafico.columnas %}
@@ -76,6 +83,7 @@
   <p class="rep-nota"><b>Rotación del período: {% if r.rotacion is None %}sin datos{% else %}{{ r.rotacion|floatformat:1 }} %{% endif %}.</b>
     {{ r.formula_rotacion }} Acá: {{ r.egresos }} baja{{ r.egresos|pluralize }} ÷ {{ r.dotacion_promedio|floatformat:1 }} de dotación promedio
     (inicio {{ r.dotacion_inicio }}, fin {{ r.dotacion_fin }}).</p>
+  {# Aviso de calidad de datos: legajos que no entran en las cuentas por falta de fechas. #}
   {% if r.sin_ingreso or r.baja_sin_fecha %}
   <p class="rep-nota">Quedan afuera de estas cuentas: {{ r.sin_ingreso }} legajo{{ r.sin_ingreso|pluralize }} sin fecha de ingreso
     ({{ r.sin_ingreso_con_baja }} con baja en el período) y {{ r.baja_sin_fecha }} baja{{ r.baja_sin_fecha|pluralize }} sin fecha de egreso.
@@ -106,6 +114,7 @@
 
 <div class="grid c2 sp">
   <div class="card">
+    {# Embudo: postulaciones creadas en el período, según la etapa en que están hoy. #}
     <h2>Embudo de selección</h2>
     <p class="muted small">Postulaciones creadas en el período, por la etapa en que están hoy ({{ r.postulaciones }} en total).</p>
     <ul class="barras">

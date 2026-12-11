@@ -1,3 +1,14 @@
+"""Administrador de Django (/admin) para los modelos de «employees».
+
+Es la vía para tareas que no tienen pantalla propia: mantener catálogos (áreas, sectores, obras sociales, tipos y motivos de
+novedad, feriados), corregir datos sueltos y consultar el registro de importaciones. El uso diario (legajos, novedades,
+certificados) se hace desde las pantallas del sistema, no desde acá.
+
+Dos cuidados de seguridad que se repiten:
+  * Los datos reservados (sueldo, banco, salud) y las columnas del sistema anterior solo se muestran con el permiso
+    employees.view_sensitive.
+  * Los recibos de sueldo solo se ven con employees.view_payslips, además del permiso normal del admin.
+"""
 import re
 
 from django.contrib import admin, messages
@@ -11,14 +22,14 @@ from .models import (AbsenceCertificate, AbsenceCertificateDocument, Area, Atten
                      EmployeeDegree, EmployeeDocument, EmployeeLanguage, EmploymentPeriod, ExpenseBatch, ExpenseReport, FamilyMember,
                      Holiday, ImportJob, LeaveType, NoveltyReason, PaySlip, PositionHistory, Sector, SocialWork, TerminationReasonCatalog)
 
+# Permiso que además del normal de Django hace falta para ver o tocar recibos en el admin.
 PERMISO_RECIBOS = 'employees.view_payslips'
-
-# Registramos los modelos / campos en el admin de Django
 
 
 # =========================================================================
 # LEGAJO (con su familia, formación e historial como filas dentro del mismo legajo)
 # =========================================================================
+# Los «Inline» muestran los modelos relacionados como filas dentro de la pantalla del legajo (extra = 0: sin filas vacías de más).
 class FamilyMemberInline(admin.TabularInline):
     model = FamilyMember
     extra = 0
@@ -60,6 +71,7 @@ class EmployeeDocumentInline(admin.TabularInline):
 
 
 class AnoIngresoFilter(admin.SimpleListFilter):
+    """Filtro lateral por año de ingreso: ofrece solo los años en que hubo ingresos."""
     title = 'año de ingreso'
     parameter_name = 'ingreso'
 
@@ -75,6 +87,7 @@ class AnoIngresoFilter(admin.SimpleListFilter):
 
 @admin.register(Employee)
 class EmployeeAdmin(admin.ModelAdmin):
+    """Legajos con todo lo que cuelga de ellos como filas internas; los campos se agrupan en secciones."""
     list_display = ('employee_leg', 'last_name', 'first_name', 'dni', 'position', 'area_rel', 'sector_rel', 'hire_date', 'is_active')
     list_display_links = ('employee_leg', 'last_name')
     list_filter = ('is_active', 'area_rel', 'sector_rel', 'termination_reason_rel', AnoIngresoFilter)
@@ -112,6 +125,8 @@ class EmployeeAdmin(admin.ModelAdmin):
 
 @admin.register(EmployeeCase)
 class EmployeeCaseAdmin(admin.ModelAdmin):
+    """Casos o seguimientos de un legajo, con sus anotaciones."""
+    # Las anotaciones del caso se editan dentro del propio caso.
     class EntradaInline(admin.StackedInline):
         model = CaseEntry
         extra = 0
@@ -125,6 +140,7 @@ class EmployeeCaseAdmin(admin.ModelAdmin):
 
 @admin.register(EmployeeDocument)
 class EmployeeDocumentAdmin(admin.ModelAdmin):
+    """Documentos de legajos vistos en una sola lista (útil para buscar por tipo o por persona)."""
     list_display = ('employee', 'doc_type', 'title', 'document_date', 'uploaded_at')
     list_filter = ('doc_type',)
     search_fields = ('title', 'original_name', 'employee__last_name', 'employee__first_name', 'employee__employee_leg')
@@ -160,12 +176,14 @@ class LeaveTypeAdmin(admin.ModelAdmin):
 
     @admin.display(description='Color')
     def muestra_color(self, obj):
+        """Puntito del color del tipo en la lista; solo si es un #rrggbb válido (el valor se inserta en HTML)."""
         if obj.color and re.match(r'^#[0-9a-fA-F]{6}$', obj.color):
             return format_html('<span style="display:inline-block;width:18px;height:18px;border-radius:50%;background:{}"></span>', obj.color)
         return '—'
 
     @admin.display(description='Novedades')
     def cantidad(self, obj):
+        """Cuántas novedades usan este tipo."""
         return obj.records.count()
 
 
@@ -179,6 +197,7 @@ class NoveltyReasonAdmin(admin.ModelAdmin):
     ordering = ('name',)
 
     def get_queryset(self, request):
+        # La cantidad de novedades se calcula en la misma consulta (evita una consulta por fila) y permite ordenar por ella.
         return super().get_queryset(request).annotate(_cantidad=Count('records'))
 
     @admin.display(description='Novedades', ordering='_cantidad')
@@ -187,6 +206,7 @@ class NoveltyReasonAdmin(admin.ModelAdmin):
 
 
 class AnoNovedadFilter(admin.SimpleListFilter):
+    """Filtro lateral por año de la novedad."""
     title = 'año'
     parameter_name = 'anio'
 
@@ -201,6 +221,7 @@ class AnoNovedadFilter(admin.SimpleListFilter):
 
 @admin.register(AttendanceRecord)
 class AttendanceRecordAdmin(admin.ModelAdmin):
+    """Novedades de asistencia. Son decenas de miles: listas paginadas, con búsqueda por persona y sin contar el total."""
     list_display = ('date', 'employee', 'leave_type', 'reason', 'time_in', 'time_out', 'hours', 'late_arrival', 'absence', 'comments')
     list_filter = ('leave_type', 'reason', AnoNovedadFilter, 'absence', 'late_arrival', 'early_departure', 'auto_generated')
     raw_id_fields = ('certificate',)
@@ -214,6 +235,7 @@ class AttendanceRecordAdmin(admin.ModelAdmin):
 
 @admin.register(AttendanceDocument)
 class AttendanceDocumentAdmin(admin.ModelAdmin):
+    """Comprobantes de novedades (algunos del sistema anterior no están enlazados a ninguna novedad)."""
     list_display = ('date', 'employee', 'record', 'original_name')
     list_filter = ('date',)
     search_fields = ('original_name', 'employee__last_name', 'employee__first_name', 'employee__employee_leg')
@@ -228,6 +250,7 @@ class AttendanceDocumentAdmin(admin.ModelAdmin):
 # RECIBOS DE SUELDO (solo con el permiso de recibos, además del permiso normal del admin)
 # =========================================================================
 class AnoRecibo(admin.SimpleListFilter):
+    """Filtro lateral por año del período del recibo."""
     title = 'año del recibo'
     parameter_name = 'anio'
 
@@ -242,6 +265,7 @@ class AnoRecibo(admin.SimpleListFilter):
 
 @admin.register(PaySlip)
 class PaySlipAdmin(admin.ModelAdmin):
+    """Recibos de sueldo: toda la pantalla queda bloqueada si el usuario no tiene employees.view_payslips."""
     list_display = ('employee', 'label', 'period', 'uploaded_at', 'uploaded_by')
     list_filter = (AnoRecibo,)
     readonly_fields = ('uploaded_by', 'original_name')
@@ -251,6 +275,7 @@ class PaySlipAdmin(admin.ModelAdmin):
     show_full_result_count = False
 
     def _puede(self, request):
+        """True si el usuario tiene el permiso de recibos."""
         return request.user.has_perm(PERMISO_RECIBOS)
 
     # Quien no tiene el permiso de recibos no ve ni el módulo en el índice ni ninguna pantalla de recibos.
@@ -274,6 +299,7 @@ class PaySlipAdmin(admin.ModelAdmin):
 # VIÁTICOS
 # =========================================================================
 class ExpenseReportInline(admin.TabularInline):
+    """Rendiciones por persona, dentro de su lote."""
     model = ExpenseReport
     extra = 0
     autocomplete_fields = ('employee',)
@@ -282,6 +308,7 @@ class ExpenseReportInline(admin.TabularInline):
 
 @admin.register(ExpenseBatch)
 class ExpenseBatchAdmin(admin.ModelAdmin):
+    """Lotes de viáticos con lo rendido por cada persona."""
     list_display = ('number', 'date', 'detail', 'item_count', 'total')
     search_fields = ('detail', 'number', 'items__employee__last_name', 'items__employee__employee_leg')
     date_hierarchy = 'date'
@@ -325,6 +352,8 @@ class TerminationReasonAdmin(admin.ModelAdmin):
 # --- ADMINISTRACION DE LA COMPAÑÍA ---
 @admin.register(CompanySettings)
 class CompanySettingsAdmin(admin.ModelAdmin):
+    """Nombre y logo de la empresa: es un registro único, así que una vez creado no se permite agregar otro."""
+
     def has_add_permission(self, request):
         # Evita que creen más de un registro de configuración
         if self.model.objects.exists():
@@ -334,6 +363,7 @@ class CompanySettingsAdmin(admin.ModelAdmin):
 
 # --- REGISTRO EN DJANGO DEL PANEL DE CERTIFICADOS DE AUSENCIA ---
 class AbsenceCertificateDocumentInline(admin.TabularInline):
+    """Archivos adjuntos del certificado, como filas dentro de él."""
     model = AbsenceCertificateDocument
     extra = 1
 
@@ -344,6 +374,7 @@ class ImportJobAdmin(admin.ModelAdmin):
     list_display = ('created_at', 'kind', 'filename', 'status', 'row_count', 'created_by')
     list_filter = ('kind', 'status')
     readonly_fields = [f.name for f in ImportJob._meta.fields if f.name != 'content']
+    # El contenido del CSV (datos personales) no se muestra; el resto de los campos son de solo lectura.
     exclude = ('content',)
 
     def has_add_permission(self, request):
@@ -352,6 +383,7 @@ class ImportJobAdmin(admin.ModelAdmin):
 
 @admin.register(AbsenceCertificate)
 class AbsenceCertificateAdmin(admin.ModelAdmin):
+    """Certificados de ausencia; al guardar mantienen las novedades del legajo igual que las pantallas del sistema."""
     list_display = ('id', 'employee', 'leave_type', 'reason', 'start_date', 'end_date', 'created_at')
     list_filter = ('reason', 'leave_type')
     search_fields = ('employee__first_name', 'employee__last_name', 'employee__employee_leg', 'employee__dni')

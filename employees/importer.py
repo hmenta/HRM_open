@@ -1,15 +1,29 @@
-"""Importación de datos desde archivos CSV: leer, asignar columnas, revisar (simulación) y aplicar.
+"""Importación de datos desde archivos CSV o Excel: leer, asignar columnas, revisar (simulación) y aplicar.
 
 Sirve para migrar el sistema anterior de RRHH. Hay tres tipos de datos:
   · legajos (empleados)               -> modelo Employee
   · certificados de ausencia          -> modelo AbsenceCertificate (sin archivos adjuntos)
   · novedades de asistencia (marcas)  -> modelo AttendanceRecord (una por persona y día)
 
+Flujo completo (las pantallas están en `import_views.py`; cada paso usa lo de este módulo):
+  1. SUBIR. `leer_archivo` recibe los bytes y devuelve el texto CSV y una `Lectura` (codificación, delimitador,
+     encabezados y filas). Un .xlsx se convierte a CSV (`leer_xlsx`) para que el resto del proceso lea siempre texto.
+     El texto, los encabezados y las opciones se guardan en un `ImportJob`; así el archivo original no hace falta después.
+  2. COLUMNAS. `sugerir_mapeo` propone qué columna del archivo va a cada `Campo` (usa nombres y alias de CAMPOS_*);
+     la persona lo corrige y `validar_mapeo` avisa si falta algo imprescindible.
+  3. REVISAR. `planear` llama a `planear_legajos`, `planear_ausencias` o `planear_novedades`, que recorren las filas,
+     las convierten y las comparan con la base SIN guardar nada. Devuelven un `Plan` con una `Fila` por registro:
+     su estado (nuevo, actualiza, igual, omitida o error), sus errores, avisos y cambios.
+  4. IMPORTAR. `aplicar` vuelve a armar el plan y guarda cada fila con `_guardar_legajo`, `_guardar_ausencia` o
+     `_guardar_novedad`. Si hubo errores y se pidió «no importar nada», se deshace todo.
+  5. RESULTADO. `filas_con_error` y `errores_csv` arman el archivo con las filas a corregir para volver a subirlas.
+
 Principios:
   · Primero se REVISA (planear_*) sin escribir nada; recién después se aplica (aplicar).
   · Se puede volver a importar el mismo archivo sin duplicar: los legajos se reconocen por
     número de legajo, DNI, CUIL o correo; las ausencias por empleado + fechas + motivo.
   · Un dato vacío en el CSV nunca borra un dato que ya está cargado.
+  · Los números de fila que se muestran son los del archivo (el encabezado es la fila 1), para que se encuentren fácil.
 """
 import codecs
 import csv
@@ -38,7 +52,7 @@ log = logging.getLogger(__name__)
 # Lectura del archivo
 # =====================================================================================
 class ErrorArchivo(Exception):
-    """El archivo no se puede usar; el mensaje está pensado para mostrárselo a la persona."""
+    """El archivo no se puede usar (dañado, protegido, demasiado grande...); el mensaje está pensado para mostrárselo a la persona."""
 
 
 def norm(texto):
@@ -57,7 +71,8 @@ def norm_col(texto):
 
 
 def decodificar(crudo):
-    """Convierte los bytes del archivo en texto. Devuelve (texto, codificación)."""
+    """Convierte los bytes del archivo en texto. Devuelve (texto, codificación).
+    Prueba UTF-8 (con o sin BOM) y UTF-16 y, si no es UTF-8 válido, asume Windows-1252. Rechaza los Excel y los binarios."""
     if crudo.startswith(_MAGIC_XLSX) or crudo.startswith(_MAGIC_OLE):
         raise ErrorArchivo('Ese archivo es de Excel y no un CSV. Subilo como .xlsx o guardalo como CSV.')
     if crudo.startswith(codecs.BOM_UTF8):
@@ -75,6 +90,7 @@ def decodificar(crudo):
 
 def detectar_delimitador(texto):
     """Elige entre ; , tabulación y | según cuál deja las filas con la misma cantidad de columnas."""
+    # Alcanza con mirar las primeras líneas. Gana el separador que más filas deja con el mismo ancho que el encabezado.
     muestra = '\n'.join(texto.splitlines()[:60])
     mejor, mejor_puntaje = ';', (-1, -1)
     for d in (';', ',', '\t', '|'):
@@ -93,6 +109,7 @@ def detectar_delimitador(texto):
 
 @dataclass
 class Lectura:
+    """Resultado de leer un archivo: cómo estaba codificado y separado y qué trae."""
     encoding: str
     delimiter: str
     headers: list
@@ -102,7 +119,9 @@ class Lectura:
 
 
 def leer_csv(texto, delimitador, max_filas):
-    """Separa el texto en encabezados y filas. Los números de fila son los del archivo (el encabezado es la 1)."""
+    """Separa el texto en encabezados y filas. Los números de fila son los del archivo (el encabezado es la 1).
+    Saltea las filas totalmente vacías, corta si superan `max_filas` y renombra los encabezados vacíos o repetidos
+    («Columna 3», «Nombre (2)») para que cada uno sirva como clave."""
     try:
         lector = csv.reader(io.StringIO(texto, newline=''), delimiter=delimitador)
         encabezado = None
@@ -123,6 +142,7 @@ def leer_csv(texto, delimitador, max_filas):
                            'y que estén separadas por «;» o «,».')
     if not filas:
         raise ErrorArchivo('El archivo tiene encabezados pero ninguna fila de datos.')
+    # Encabezados únicos: el BOM que pueda quedar se saca y los repetidos se numeran.
     headers, usados = [], Counter()
     for i, h in enumerate(encabezado, 1):
         h = h.replace('﻿', '').strip() or f'Columna {i}'
@@ -143,14 +163,17 @@ XLSX_MAX_VACIAS = 1000                      # tantas filas en blanco seguidas: a
 
 
 def _a_minutos(segundos):
+    """Segundos redondeados al minuto más cercano."""
     return int(round(segundos / 60))
 
 
 def _hmm(minutos):
+    """Minutos como «H:MM» (125 -> «2:05»)."""
     return f'{minutos // 60}:{minutos % 60:02d}'
 
 
 def _es_formato_hora(formato):
+    """True si el formato de número de la celda es de hora (h:mm, [h]:mm...) y no de fecha. Así un decimal como 0,25 se lee como 6:00."""
     f = re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', '', (formato or '').lower())      # sin textos entre comillas ni [h]
     return 'h' in (formato or '').lower() and 'mm' in f and not re.search(r'[dy]', f)
 
@@ -162,6 +185,7 @@ def _valor_excel(valor, formato=''):
     if isinstance(valor, bool):
         return 'Sí' if valor else 'No'
     if isinstance(valor, datetime.datetime):
+        # Una celda con solo una hora llega como datetime del «día cero» de Excel (1899): se muestra solo la hora.
         if valor.date() in (datetime.date(1899, 12, 30), datetime.date(1899, 12, 31)):       # una hora sola
             return _hmm(_a_minutos(valor.hour * 3600 + valor.minute * 60 + valor.second + valor.microsecond / 1e6))
         return f'{valor:%d/%m/%Y}'
@@ -176,6 +200,7 @@ def _valor_excel(valor, formato=''):
     if isinstance(valor, float):
         if valor != valor or valor in (float('inf'), float('-inf')):
             return ''
+        # Una hora en Excel es una fracción de día (0,5 = 12:00); si la celda tiene formato de hora se pasa a H:MM.
         if _es_formato_hora(formato) and 0 <= valor < 100000:
             return _hmm(_a_minutos(valor * 86400))
         if valor == int(valor):
@@ -216,6 +241,8 @@ def _filas_xlsx(crudo, max_filas):
     """(filas, nombre de la hoja, cantidad de hojas) de la primera hoja VISIBLE con datos del .xlsx; las filas son listas de texto
     (una lista vacía = fila en blanco). Nunca evalúa fórmulas. Las hojas ocultas y las de gráficos se saltean."""
     from openpyxl import load_workbook
+    # Antes de abrir el libro se revisa el ZIP por dentro (cantidad de partes, tamaño descomprimido, contraseña,
+    # proporción de compresión) para no caer en una «bomba» de descompresión.
     try:
         with zipfile.ZipFile(io.BytesIO(crudo)) as z:
             infos = z.infolist()
@@ -233,6 +260,7 @@ def _filas_xlsx(crudo, max_filas):
     except zipfile.BadZipFile:
         raise ErrorArchivo('No pude leer el Excel: el archivo está dañado o no es un .xlsx.')
     try:
+        # data_only=True: se leen los valores ya calculados, nunca se ejecutan fórmulas.
         libro = load_workbook(io.BytesIO(crudo), read_only=True, data_only=True)
         try:
             visibles = [h for h in libro.worksheets if getattr(h, 'sheet_state', 'visible') == 'visible']
@@ -253,6 +281,7 @@ def _filas_xlsx(crudo, max_filas):
         log.warning('No pude leer un .xlsx', exc_info=True)
         raise ErrorArchivo('No pude leer el Excel: el archivo está dañado o tiene un formato que no reconozco. '
                            'Probá guardarlo de nuevo como .xlsx o como CSV.')
+    # Se vacían las filas de arriba hasta la primera con al menos dos celdas: esa es el encabezado.
     for i, celdas in enumerate(filas):       # un título suelto arriba (p. ej. «Planilla de novedades» combinado) no es el encabezado
         if sum(1 for c in celdas if c.strip()) >= 2:
             break
@@ -280,6 +309,7 @@ def leer_archivo(crudo, max_filas):
     if crudo.startswith(_MAGIC_OLE):
         raise ErrorArchivo('Ese archivo es un Excel viejo (.xls) o está protegido con contraseña. '
                            'Guardalo como .xlsx (sin contraseña) o como CSV.')
+    # Es un CSV o un texto: se decodifica, se detecta el separador y se lee.
     texto, codificacion = decodificar(crudo)
     if '\x00' in texto:             # PostgreSQL no guarda el carácter NUL en un texto; en un CSV de verdad no debería haber
         raise ErrorArchivo('El archivo tiene caracteres nulos (bytes 00): no parece un CSV de texto. '
@@ -294,6 +324,9 @@ def leer_archivo(crudo, max_filas):
 # =====================================================================================
 @dataclass(frozen=True)
 class Campo:
+    """Un campo que se puede importar: su clave interna, el rótulo que ve la persona, los nombres alternativos de columna
+    (`alias`, ya normalizados con `norm`) con los que se lo reconoce solo, si es obligatorio y un texto de ayuda y de ejemplo
+    (el ejemplo sale en la plantilla descargable)."""
     clave: str
     etiqueta: str
     alias: tuple = ()
@@ -302,6 +335,7 @@ class Campo:
     ejemplo: str = ''
 
 
+# Los CAMPOS_* definen qué columnas acepta cada tipo de importación. El orden es el de la plantilla.
 CAMPOS_LEGAJO = [
     Campo('employee_leg', 'Nº de legajo', ('legajo', 'nrolegajo', 'numerolegajo', 'nlegajo', 'nolegajo', 'leg', 'nrodelegajo',
                                            'numerodelegajo', 'nodelegajo', 'ndelegajo', 'codigo', 'nroempleado',
@@ -399,6 +433,7 @@ CAMPOS_NOVEDAD = [   # en el mismo orden que la planilla de RRHH (Legajo, Tipo, 
 # las columnas de la planilla y de la plantilla (sin DNI ni correo): la exportación a Excel usa exactamente estas
 COLUMNAS_NOVEDADES = [c for c in CAMPOS_NOVEDAD if c.clave not in ('dni', 'email')]
 
+# Tipo de importación (el `kind` del ImportJob) -> sus campos.
 TIPOS = {'employees': CAMPOS_LEGAJO, 'absences': CAMPOS_AUSENCIA, 'novelties': CAMPOS_NOVEDAD}
 
 # largos máximos de los campos de texto del legajo (los del modelo)
@@ -414,7 +449,9 @@ _CATALOGOS = {  # clave del CSV -> (modelo, atributo del legajo, etiqueta)
 
 
 def sugerir_mapeo(campos, headers):
-    """Empareja cada campo con la columna del CSV que más se le parece. Devuelve {clave: nombre de columna}."""
+    """Empareja cada campo con la columna del CSV que más se le parece. Devuelve {clave: nombre de columna}.
+    Compara los nombres normalizados (sin tildes, mayúsculas ni símbolos) con la etiqueta, la clave y los alias del campo.
+    Cada columna se usa una sola vez. Si el archivo trae nombre y apellido por separado, se descarta «Apellido y nombre»."""
     variantes = {i: {norm(h), norm_col(h)} for i, h in enumerate(headers)}
     usadas, mapeo = set(), {}
     for c in campos:
@@ -430,7 +467,8 @@ def sugerir_mapeo(campos, headers):
 
 
 def validar_mapeo(kind, mapeo, headers):
-    """Lista de problemas de la asignación de columnas (vacía si está bien)."""
+    """Lista de problemas de la asignación de columnas (vacía si está bien).
+    `mapeo` es {clave de campo: nombre de columna}. Pide lo mínimo para reconocer a la persona y los datos obligatorios de cada tipo."""
     problemas = []
     if any(h not in headers for h in mapeo.values()):
         problemas.append('Alguna columna elegida no está en el archivo.')
@@ -465,7 +503,9 @@ _FORMATOS_FECHA = ('%d/%m/%Y', '%d-%m-%Y', '%Y-%m-%d', '%d/%m/%y', '%d-%m-%y', '
 
 
 def parsear_fecha(texto):
-    """Devuelve la fecha o lanza ValueError. Se entiende día/mes/año como se usa en Argentina."""
+    """Devuelve la fecha o lanza ValueError. Se entiende día/mes/año como se usa en Argentina.
+    Se ignora la hora si viene («2025-03-10 08:00»). Un año fuera de 1930-2100 se rechaza (casi seguro es un error de tipeo),
+    y un número de cinco cifras se toma como fecha de serie de Excel."""
     t = re.split(r'[ T]', texto.strip())[0]
     for formato in _FORMATOS_FECHA:
         try:
@@ -485,6 +525,7 @@ _NO = {'no', 'n', 'inactivo', 'inactiva', 'baja', 'egresado', 'egresada', '0', '
 
 
 def parsear_activo(texto):
+    """Interpreta Sí/No, Activo/Baja, 1/0... como True/False. ValueError si no se entiende."""
     t = unicodedata.normalize('NFKD', texto.strip().lower()).encode('ascii', 'ignore').decode()
     if t in _SI:
         return True
@@ -494,19 +535,23 @@ def parsear_activo(texto):
 
 
 def solo_digitos(texto):
+    """Deja solo los números del texto (para comparar DNI y CUIL sin puntos ni guiones)."""
     return re.sub(r'\D', '', texto or '')
 
 
 def clave_cuil(texto):
+    """Forma comparable de un CUIL: solo los dígitos (o el texto en minúsculas si es algo que no parece un CUIL)."""
     d = solo_digitos(texto)
     return d if len(d) >= 10 else (texto or '').strip().lower()
 
 
 def formatear_cuil(texto):
+    """CUIL de 11 dígitos como «20-30111222-4»; si no tiene 11 dígitos se deja como vino."""
     d = solo_digitos(texto)
     return f'{d[:2]}-{d[2:10]}-{d[10]}' if len(d) == 11 else texto.strip()
 
 
+# Motivos del modelo de certificados que se reconocen por una parte del texto (ya normalizado: sin tildes ni mayúsculas).
 _MOTIVOS = (  # (fragmento del texto, motivo del modelo)
     ('enferm', 'ENFERMEDAD'), ('medic', 'ENFERMEDAD'), ('salud', 'ENFERMEDAD'), ('accident', 'ENFERMEDAD'),
     ('famil', 'FAMILIAR'), ('hij', 'FAMILIAR'), ('estud', 'ESTUDIO'), ('examen', 'ESTUDIO'), ('mudanz', 'MUDANZA'),
@@ -514,7 +559,8 @@ _MOTIVOS = (  # (fragmento del texto, motivo del modelo)
 
 
 def interpretar_motivo(texto):
-    """(motivo del modelo, si se reconoció). Lo que no se reconoce queda como OTRO."""
+    """(motivo del modelo, si se reconoció). Lo que no se reconoce queda como OTRO.
+    Sirve para los certificados de ausencia, que tienen una lista fija de motivos."""
     t = norm(texto)
     if t in ('otro', 'otromotivo', 'otros'):
         return 'OTRO', True
@@ -529,6 +575,8 @@ def interpretar_motivo(texto):
 # =====================================================================================
 @dataclass
 class Fila:
+    """Una fila del archivo ya revisada. `datos` tiene los valores convertidos, listos para guardar; `estado` dice qué pasaría
+    con ella. Un período con «Hasta» se abre en varias `Fila` (una por día) que comparten el número de fila del archivo."""
     nro: int
     celdas: list
     estado: str = ''          # nuevo | actualiza | igual | omitida | error
@@ -542,11 +590,13 @@ class Fila:
 
 @dataclass
 class Plan:
+    """Resultado de la revisión de todo el archivo: las filas, y qué catálogos (áreas, tipos, motivos...) se crearían al aplicar."""
     kind: str
     filas: list
     catalogos_nuevos: dict      # etiqueta -> [nombres que se van a crear]
 
     def conteo(self):
+        """Cantidad de filas por estado y el total, para los contadores de la pantalla de revisión."""
         c = Counter(f.estado for f in self.filas)
         return {k: c.get(k, 0) for k in ('nuevo', 'actualiza', 'igual', 'omitida', 'error')} | {'total': len(self.filas)}
 
@@ -555,6 +605,7 @@ class _Catalogos:
     """Busca nombres de áreas, sectores, obras sociales... sin importar mayúsculas ni acentos."""
 
     def __init__(self):
+        # Se traen todos los catálogos de una vez y se indexan por nombre normalizado.
         self.mapas = {k: {norm(o.name): o for o in m.objects.all()} for k, (m, _a, _e) in _CATALOGOS.items()}
         self.por_id = {k: {o.pk: o.name for o in mapa.values()} for k, mapa in self.mapas.items()}
         self.nuevos = {k: {} for k in _CATALOGOS}          # clave -> {norm: nombre}  (los que faltan; solo en la revisión)
@@ -585,17 +636,20 @@ class _Catalogos:
 
 
 def _mensaje_validacion(e):
+    """Los errores de un ValidationError de Django como una sola línea de texto."""
     if hasattr(e, 'message_dict'):
         return '; '.join(f'{campo}: {" ".join(msgs)}' for campo, msgs in e.message_dict.items())
     return ' '.join(e.messages)
 
 
 def _col(headers, mapeo):
+    """{clave de campo: posición de su columna en el archivo}, a partir de la asignación elegida."""
     idx = {h: i for i, h in enumerate(headers)}
     return {clave: idx[h] for clave, h in mapeo.items() if h in idx}
 
 
 def _lector(col, celdas):
+    """Devuelve `v(clave)`: el texto de ese campo en la fila (vacío si no se asignó columna o la fila es más corta)."""
     def v(clave):
         i = col.get(clave)
         return celdas[i].strip() if i is not None and i < len(celdas) else ''
@@ -605,6 +659,7 @@ def _lector(col, celdas):
 # =====================================================================================
 # Legajos
 # =====================================================================================
+# Campos simples del legajo que se copian tal cual al guardar y que se comparan para detectar cambios.
 _CAMPOS_EMPLEADO = ['employee_leg', 'dni', 'cuil', 'first_name', 'last_name', 'email', 'phone', 'street', 'street_number',
                     'floor', 'apartment', 'postal_code', 'city', 'state', 'position', 'hire_date', 'is_active',
                     'termination_date']
@@ -612,6 +667,7 @@ _ROTULOS = {c.clave: c.etiqueta for c in CAMPOS_LEGAJO}
 
 
 def _mostrar(valor):
+    """Un valor como texto para mostrar en la lista de cambios («—» si está vacío)."""
     if valor is None or valor == '':
         return '—'
     if isinstance(valor, bool):
@@ -646,7 +702,11 @@ def _indices(empleados, cuil=False):
 
 
 def planear_legajos(headers, filas, mapeo, opciones):
-    """Revisa cada fila contra la base de datos sin guardar nada."""
+    """Revisa cada fila contra la base de datos sin guardar nada.
+    Para cada fila: convierte y valida los datos, reconoce si la persona ya existe (por legajo, DNI, CUIL o correo,
+    incluso por un legajo de un ingreso anterior), detecta repetidos dentro del archivo y calcula el estado y los cambios.
+    Opciones: `actualizar` (completar los existentes), `crear_catalogos` (áreas, sectores, etc. que falten) y
+    `correo_provisorio` (el modelo exige un correo único por legajo)."""
     col = _col(headers, mapeo)
     actualizar = bool(opciones.get('actualizar'))
     crear_catalogos = opciones.get('crear_catalogos', True)
@@ -831,6 +891,8 @@ def planear_legajos(headers, filas, mapeo, opciones):
 
 
 def _guardar_legajo(fila, cat):
+    """Crea o actualiza el legajo de la fila. Los datos vacíos no pisan lo que ya estaba; los catálogos que faltan se crean
+    ahora (`cat`). `full_clean` vuelve a validar con las reglas del modelo y puede lanzar ValidationError."""
     d = fila.datos
     emp = Employee.objects.get(pk=fila.id) if fila.id else Employee()
     for clave in _CAMPOS_EMPLEADO:
@@ -847,6 +909,9 @@ def _guardar_legajo(fila, cat):
 # Certificados de ausencia
 # =====================================================================================
 def planear_ausencias(headers, filas, mapeo, opciones):
+    """Revisa los certificados de ausencia del archivo sin guardar nada. La persona se reconoce por legajo, DNI o correo.
+    Sin fecha de fin se toma un solo día; un motivo que no se reconoce queda como «Otro motivo» (y se copia a las observaciones).
+    Un certificado igual a uno ya cargado (persona, fechas y motivo) queda «igual»: así se puede reimportar sin duplicar."""
     col = _col(headers, mapeo)
     existentes = list(Employee.objects.values('id', 'employee_leg', 'dni', 'email', 'last_name', 'first_name'))
     por = _indices(existentes)
@@ -916,6 +981,7 @@ def planear_ausencias(headers, filas, mapeo, opciones):
 
 
 def _guardar_ausencia(fila, _cat):
+    """Crea el certificado (sin archivos adjuntos) y, si su tipo de novedad es conocido, genera las novedades del legajo."""
     d = fila.datos
     cert = AbsenceCertificate(employee_id=d['employee_id'], reason=d['reason'], start_date=d['start_date'],
                               end_date=d['end_date'], observations=d['observations'] or None,
@@ -933,6 +999,7 @@ def _guardar_ausencia(fila, _cat):
 # =====================================================================================
 # Novedades de asistencia (marcas)
 # =====================================================================================
+# Textos de «Tipo de novedad» que no son un tipo sino una marca de reloj: solo cargan la hora de entrada o de salida.
 _MARCA_ENTRADA = {'entrada', 'ingreso', 'marcaentrada', 'marcadeentrada', 'marcaingreso'}
 _MARCA_SALIDA = {'salida', 'egreso', 'marcasalida', 'marcadesalida', 'marcaegreso'}
 
@@ -952,6 +1019,7 @@ def _n(texto):
 
 def _fusionar(actual, nuevo, reemplazar, origen=''):
     """Combina la novedad del archivo con la que ya hay ese día. Devuelve (resultado, error, avisos).
+    Es la regla central de la importación de novedades: se usa tanto al revisar como al guardar, para que ambas den lo mismo.
 
     `actual` y `nuevo` son dict {tipo, tipo_nombre, reason, reason_nombre, reason_detail, time_in, time_out, hours, comments};
     actual es None si no hay nada. Una marca sola (entrada/salida) completa las horas sin tocar el tipo. Un tipo distinto del que
@@ -1005,11 +1073,13 @@ def _fusionar(actual, nuevo, reemplazar, origen=''):
 
 
 def _estado_actual(r):
+    """El AttendanceRecord como el dict que entiende `_fusionar`."""
     return {'tipo': r.leave_type_id, 'tipo_nombre': r.leave_type.name if r.leave_type_id else 'Sin tipo',
             'reason': r.reason_id, 'reason_nombre': r.reason.name if r.reason_id else '', 'reason_detail': r.reason_detail,
             'time_in': r.time_in, 'time_out': r.time_out, 'hours': r.hours, 'comments': r.comments}
 
 
+# Rótulos de los campos de una novedad para mostrar qué cambia (lista de cambios de la revisión).
 _ROTULOS_NOVEDAD = {'tipo_nombre': 'Tipo de novedad', 'reason_nombre': 'Motivo', 'reason_detail': 'Detalle del motivo',
                     'time_in': 'Entrada', 'time_out': 'Salida', 'hours': 'Horas', 'comments': 'Comentario'}
 
@@ -1030,7 +1100,9 @@ def _tiempo_texto(texto):
 
 
 class _Dias:
-    """Lo que habría cada día: la base (se trae de una sola vez) más lo que ya anotó el archivo."""
+    """Lo que habría cada día: la base (se trae de una sola vez) más lo que ya anotó el archivo.
+    Hace falta porque dos filas del mismo archivo pueden tocar el mismo día de la misma persona (p. ej. entrada y salida):
+    la segunda tiene que ver lo que dejó la primera, no solo lo que hay guardado."""
 
     def __init__(self):
         self.base = {}              # (empleado, día) -> estado guardado
@@ -1038,6 +1110,8 @@ class _Dias:
         self.del_archivo = set()    # los días que ya cambió una fila del archivo
 
     def cargar(self, empleados, desde, hasta, trozo=500):
+        """Trae de la base las novedades de esas personas entre esas fechas, de a `trozo` personas por consulta
+        (evita pasar listas enormes en un `IN`)."""
         empleados = sorted(empleados)
         for i in range(0, len(empleados), trozo):
             consulta = (AttendanceRecord.objects.select_related('leave_type', 'reason')
@@ -1046,6 +1120,7 @@ class _Dias:
                 self.base[(r.employee_id, r.date)] = _estado_actual(r)
 
     def estado(self, clave):
+        """El estado actual de (persona, día): lo que anotó el archivo si ya tocó ese día, si no lo guardado (None si no hay nada)."""
         if clave not in self.actual:
             self.actual[clave] = self.base.get(clave)
         return self.actual[clave]
@@ -1093,10 +1168,19 @@ def _revisar_dia(fila, dias, texto, texto_motivo, crear_tipo, crear_motivo, reem
                             if antes[k] != res[k]]
 
 
+# Tope de seguridad para que un archivo con períodos largos no genere millones de novedades.
 MAX_NOVEDADES = 50000          # novedades (días) que puede abrir un archivo entre todas sus filas
 
 
 def planear_novedades(headers, filas, mapeo, opciones):
+    """Revisa las novedades de asistencia del archivo sin guardar nada. Trabaja en dos pasadas:
+
+    1. Por fila: reconoce a la persona (legajo, DNI, correo o, si no hay nada de eso, el nombre completo), la fecha, el tipo de
+       novedad (o una marca de «Entrada»/«Salida»), el tiempo y el motivo. Una fila con «Hasta» se abre en una novedad por
+       día hábil (sin fines de semana ni feriados).
+    2. Por día: se consulta la base de una sola vez y cada día se combina con lo que ya hay (`_revisar_dia`).
+
+    Opciones: `crear_tipos`, `crear_motivos` (crear los que no existan) y `reemplazar` (pisar tipo, motivo o comentario distintos)."""
     col = _col(headers, mapeo)
     existentes = list(Employee.objects.values('id', 'employee_leg', 'dni', 'email', 'last_name', 'first_name'))
     por = _indices(existentes)
@@ -1105,6 +1189,7 @@ def planear_novedades(headers, filas, mapeo, opciones):
     for e in existentes:
         for variante in (f'{e["last_name"]} {e["first_name"]}', f'{e["first_name"]} {e["last_name"]}'):
             por_nombre.setdefault(norm(variante), set()).add(e['id'])
+    # Los tipos se buscan por nombre y por código. Si hay dos que solo difieren en tildes o mayúsculas, el nombre exacto tiene prioridad.
     tipos, tipos_exactos = {}, {}          # por nombre sin mayúsculas ni acentos / por nombre tal cual (el exacto gana), y por código
     catalogo_tipos = list(LeaveType.objects.order_by('pk'))
     for t in catalogo_tipos:
@@ -1134,6 +1219,7 @@ def planear_novedades(headers, filas, mapeo, opciones):
         problemas_fila = []      # defectos de la fila que solo importan si la fila cambia algo (ver _revisar_dia)
         d['reemplazar'] = reemplazar
 
+        # --- quién es la persona (si legajo, DNI y correo apuntan a personas distintas, es un error)
         buscado = {'leg': v('employee_leg').lower(), 'dni': solo_digitos(v('dni')), 'email': v('email').lower()}
         encontrados = {por[c][valor] for c, valor in buscado.items() if valor and valor in por[c]}
         if buscado['leg'] and buscado['leg'] not in por['leg'] and buscado['leg'] in por['leg_viejo']:
@@ -1155,6 +1241,7 @@ def planear_novedades(headers, filas, mapeo, opciones):
                        'La fila no trae legajo, DNI, correo ni nombre.')
         fila.etiqueta = nombres.get(d.get('employee_id')) or f'Fila {nro}'
 
+        # --- fechas
         if not v('date'):
             err.append('Falta la fecha («Desde»).')
         else:
@@ -1240,6 +1327,7 @@ def planear_novedades(headers, filas, mapeo, opciones):
         d['reason_detail'] = detalle[:200]
         d['crear_motivo'] = crear_motivo
 
+        # --- período: los días hábiles que abarca (o el día único)
         if not err and hasta is not None and hasta > d['date']:
             if marca:
                 err.append('Las marcas de entrada y salida van de a un día.')
@@ -1300,6 +1388,8 @@ def planear_novedades(headers, filas, mapeo, opciones):
 
 
 def _guardar_novedad(fila, cat):
+    """Guarda la novedad de UN día de la fila. Crea el tipo o el motivo si hacía falta (y estaba permitido) y combina con la
+    novedad existente con `_fusionar` (la misma regla que en la revisión; si ahora hay un conflicto lanza ValidationError)."""
     d = fila.datos
     tipo = None
     if d['tipo_id']:
@@ -1346,6 +1436,7 @@ def _guardar_novedad(fila, cat):
 # Punto de entrada para las vistas
 # =====================================================================================
 def planear(job):
+    """Revisa un `ImportJob` (lee el texto guardado y llama al `planear_*` de su tipo). Devuelve un `Plan`."""
     headers, filas = leer_csv(job.content, job.delimiter, 10 ** 9)
     funcion = {'employees': planear_legajos, 'absences': planear_ausencias, 'novelties': planear_novedades}[job.kind]
     return funcion(headers, filas, job.mapping, job.options)
@@ -1354,6 +1445,7 @@ def planear(job):
 def aplicar(job):
     """Guarda lo revisado. Devuelve (plan, abortado, catálogos creados). Cada fila se guarda en su propia
     transacción: una fila con problemas no frena a las demás, salvo que se haya pedido detener todo si hay errores."""
+    # Se vuelve a planear en este momento (no se reusa la revisión de la pantalla): la base pudo cambiar desde entonces.
     plan = planear(job)
     guardar = {'employees': _guardar_legajo, 'absences': _guardar_ausencia, 'novelties': _guardar_novedad}[job.kind]
     detener = bool(job.options.get('detener_si_error'))
@@ -1370,6 +1462,7 @@ def aplicar(job):
                 fila.estado, fila.errores = 'error', [_mensaje_validacion(e)]
             except IntegrityError:
                 fila.estado, fila.errores = 'error', ['Ya existe otro registro con esos datos (legajo, DNI, CUIL o correo repetido).']
+        # Con «no importar nada si hay errores» se deshace todo, incluso lo que ya se había guardado.
         if detener and any(f.estado == 'error' for f in plan.filas):
             abortado = True
             transaction.set_rollback(True)
@@ -1380,7 +1473,7 @@ def aplicar(job):
 # Archivos para descargar
 # =====================================================================================
 def plantilla_csv(kind):
-    """CSV de ejemplo con los encabezados que el importador reconoce solos."""
+    """CSV de ejemplo con los encabezados que el importador reconoce solos (con BOM para que Excel lo abra bien)."""
     if kind == 'novelties':      # las columnas de la planilla de RRHH (sin DNI ni correo)
         campos = COLUMNAS_NOVEDADES
     else:

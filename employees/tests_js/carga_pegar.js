@@ -1,3 +1,4 @@
+// Se corre con Node (sin navegador) desde las pruebas de Python: arma un DOM mínimo, carga carga.js y simula el botón «Pegar».
 // Prueba de «Pegar desde Excel» de static/rrhh/js/carga.js con un DOM de mentira. Uso: node carga_pegar.js <carga.js> <archivo con el texto pegado>
 // Imprime en JSON las filas armadas y el aviso.
 var fs = require('fs');

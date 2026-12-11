@@ -1,3 +1,4 @@
+{# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html (variable plantilla) y su contexto lo arma _sec_documentos. Variables: grupos (documentos agrupados por tipo, con "Sin clasificar" al final) y total. Cada doc trae en_pantalla y ext. #}
 <div class="card">
   <div class="row between">
     <h2 style="margin:0">Documentación{% if total %} <span class="muted small">· {{ total }} archivo{{ total|pluralize }}</span>{% endif %}</h2>
@@ -12,6 +13,7 @@
       <div>{% include "partials/icon.html" with name="file" %} <b>{{ doc.title }}</b>
         <small>{% if doc.document_date %}Fecha del documento: {{ doc.document_date|date:"d/m/Y" }}{% else %}Cargado el {{ doc.uploaded_at|date:"d/m/Y" }}{% endif %}{% if doc.ext %} · {{ doc.ext }}{% endif %}</small></div>
       <div class="row">
+        {# Si se puede ver en el navegador (PDF e imágenes) el botón lo abre y aparece además "Descargar"; el resto solo se descarga. #}
         {% include "partials/archivo.html" with url=doc.document.url en_pantalla=doc.en_pantalla %}
         {% if doc.en_pantalla %}<a class="btn ghost sm" href="{{ doc.document.url }}" download>{% include "partials/icon.html" with name="download" %}Descargar</a>{% endif %}
       </div>

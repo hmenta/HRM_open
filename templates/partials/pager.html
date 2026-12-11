@@ -1,3 +1,4 @@
+{# Paginador. Parámetros: page (objeto de Paginator) y sin_p (parámetros de la búsqueda sin "p", para conservar los filtros al cambiar de página). No se muestra con una sola página. #}
 {% if page.paginator.num_pages > 1 %}
 <nav class="pager" aria-label="Páginas">
   {% if page.has_previous %}<a href="?{% if sin_p %}{{ sin_p }}&amp;{% endif %}p={{ page.previous_page_number }}">← Anterior</a>{% else %}<span class="dis">← Anterior</span>{% endif %}

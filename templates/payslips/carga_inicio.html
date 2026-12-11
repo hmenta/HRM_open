@@ -1,3 +1,5 @@
+{# Cargar recibos, paso 1 (subir los PDF o un ZIP). Viene de employees.recibos_views.carga_inicio (URL payslip_load_home); si el formulario tiene errores, de carga_subir. Pide employees.add_payslip y employees.view_payslips. #}
+{# Variables: form (año, mes, etiqueta, reemplazar), max_mb, max_zip_mb, max_archivos, tandas (cargas recientes: el usuario ve las suyas; un superusuario, todas). #}
 {% extends "base.html" %}
 {% block title %}Cargar recibos de sueldo{% endblock %}
 {% block content %}
@@ -21,6 +23,7 @@
       {% include "partials/field.html" with field=form.month %}
       <div class="wide">{% include "partials/field.html" with field=form.label %}</div>
     </div>
+    {# data-drop: rrhh.js permite arrastrar los archivos sobre la zona. #}
     <div class="drop sp" data-drop>
       {% include "partials/icon.html" with name="upload" %}
       <b>Elegí los PDF o un ZIP</b>
@@ -33,6 +36,7 @@
   </form>
 
   <div class="card">
+    {# Explica las reglas con las que el sistema asigna cada archivo a una persona: solo mira el nombre del archivo. #}
     <h2>Cómo se asigna cada recibo</h2>
     <p class="muted">El sistema lee <b style="color:var(--tx)">solo el nombre del archivo</b> y busca coincidencias exactas:</p>
     <ul class="muted" style="padding-left:20px;margin:0 0 16px">
@@ -52,6 +56,7 @@
     <table>
       <thead><tr><th>Fecha</th><th>Liquidación</th><th>Estado</th><th>Cargó</th><th class="r"></th></tr></thead>
       <tbody>
+      {# Estado de cada tanda: applied = aplicada, uploaded = en revisión (se puede continuar), otro = cancelada. #}
       {% for t in tandas %}
         <tr>
           <td class="nowrap">{{ t.created_at|date:"d/m/Y H:i" }}</td>

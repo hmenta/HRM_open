@@ -1,3 +1,5 @@
+{# Tablero de selección (kanban) de Reclutamiento. Viene de recruitment.views.kanban_board_view (URL recruitment:kanban_board). #}
+{# Variables: columns (tuplas clave, título y postulaciones de cada etapa), positions y sel_position (filtro por búsqueda). rec_edita (context processor) indica si el usuario puede mover postulaciones. #}
 {% extends "base.html" %}
 {% block title %}Tablero de reclutamiento{% endblock %}
 {% block content %}
@@ -14,6 +16,7 @@
   <button class="btn" type="submit">Filtrar</button>
 </form>
 
+{# Una columna por etapa. data-stage de .kdrop es la clave de la etapa; data-id de cada .kcard, el id de la postulación. Solo es arrastrable (draggable) para quien puede editar. #}
 <div class="kanban sp" id="kanban">
   {% for key, label, apps in columns %}
   <div class="card kcol">
@@ -30,6 +33,7 @@
   {% endfor %}
 </div>
 
+{# Estilos del tablero, solo de esta pantalla. #}
 <style>
 .kanban{display:flex;gap:14px;overflow-x:auto;padding-bottom:12px;align-items:flex-start}
 .kcol,.kcol+.kcol{flex:0 0 210px;padding:14px;margin-top:0}
@@ -41,6 +45,7 @@
 .kcard small{display:block;color:var(--mut);font-size:12px}
 </style>
 {% if rec_edita %}
+{# Arrastrar y soltar: al soltar una tarjeta en otra columna se envía por POST (fetch) new_stage a recruitment:update_stage_ajax y se recarga la página. La vista valida que el cambio de etapa esté permitido y responde JSON; si falla, el script avisa con el mensaje que devuelve. Solo se incluye para quien puede editar. #}
 <script>
 (function () {
   var URL_MOVER = "{% url 'recruitment:update_stage_ajax' 0 %}";   // el 0 se reemplaza por el id

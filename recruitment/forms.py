@@ -1,3 +1,7 @@
+"""Formularios de Reclutamiento: búsquedas, postulantes, reemplazo de CV y el formulario del portal público.
+
+Todos los que reciben un CV usan `validate_cv` (PDF o DOCX, hasta 5 MB y con el contenido que corresponde a la extensión).
+"""
 from django import forms
 from django.core.files.uploadedfile import UploadedFile
 
@@ -8,6 +12,7 @@ MAX_CV_MB = 5
 
 
 def validate_cv(uploaded):
+    """Valida un CV subido (extensión, tamaño y primeros bytes). Lanza ValidationError con un mensaje para el usuario."""
     if not uploaded.name.lower().endswith(ALLOWED_CV_EXT):
         raise forms.ValidationError("El CV debe ser PDF o DOCX.")
     if uploaded.size > MAX_CV_MB * 1024 * 1024:
@@ -36,6 +41,7 @@ class BootstrapMixin:
 
 
 class PositionForm(BootstrapMixin, forms.ModelForm):
+    """Alta y edición de una búsqueda. Las vacantes son opcionales en el formulario: vacío significa 1."""
     vacancies = forms.IntegerField(label="Vacantes", min_value=1, max_value=999, initial=1, required=False,
                                    error_messages={"min_value": "Tiene que haber al menos una vacante."})
 
@@ -56,6 +62,7 @@ class PositionForm(BootstrapMixin, forms.ModelForm):
 
 
 class CandidateForm(BootstrapMixin, forms.ModelForm):
+    """Alta y edición manual de un postulante (incluye subir el CV, que se valida con `validate_cv`)."""
     class Meta:
         model = Candidate
         fields = [
@@ -69,6 +76,7 @@ class CandidateForm(BootstrapMixin, forms.ModelForm):
         }
 
     def clean_email(self):
+        # Se normaliza a minúsculas y se controla el duplicado a mano para dar un mensaje claro (el email es único).
         email = self.cleaned_data["email"].strip().lower()
         if Candidate.objects.filter(email=email).exclude(pk=self.instance.pk).exists():
             raise forms.ValidationError("Ya existe un postulante con ese email.")
@@ -95,6 +103,7 @@ HONEYPOT = "sitio_web_extra"     # campo trampa del portal: lo ven los bots, no 
 
 
 class PortalApplyForm(BootstrapMixin, forms.Form):
+    """Formulario público del portal de postulación (sin sesión). Exige CV y consentimiento; la búsqueda es opcional."""
     first_name = forms.CharField(label="Nombre", max_length=100)
     last_name = forms.CharField(label="Apellido", max_length=100)
     email = forms.EmailField(label="Email")

@@ -1,3 +1,4 @@
+{# Campo de formulario con etiqueta, ayuda y errores. Parámetros: field (campo del form) y sin_asterisco=True para no marcar "obligatorio". Los checkbox llevan la etiqueta después del control. #}
 <div class="field{% if field.field.widget.input_type == 'checkbox' %} check{% endif %}">
   {% if field.field.widget.input_type == 'checkbox' %}
     {{ field }}<label for="{{ field.id_for_label }}">{{ field.label }}</label>

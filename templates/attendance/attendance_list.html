@@ -1,3 +1,5 @@
+{# Listado de novedades de asistencia de todo el personal. Viene de employees.views.attendance_list_view (URL attendance_list). #}
+{# Variables: page (novedades paginadas), filtros (q, tipo, motivo, cond, estado, desde, hasta), avisos, tipos, motivos, condiciones, atajos (rangos de fechas), totales (conteo por tipo, ya filtrado), total_sin_tipo, hay_mas_tipos, hay_filtros, csv_qs y xlsx_qs (parámetros para exportar lo que se está viendo). #}
 {% extends "base.html" %}
 {% block title %}Novedades de asistencia{% endblock %}
 {% block content %}
@@ -7,6 +9,7 @@
     <p class="lead">Llegadas tarde, vacaciones, enfermedad, trabajo remoto y demás novedades de todo el personal.</p>
   </div>
   <div class="row">
+    {# Plantilla e importación de novedades: solo con employees.add_employee. #}
     {% if perms.employees.add_employee %}
     <a class="btn ghost" href="{% url 'import_template' 'novelties' %}?formato=xlsx" title="Excel con las columnas y las listas de tipos y motivos, para completar e importar">{% include "partials/icon.html" with name="download" %}Plantilla para importar</a>
     <a class="btn ghost" href="{% url 'import_home' %}?tipo=novelties" title="Subí la planilla (Excel o CSV): antes de guardar se revisa todo">{% include "partials/icon.html" with name="upload" %}Importar desde Excel</a>
@@ -19,6 +22,7 @@
 
 {% for a in avisos %}<div class="alert warning" role="status">{% include "partials/icon.html" with name="alert" %}<div>{{ a }}</div></div>{% endfor %}
 
+{# Los select con data-autosubmit envían el formulario al cambiar (pantallas.js). #}
 <form class="filtros card" method="get" role="search">
   <div class="f-persona">
     <label for="q">Persona</label>
@@ -59,11 +63,13 @@
   <div class="f-botones"><button class="btn" type="submit">Filtrar</button>{% if hay_filtros %}<a class="btn ghost" href="{% url 'attendance_list' %}">Limpiar</a>{% endif %}</div>
 </form>
 
+{# Atajos de fechas: enlaces con desde/hasta ya armados por la vista. #}
 <div class="chips sp" aria-label="Rangos de fechas">
   <span class="muted small">Atajos:</span>
   {% for texto, qs in atajos %}<a class="chip" href="?{{ qs }}">{{ texto }}</a>{% endfor %}
 </div>
 
+{# Totales por tipo: cada chip filtra por ese tipo (el chip activo lleva la clase "on"). La vista muestra hasta 12. #}
 {% if totales %}
 <div class="card sp">
   <h3 class="grupo" style="margin-top:0">Por tipo de novedad <span class="muted small">· {{ total_sin_tipo }} en total (tocá un tipo para filtrar)</span></h3>
@@ -89,6 +95,7 @@
           <td class="nowrap">{% if r.time_in or r.time_out %}{{ r.time_in|time:"H:i"|default:"—" }} a {{ r.time_out|time:"H:i"|default:"—" }}{% if r.hours %}<small>{{ r.hours }} h</small>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td>{% if r.absence %}<span class="badge err">Ausencia</span> {% endif %}{% if r.late_arrival %}<span class="badge warn">Tarde</span> {% endif %}{% if r.early_departure %}<span class="badge warn">Se retiró antes</span>{% endif %}</td>
           <td>{{ r.comments|default:"" }}</td>
+          {# Comprobantes de la novedad (propios o del certificado asociado); partials/archivo.html decide si se abre o se descarga. #}
           <td>{% for c in r.comprobantes %}{% include "partials/archivo.html" with url=c.url en_pantalla=c.en_pantalla nombre=c.nombre|truncatechars:16 %} {% endfor %}</td>
         </tr>
       {% empty %}

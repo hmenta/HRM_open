@@ -33,6 +33,7 @@ try:
 except ImportError:  # pragma: no cover
     HAY_IMG2PDF = False
 
+# Contenidos mínimos de archivos de prueba: alcanza con que empiecen con la firma del formato (la exportación detecta el tipo así).
 PDF = b'%PDF-1.4\n%prueba\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'
 JPG = b'\xff\xd8\xff\xe0\x00\x10JFIF\x00prueba-foto'
 TIF = b'II*\x00\x08\x00\x00\x00prueba-tiff'
@@ -65,14 +66,17 @@ class Exportacion:
         return rel, len(contenido), tipo
 
     def fila(self, tabla, **valores):
+        """Agrega una fila a la tabla (se crean las columnas con la unión de las claves de todas las filas)."""
         self.tablas.setdefault(tabla, []).append(valores)
 
     def bin(self, tabla, col, contenido, tipo, **valores):
+        """Agrega una fila con una columna binaria, ya expandida en las tres columnas de la exportación real (__archivo, __bytes, __tipo)."""
         a, b, t = self.archivo(tabla, contenido, tipo)
         valores.update({f'{col}__archivo': a, f'{col}__bytes': b, f'{col}__tipo': t})
         self.fila(tabla, **valores)
 
     def escribir(self, manifiesto=True):
+        """Vuelca todo a legado.sqlite3 (+ manifiesto.json) y devuelve la carpeta. Con manifiesto=False simula una exportación sin terminar."""
         cn = sqlite3.connect(self.carpeta / 'legado.sqlite3')
         for tabla, filas in self.tablas.items():
             cols = []
@@ -275,6 +279,7 @@ def exportacion_de_prueba(carpeta):
 
 # ======================================================================================== funciones puras
 class NormalizarTests(TestCase):
+    """Funciones puras de legado.normalizar: casos reales de textos sucios (recibos, motivos de baja) y valores sueltos."""
     def test_periodo_de_los_recibos(self):
         casos = {
             'Septiempre 2020': (dt.date(2020, 9, 1), 2020),
@@ -347,6 +352,7 @@ class NormalizarTests(TestCase):
 
 # ======================================================================================== importador
 class _Base(TestCase):
+    """Prepara una carpeta temporal con la exportación de prueba y un MEDIA_ROOT propio; borra todo al terminar."""
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='legado-prueba-'))
         self.media = self.tmp / 'datos' / 'media'
@@ -359,14 +365,17 @@ class _Base(TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
     def importar(self, **kw):
+        """Corre el Importador ejecutando los on_commit (el borrado de archivos reemplazados ocurre ahí)."""
         with self.captureOnCommitCallbacks(execute=True):
             return Importador(self.legado, media_root=self.media, **kw).correr()
 
     def archivos_media(self):
+        """Rutas (relativas a MEDIA_ROOT) de todos los archivos que hay en disco."""
         return sorted(p.relative_to(self.media).as_posix() for p in self.media.rglob('*') if p.is_file())
 
 
 class ImportadorLegadoTests(_Base):
+    """Importación de punta a punta sobre la exportación sintética: datos, reingresos, archivos, idempotencia y comando."""
     def test_legajo_con_datos_de_todas_las_tablas(self):
         self.importar()
         e = Employee.objects.get(employee_leg='320')
@@ -601,6 +610,7 @@ class ImportadorLegadoTests(_Base):
                                                         LeaveType)}
 
     def test_idempotente(self):
+        """Correr dos veces lo mismo no crea ni actualiza nada, ni toca los archivos ya ubicados."""
         self.importar()
         conteo = self._conteo()
         antes = {p: (self.media / p).stat().st_mtime_ns for p in self.archivos_media()}
@@ -732,6 +742,7 @@ class ImportadorLegadoTests(_Base):
             'ya tiene otra foto cargada en el sistema nuevo: no se reemplaza'], 1)
 
     def test_comando(self):
+        """El comando importar_sistema_anterior: primero simulando (con informe JSON) y después de verdad."""
         salida = io.StringIO()
         call_command('importar_sistema_anterior', str(self.legado), '--simular', stdout=salida)
         texto = salida.getvalue()
@@ -755,6 +766,9 @@ class ImportadorLegadoTests(_Base):
 # ======================================================================================== conversión TIFF → PDF
 @unittest.skipUnless(HAY_IMG2PDF, 'img2pdf no está instalado (solo hace falta en la PC)')
 class PrepararLegadoTests(TestCase):
+    """deploy/preparar_legado.py: pasa los TIFF a PDF sin modificar la exportación, informa los que no pudo y no rehace lo ya hecho.
+    Se saltea si img2pdf no está instalado (solo hace falta en la PC).
+    """
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='legado-tif-'))
         self.addCleanup(shutil.rmtree, self.tmp, True)

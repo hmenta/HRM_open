@@ -1,3 +1,5 @@
+{# Cargar recibos, paso 3 (confirmar). Viene de employees.recibos_views.carga_confirmar (URL payslip_load_confirm). #}
+{# Variables: tanda, conteo, pendientes (sin asignar, duplicados y errores: no se cargan) y reemplazos (hasta 50 recibos existentes que se reemplazan y cuyo archivo viejo se borra). #}
 {% extends "base.html" %}
 {% block title %}Confirmar carga de recibos{% endblock %}
 {% block content %}
@@ -35,6 +37,7 @@
 
 <div class="actionbar">
   <a class="btn ghost" href="{% url 'payslip_load_review' tanda.pk %}">{% include "partials/icon.html" with name="left" %}Volver a la revisión</a>
+  {# Aplica la carga (POST a payslip_load_apply): se guarda todo junto o nada. #}
   <form method="post" action="{% url 'payslip_load_apply' tanda.pk %}" data-once data-confirm="Se van a guardar {{ conteo.a_guardar }} recibo{{ conteo.a_guardar|pluralize }} en los legajos. ¿Continuar?">
     {% csrf_token %}
     <button class="btn good" type="submit">{% include "partials/icon.html" with name="check" %}Cargar {{ conteo.a_guardar }} recibo{{ conteo.a_guardar|pluralize }}</button>

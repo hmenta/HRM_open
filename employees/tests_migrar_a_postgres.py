@@ -58,6 +58,7 @@ def setUpModule():
 
 
 def tearDownModule():
+    """Borra la carpeta temporal con la plantilla y los orígenes de las pruebas."""
     _quitar()
     shutil.rmtree(_carpeta, ignore_errors=True)
 
@@ -133,6 +134,7 @@ class BaseConOrigen:
     """Copia la plantilla a un archivo nuevo y deja registrada la conexión `ALIAS` para poblarlo y modificarlo."""
 
     def armar_origen(self, con_datos=True):
+        """Crea un SQLite de origen nuevo a partir de la plantilla (con los datos inventados de `poblar` si con_datos) y devuelve su ruta."""
         self.ruta = os.path.join(_carpeta, f'origen-{uuid.uuid4().hex}.sqlite3')
         shutil.copy(_plantilla, self.ruta)
         if con_datos:
@@ -155,6 +157,7 @@ class BaseConOrigen:
             cn.close()
 
     def correr(self, *argumentos):
+        """Corre el comando y devuelve (salida, errores, excepción CommandError o None) para poder verificar los mensajes."""
         salida, errores = io.StringIO(), io.StringIO()
         try:
             call_command('migrar_a_postgres', *argumentos, stdout=salida, stderr=errores)
@@ -276,6 +279,10 @@ class RevisionDelOrigenTests(BaseConOrigen, SimpleTestCase):
 # ====================================================================================================
 @SOLO_POSTGRES
 class CopiaAPostgresTests(BaseConOrigen, TestCase):
+    """Copia real SQLite → PostgreSQL: claves, campos, secuencias, controles previos, todo-o-nada y verificación.
+
+    Solo corre con PostgreSQL como base de la aplicación.
+    """
 
     def setUp(self):
         self.addCleanup(_quitar)
@@ -516,6 +523,7 @@ class CopiaAPostgresTests(BaseConOrigen, TestCase):
 
 @skipUnless(not EN_POSTGRES, 'Con SQLite como base de la aplicación el comando se niega a correr.')
 class ConSqliteComoDestinoTests(BaseConOrigen, TestCase):
+    """Con SQLite como base de la aplicación (la configuración por defecto) el comando tiene que negarse a correr."""
     def test_se_niega_a_copiar_si_la_base_no_es_postgres(self):
         self.armar_origen(con_datos=False)
         _salida, _errores, error = self.correr(self.ruta)
@@ -530,11 +538,13 @@ class CompatibilidadConPostgresTests(TestCase):
     """Cosas que SQLite toleraba o resolvía distinto y que tienen que dar el mismo resultado en las dos bases."""
 
     def persona(self, n, **extra):
+        """Crea un legajo de prueba con datos distintos según `n`."""
         datos = {'first_name': f'Nombre{n}', 'last_name': f'Apellido{n}', 'employee_leg': str(100 + n), 'dni': f'3011{n:04d}'}
         datos.update(extra)
         return rrhh.Employee.objects.create(**datos)
 
     def orden(self, orden):
+        """Apellidos en el orden en que el listado de legajos los muestra para ese criterio (`?orden=`)."""
         r = cliente(usuario('lector_' + orden)).get(reverse('employee_list'), {'orden': orden})
         return [e.last_name for e in r.context['page']]
 

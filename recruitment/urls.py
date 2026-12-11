@@ -1,3 +1,7 @@
+"""URL de Reclutamiento (se montan en /recruitment/): tablero, búsquedas, postulantes y portal público de postulación.
+
+Las del portal (portal/...) no exigen sesión; todas las demás exigen un rol (ver recruitment/permissions.py).
+"""
 from django.urls import path
 from . import views
 

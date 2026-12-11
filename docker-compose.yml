@@ -1,3 +1,6 @@
+# Servicio único: la aplicación Django con gunicorn (ver Dockerfile y entrypoint.sh).
+# La configuración sale del archivo .env (ver .env.example); la base puede ser SQLite en ./data o un PostgreSQL
+# externo indicado con DATABASE_URL.
 services:
   rrhh:
     build: .
@@ -5,6 +8,7 @@ services:
     container_name: portal-rrhh
     restart: unless-stopped
     env_file: .env
+    # DATA_DIR fija adentro del contenedor la carpeta de datos (la del volumen de más abajo).
     environment:
       DATA_DIR: /data
     ports:

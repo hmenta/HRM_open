@@ -1,3 +1,6 @@
+{# Ficha de un postulante. Viene de recruitment.views.candidate_detail (URL recruitment:candidate_detail). #}
+{# Variables: candidate, applications (postulaciones activas, cada una con next_options y note_blocks), cerradas (solo lectura), logs (historial de etapas), positions_open, agente_ia (hay lector de CV con IA) y nota_max (largo máximo de las notas). #}
+{# Los botones y formularios que modifican datos solo se muestran con rec_edita (rol Reclutador o Administrador); Eliminar, con rec_borra (permiso de borrado). Las vistas igual vuelven a controlar el permiso. #}
 {% extends "base.html" %}
 {% block title %}{{ candidate }}{% endblock %}
 {% block content %}
@@ -7,6 +10,7 @@
   <div class="row">
     {% if candidate.cv_file %}<a class="btn ghost" href="{% url 'recruitment:candidate_cv' candidate.pk %}">{% include "partials/icon.html" with name="file" %}Descargar CV</a>{% endif %}
     {% if rec_edita %}<a class="btn ghost" href="{% url 'recruitment:candidate_edit' candidate.pk %}">{% include "partials/icon.html" with name="edit" %}Editar</a>{% endif %}
+    {# Eliminar el postulante pide un permiso aparte del de reclutador. #}
     {% if rec_borra %}<a class="btn ghost" href="{% url 'recruitment:candidate_delete' candidate.pk %}">Eliminar</a>{% endif %}
   </div>
 </div>
@@ -46,6 +50,7 @@
     <div class="card">
       <h2>CV</h2>
       <p class="muted small">{% if candidate.cv_file %}Hay un CV cargado.{% else %}Todavía no hay CV cargado.{% endif %}</p>
+      {# "Leer CV con IA" solo aparece si el agente está habilitado y hay un CV; completa los campos vacíos. #}
       {% if agente_ia and candidate.cv_file %}
       <form method="post" action="{% url 'recruitment:candidate_parse_cv' candidate.pk %}" data-once>
         {% csrf_token %}
@@ -76,6 +81,7 @@
     {% endif %}
 
     <div class="card">
+      {# Cada postulación activa permite cambiar de etapa (solo a las etapas que permite el flujo, next_options), desafectar y llevar una nota por etapa. #}
       <h2>Postulaciones activas</h2>
       {% for app in applications %}
       <div class="card" style="margin-bottom:12px">
@@ -93,11 +99,13 @@
           <button type="submit" class="btn sm" style="margin-top:8px">Actualizar etapa</button>
         </form>
         <form method="post" action="{% url 'recruitment:application_delete' app.pk %}" style="margin-top:8px"
+              {# Pide confirmación en el navegador antes de enviar (desafectar conserva el historial). #}
               onsubmit="return confirm('¿Desafectar al candidato de esta búsqueda? El historial se conserva.');">
           {% csrf_token %}
           <button type="submit" class="btn ghost sm">Desafectar de esta búsqueda</button>
         </form>
         {% endif %}
+        {# Notas por etapa: abiertas si ya tienen texto. Quien solo consulta las ve como texto, sin formulario. #}
         {% for value, label, texto in app.note_blocks %}
         <details class="anio"{% if texto %} open{% endif %}>
           <summary>Nota · {{ label }}</summary>
@@ -116,6 +124,7 @@
       {% empty %}<p class="muted small">Sin búsqueda asignada actualmente.</p>{% endfor %}
     </div>
 
+    {# Postulaciones cerradas o finalizadas: no se operan, solo se listan con sus notas. #}
     {% if cerradas %}
     <div class="card">
       <h2>Postulaciones cerradas</h2>

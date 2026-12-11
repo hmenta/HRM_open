@@ -1,3 +1,4 @@
+{# Fila de un familiar del grupo familiar (la usa employee_form.html y la copia familia.js). Parámetro: f (formulario del formset). El campo DELETE, si existe, es la casilla "Quitar este familiar". #}
 {% for h in f.hidden_fields %}{{ h }}{% endfor %}
 {% if f.non_field_errors %}<div class="errs" role="alert" style="color:var(--err)">{{ f.non_field_errors|join:" " }}</div>{% endif %}
 <div class="form-grid">

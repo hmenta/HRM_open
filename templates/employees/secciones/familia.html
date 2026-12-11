@@ -1,3 +1,4 @@
+{# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html (variable plantilla) y su contexto lo arma _sec_familia. Variables: employee, familiares (cada uno con edad). #}
 <div class="card">
   <div class="row between">
     <h2 style="margin:0">Grupo familiar</h2>
@@ -6,6 +7,7 @@
   {% if familiares %}
   <div class="table-wrap">
     <table>
+      {# La columna "A cargo en la prepaga" es un dato reservado: solo se muestra con employees.view_sensitive (encabezado y celdas). #}
       <thead><tr><th>Parentesco</th><th>Apellido y nombre</th><th>Nacimiento</th><th>Documento</th><th>Vive</th><th>ANSES</th>{% if perms.employees.view_sensitive %}<th>A cargo en la prepaga</th>{% endif %}</tr></thead>
       <tbody>
       {% for f in familiares %}

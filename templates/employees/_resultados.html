@@ -1,3 +1,5 @@
+{# Tabla de resultados del listado de legajos. La incluye employee_list.html y también la devuelve sola employee_list_view cuando el pedido trae parcial=1 (buscador en vivo). #}
+{# Variables: page, query, estado, sin_p. Cada legajo trae legajos_anteriores (números que tuvo en ingresos anteriores y coinciden con la búsqueda). #}
 <div class="card flush sp">
   <div class="table-wrap">
     <table>
@@ -21,6 +23,7 @@
             {% if emp.is_active %}<span class="badge ok">Activo</span>
             {% else %}<span class="badge err">Baja</span>{% if emp.termination_reason_rel %}<small>{{ emp.termination_reason_rel }}</small>{% endif %}{% endif %}
           </td>
+          {# Ver y Editar: el texto "bl" se oculta en pantallas angostas (queda solo el ícono; ver CSS). #}
           <td class="r nowrap">
             <a class="btn ghost sm" href="{% url 'employee_detail' emp.pk %}" title="Ver legajo" aria-label="Ver legajo de {{ emp.last_name }}, {{ emp.first_name }}">{% include "partials/icon.html" with name="eye" %}<span class="bl">Ver</span></a>
             <a class="btn ghost sm" href="{% url 'employee_update' emp.pk %}" title="Editar legajo" aria-label="Editar legajo de {{ emp.last_name }}, {{ emp.first_name }}">{% include "partials/icon.html" with name="edit" %}<span class="bl">Editar</span></a>
@@ -32,6 +35,7 @@
       </tbody>
     </table>
   </div>
+  {# data-total: pantallas.js lee este contador para anunciar la cantidad de resultados. #}
   {% if page.paginator.count %}<div class="count" data-total>{{ page.paginator.count }} legajo{{ page.paginator.count|pluralize }}</div>{% endif %}
   {% include "partials/pager.html" %}
 </div>

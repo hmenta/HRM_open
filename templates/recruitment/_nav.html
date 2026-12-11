@@ -1,3 +1,4 @@
+{# Pestañas de Reclutamiento (Tablero, Búsquedas, Postulantes y Portal de empleo). Parámetro: seccion (tablero, busquedas o postulantes), que marca la activa. portal_habilitado lo agrega recruitment.context_processors.recruitment_roles. #}
 <div class="chips row sp" style="gap:8px;margin-bottom:18px">
   <a class="chip{% if seccion == 'tablero' %} on{% endif %}" href="{% url 'recruitment:kanban_board' %}">Tablero</a>
   <a class="chip{% if seccion == 'busquedas' %} on{% endif %}" href="{% url 'recruitment:position_list' %}">Búsquedas</a>

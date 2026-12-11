@@ -43,6 +43,7 @@ def palabras_de_busqueda(texto):
 
 
 class SinTildes(Transform):
+    """Transformación `__sin_tildes`: aplica la función SQL SIN_TILDES a la columna antes de comparar."""
     lookup_name = 'sin_tildes'
     function = 'SIN_TILDES'
 

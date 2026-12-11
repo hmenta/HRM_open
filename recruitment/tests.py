@@ -23,6 +23,7 @@ def tearDownModule():
 
 
 def usuario(nombre, *permisos, superusuario=False):
+    """Crea un usuario con los permisos de `recruitment` indicados (por codename)."""
     u = User.objects.create_user(nombre, password=CLAVE, is_superuser=superusuario)
     for p in permisos:
         u.user_permissions.add(Permission.objects.get(content_type__app_label="recruitment", codename=p))
@@ -31,6 +32,7 @@ def usuario(nombre, *permisos, superusuario=False):
 
 @override_settings(MEDIA_ROOT=MEDIA)
 class Base(TestCase):
+    """Escenario común: usuarios por rol (consulta, reclutador, administrador y sin permisos), una búsqueda, un postulante con CV y su postulación."""
     def setUp(self):
         self.consulta = usuario("consulta", "view_candidate")
         self.reclutador = usuario("reclutador", "view_candidate", "add_candidate")
@@ -47,6 +49,7 @@ class Base(TestCase):
 
 
 class PermisosTests(Base):
+    """Quién puede ver y quién puede modificar, según el rol."""
     def test_sin_sesion_redirige_al_login(self):
         for nombre in ("kanban_board", "position_list", "candidate_list"):
             r = self.client.get(reverse(f"recruitment:{nombre}"))
@@ -94,6 +97,7 @@ class PermisosTests(Base):
 
 
 class TableroTests(Base):
+    """Tablero kanban y movimiento de postulaciones entre etapas."""
     def test_mover_en_el_tablero_registra_historial(self):
         self.entrar(self.reclutador)
         r = self.client.post(reverse("recruitment:update_stage_ajax", args=[self.app.pk]), {"new_stage": "entrevista_1"})
@@ -133,6 +137,7 @@ class TableroTests(Base):
 
 
 class PostulantesTests(Base):
+    """Listado, búsqueda y CV de postulantes."""
     def test_busqueda_por_texto_del_cv(self):
         self.cand.cv_text = "experiencia en soldadura smd"
         self.cand.save()
@@ -165,6 +170,7 @@ class PostulantesTests(Base):
 
 
 class PortalPublicoTests(Base):
+    """Portal público de postulación (sin sesión) en su funcionamiento básico."""
     def datos(self, **extra):
         d = {"first_name": "Carla", "last_name": "Portal", "email": "Carla@Example.com", "phone": "11 5555",
              "consent": "on", "cv_file": SimpleUploadedFile("cv.pdf", PDF)}
@@ -198,6 +204,7 @@ class PortalPublicoTests(Base):
 
 
 class MediaTests(Base):
+    """Los archivos de CV bajo /media/ solo se entregan a quien tiene acceso a Reclutamiento."""
     def test_los_cv_en_media_exigen_acceso_a_reclutamiento(self):
         url = reverse("media", args=[self.cand.cv_file.name])
         self.entrar(self.otro)
@@ -207,6 +214,7 @@ class MediaTests(Base):
 
 
 class RegresionesTests(Base):
+    """Errores ya corregidos, para que no vuelvan (primera tanda)."""
     def test_el_portal_no_reemplaza_el_cv_de_un_perfil_existente(self):
         antes = self.cand.cv_file.name
         self.client.post(reverse("recruitment:portal_apply"), {
@@ -248,6 +256,7 @@ class RegresionesTests(Base):
 
 
 class RegresionesTests2(Base):
+    """Errores ya corregidos, para que no vuelvan (segunda tanda)."""
     def test_el_portal_no_toca_un_perfil_existente_sin_cv(self):
         sin_cv = Candidate.objects.create(first_name="Sin", last_name="Cv", email="sincv@example.com")
         self.client.post(reverse("recruitment:portal_apply"), {
@@ -293,6 +302,7 @@ class RegresionesTests2(Base):
         self.assertEqual(r.status_code, 302)
 
     def test_tope_de_envios_por_ip_en_el_portal(self):
+        """Pasado el máximo de envíos por hora desde una misma IP, el portal deja de guardar."""
         from django.core.cache import cache
         cache.clear()
         for i in range(6):
@@ -321,6 +331,7 @@ def hoy():
 
 
 class FechasVacantesTests(Base):
+    """Fechas de vigencia y vacantes de las búsquedas."""
     def datos(self, **extra):
         d = {"title": "Búsqueda", "status": "abierta", "vacancies": "2"}
         d.update(extra)
@@ -358,12 +369,14 @@ class FechasVacantesTests(Base):
         self.assertNotContains(self.client.get(reverse("recruitment:position_detail", args=[self.puesto.pk])), "se cubrió el cupo")
 
     def test_la_migracion_existe_sobre_la_nuestra(self):
+        """Chequea que la migración 0004 exista y dependa de la 0003."""
         from importlib import import_module
         m = import_module("recruitment.migrations.0004_fechas_vacantes_notas").Migration
         self.assertIn(("recruitment", "0003_etapas_anteriores"), m.dependencies)
 
 
 class NotasPorEtapaTests(Base):
+    """Notas de texto por etapa de cada postulación."""
     def url(self):
         return reverse("recruitment:application_stage_note", args=[self.app.pk])
 
@@ -415,6 +428,7 @@ class NotasPorEtapaTests(Base):
 
 
 class ListadoBusquedasTests(Base):
+    """Listado de búsquedas: filtros, orden, paginación y cantidad fija de consultas."""
     def setUp(self):
         super().setUp()
         self.b = Position.objects.create(title="Administrativo contable", client="Finanzas", status="pausada",
@@ -457,6 +471,7 @@ class ListadoBusquedasTests(Base):
         self.assertEqual(len(self.lista(p=2).context["positions"]), 8)
 
     def test_sin_n_mas_1(self):
+        """La cantidad de consultas no crece con la cantidad de búsquedas (sin consultas por fila)."""
         for i in range(10):
             Position.objects.create(title=f"Extra {i}")
         from django.db import connection
@@ -476,6 +491,7 @@ class ListadoBusquedasTests(Base):
 
 
 class EliminarYReemplazarCvTests(Base):
+    """Eliminar postulantes y reemplazar CV: permisos y borrado de archivos recién al confirmar la transacción."""
     def url_borrar(self):
         return reverse("recruitment:candidate_delete", args=[self.cand.pk])
 
@@ -572,6 +588,7 @@ class EliminarYReemplazarCvTests(Base):
 
 
 class PortalMejoradoTests(Base):
+    """Portal público: apagado, campo trampa, solo búsquedas vigentes y sin llamar a la IA."""
     def datos(self, **extra):
         d = {"first_name": "Carla", "last_name": "Portal", "email": "carla@example.com",
              "consent": "on", "cv_file": SimpleUploadedFile("cv.pdf", PDF)}
@@ -597,6 +614,7 @@ class PortalMejoradoTests(Base):
         self.assertEqual(self.client.get(reverse("recruitment:portal_apply")).status_code, 200)
 
     def test_honeypot_lleno_se_descarta_en_silencio(self):
+        """Un bot que llena el campo trampa ve la página de gracias, pero no se guarda nada."""
         r = self.client.post(reverse("recruitment:portal_apply"), self.datos(**{HONEYPOT: "http://spam"}), follow=True)
         self.assertContains(r, "Recibimos tu CV")
         self.assertFalse(Candidate.objects.filter(email="carla@example.com").exists())
@@ -739,6 +757,7 @@ class TextoLibreEnPostgresTests(Base):
         self.assertEqual(StageLog.objects.get(application=self.app).comment, "ab")
 
     def test_si_falla_el_historial_la_etapa_no_se_mueve(self):
+        """Si no se puede escribir el historial, la transacción se revierte y la etapa queda como estaba."""
         from unittest import mock
         self.entrar(self.reclutador)
         with mock.patch.object(StageLog.objects, "create", side_effect=RuntimeError("falla")):

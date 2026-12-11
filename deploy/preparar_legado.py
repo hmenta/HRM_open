@@ -12,6 +12,9 @@
 - Se puede volver a correr: no rehace los PDF que ya están (salvo --rehacer).
 
 Necesita img2pdf y Pillow (solo en la PC: `pip install img2pdf`; no hace falta en el contenedor).
+
+Flujo: exportar_legado.py → este script → `manage.py importar_sistema_anterior --convertidos`. Los TIFF se pasan a PDF
+porque los navegadores no los muestran; el importador reemplaza cada TIFF por su PDF si figura en conversiones.json.
 """
 import argparse
 import json
@@ -22,6 +25,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
+# Cuenta las páginas de un PDF generado por img2pdf (cada página tiene /Type /Page; /Pages no cuenta por el lookahead).
 _PAGINA = re.compile(rb'/Type\s*/Page(?![a-z])')
 
 
@@ -32,6 +36,7 @@ def convertir(origen, destino, rehacer=False):
 
     origen, destino = Path(origen), Path(destino)
     tam_tif = origen.stat().st_size
+    # Si el PDF ya está y es más nuevo que el TIFF, no se rehace (permite retomar una corrida interrumpida).
     if not rehacer and destino.is_file() and destino.stat().st_size > 0 and destino.stat().st_mtime >= origen.stat().st_mtime:
         return 'ya_estaba', None, tam_tif, destino.stat().st_size, None
     try:
@@ -39,10 +44,12 @@ def convertir(origen, destino, rehacer=False):
             paginas = getattr(im, 'n_frames', 1)
         with open(origen, 'rb') as f:
             pdf = img2pdf.convert(f.read())
+        # Verificación: el PDF tiene que tener tantas páginas como cuadros el TIFF; si no, se descarta.
         encontradas = len(_PAGINA.findall(pdf))
         if encontradas != paginas:
             raise ValueError(f'el PDF tiene {encontradas} páginas y el TIFF {paginas}')
         destino.parent.mkdir(parents=True, exist_ok=True)
+        # Se escribe a un .tmp y se renombra: un corte a mitad de camino no deja un PDF a medias.
         temporal = destino.with_name(destino.name + '.tmp')
         with open(temporal, 'wb') as f:
             f.write(pdf)
@@ -53,6 +60,7 @@ def convertir(origen, destino, rehacer=False):
 
 
 def main(argv=None):
+    """Recorre los TIFF de la exportación, los convierte (en paralelo) y deja los JSON con el resultado."""
     p = argparse.ArgumentParser(description='Pasa a PDF (sin pérdida) los TIFF de la exportación del RRHH anterior.')
     p.add_argument('legado', help='Carpeta de la exportación (la que tiene legado.sqlite3 y archivos/).')
     p.add_argument('--salida', help='Carpeta de los PDF (por defecto: <legado>/../convertidos).')
@@ -72,6 +80,7 @@ def main(argv=None):
         sys.exit('La carpeta de salida no puede estar dentro de la exportación (no se modifica).')
     salida.mkdir(parents=True, exist_ok=True)
 
+    # Los TIFF se buscan por extensión en archivos/ (el exportador ya les puso la extensión según su contenido).
     tifs = sorted(q for q in archivos.rglob('*') if q.is_file() and q.suffix.lower() in ('.tif', '.tiff'))
     print(f'{len(tifs)} TIFF en {archivos}  →  {salida}  ({a.procesos} procesos)', flush=True)
     t0 = time.time()
@@ -96,6 +105,7 @@ def main(argv=None):
             for fut in as_completed(trabajos):
                 yield (*trabajos[fut], fut.result())
 
+    # Se juntan los resultados a medida que llegan: el mapa conversiones.json solo incluye los que quedaron bien.
     for i, (rel, rel_pdf, res) in enumerate(resultados(), 1):
         estado, pags, b_tif, b_pdf, error = res
         cuenta[estado] += 1

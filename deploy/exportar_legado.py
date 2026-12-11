@@ -18,6 +18,13 @@ Salida (la lee `manage.py importar_sistema_anterior`):
   manifiesto.json  origen, fecha, filas y bytes por tabla (verificadas contra el origen).
 No se exportan claves: ar_acceso.usuarios.usu_password y ar_acceso.adconfig.ad_servicepassword quedan vacías.
 Necesita pyodbc y el driver ODBC «SQL Server» de Windows (solo en la PC). La carpeta de salida se rehace entera.
+
+Flujo completo de la migración: exportar (este script, en la PC) → convertir (`preparar_legado.py`, TIFF a PDF) →
+importar (`manage.py importar_sistema_anterior`, dentro del servidor). Este paso no escribe nada en el origen: la conexión es
+de solo lectura y todo lo que genera queda en la carpeta de salida.
+
+Cada archivo guardado en la base se escribe una sola vez, nombrado por el SHA-256 de su contenido (si dos filas tienen el
+mismo archivo, comparten el mismo path). El tipo se detecta por los primeros bytes («firma mágica»), no por una extensión.
 """
 import argparse
 import configparser
@@ -33,14 +40,21 @@ import sys
 import time
 import uuid
 
+# Tipos de columna de SQL Server que guardan archivos (se exportan aparte, como archivo + tamaño + tipo).
 BINARIOS = {'varbinary', 'binary', 'image'}
+# (base, tabla, columna) que nunca se exportan: se vuelven NULL en el SELECT, así la clave ni sale del servidor.
 SECRETOS = {('ar_acceso', 'usuarios', 'usu_password'), ('ar_acceso', 'adconfig', 'ad_servicepassword')}
+# Firmas (primeros bytes) de los formatos que nos interesan, para ponerle extensión al archivo.
 MAGIA = [(b'%PDF', 'pdf'), (b'\xff\xd8\xff', 'jpg'), (b'II*\x00', 'tif'), (b'MM\x00*', 'tif'), (b'\x89PNG', 'png'),
          (b'GIF8', 'gif'), (b'BM', 'bmp'), (b'\xd0\xcf\x11\xe0', 'ole'), (b'PK\x03\x04', 'zip'), (b'7z\xbc\xaf', '7z'),
          (b'Rar!', 'rar'), (b'{\\rtf', 'rtf')]
 
 
 def tipo_de(datos):
+    """Devuelve la extensión (sin punto) que corresponde a los bytes de un archivo, o 'bin' si no se reconoce.
+
+    zip y ole son contenedores: miramos adentro para distinguir docx/xlsx y doc/xls (heurística sobre el principio del archivo).
+    """
     for firma, ext in MAGIA:
         if datos.startswith(firma):
             if ext == 'zip':           # docx / xlsx van como zip: mirar el contenido
@@ -58,6 +72,7 @@ def tipo_de(datos):
 
 
 def valor(v):
+    """Pasa un valor leído por pyodbc a algo que SQLite y el CSV aceptan (fechas a ISO, Decimal y UUID a texto)."""
     if v is None or isinstance(v, (int, float, str)):
         return v
     if isinstance(v, bool):
@@ -72,15 +87,21 @@ def valor(v):
 
 
 def conectar(cfg, base):
+    """Abre la conexión de solo lectura a una base del servidor. `cfg` es la sección [sql04] del .ini.
+
+    pyodbc se importa acá adentro para que el resto del módulo se pueda importar (y probar) sin el driver.
+    """
     import pyodbc
     cs = (f"DRIVER={{SQL Server}};SERVER={cfg['server']};DATABASE={base};UID={cfg['user']};PWD={{{cfg['password']}}};"
           'APP=exportacion-rrhh')
     cn = pyodbc.connect(cs, timeout=20, readonly=True)
+    # timeout de cada consulta (no de la conexión): las tablas con archivos tardan.
     cn.timeout = 900
     return cn
 
 
 def main(argv=None):
+    """Exporta todas las tablas de las bases indicadas. Devuelve 1 si alguna tabla no cuadra con el origen, 0 si todo bien."""
     p = argparse.ArgumentParser(description='Exporta el RRHH anterior (solo lectura).')
     p.add_argument('salida', help='Carpeta donde dejar la exportación (se rehace).')
     p.add_argument('--credenciales', required=True, help='Archivo .ini con la sección [sql04] (fuera del proyecto).')
@@ -91,6 +112,7 @@ def main(argv=None):
     cfg = ini['sql04']
     bases = [b.strip() for b in cfg.get('bases', 'ar_acceso,bd_RRHH,bd_SyeGral').split(',') if b.strip()]
 
+    # La carpeta de salida se rehace entera: si existe se borra, así no quedan restos de una exportación anterior.
     destino = os.path.abspath(a.salida)
     if os.path.exists(destino):
         shutil.rmtree(destino)
@@ -104,16 +126,20 @@ def main(argv=None):
         cur = cn.cursor()
         cur.execute("select t.name from sys.tables t where t.is_ms_shipped = 0 and t.name <> 'sysdiagrams' order by t.name")
         tablas = [r[0] for r in cur.fetchall()]
+        # Una tabla del origen = una tabla en legado.sqlite3 (<base>__<tabla>) + un CSV.
         for nombre in tablas:
             cur.execute("""select c.name, ty.name from sys.columns c join sys.types ty on ty.user_type_id = c.user_type_id
                            where c.object_id = object_id(?) order by c.column_id""", f'dbo.{nombre}')
             cols = cur.fetchall()
+            # Las columnas binarias se reemplazan por tres: ruta del archivo, tamaño y tipo.
             binarias = [c for c, t in cols if t in BINARIOS]
             salida = []
             for c, _t in cols:
                 salida += [c + '__archivo', c + '__bytes', c + '__tipo'] if c in binarias else [c]
             tabla_lite = f'{base}__{nombre}'
             lite.execute(f'create table "{tabla_lite}" ({", ".join(chr(34) + s + chr(34) for s in salida)})')
+            # Los secretos salen como NULL desde el servidor. Se pide también datalength() de cada binaria para verificar
+            # luego que se leyeron todos los bytes.
             selects = [f'cast(null as varchar(1)) as [{c}]' if (base, nombre, c) in SECRETOS else f'[{c}]' for c, _t in cols]
             selects += [f'datalength([{b}]) as [__largo_{b}]' for b in binarias]
             cur.execute(f"select {', '.join(selects)} from [{nombre}]")
@@ -123,6 +149,7 @@ def main(argv=None):
                 w = csv.writer(f_csv, delimiter=';')
                 w.writerow(salida)
                 while True:
+                    # De a pocos registros: las filas con archivos pueden pesar mucho y no queremos todo en memoria.
                     lote = cur.fetchmany(25)
                     if not lote:
                         break
@@ -139,11 +166,13 @@ def main(argv=None):
                                 continue
                             datos = bytes(v)
                             esperado = reg[f'__largo_{c}']
+                            # Control de integridad: si los bytes leídos no coinciden con el largo que informa la base, se corta todo.
                             if esperado is not None and len(datos) != esperado:
                                 sys.exit(f'{base}.{nombre}.{c}: se leyeron {len(datos)} bytes y la base dice {esperado}')
                             if not datos:
                                 out += [None, 0, 'vacio']
                                 continue
+                            # El archivo se guarda por contenido (sha256): no se duplica si aparece en varias filas.
                             sha = hashlib.sha256(datos).hexdigest()
                             ext = tipo_de(datos)
                             rel = f'archivos/{base}/{nombre}/{sha[:2]}/{sha}.{ext}'
@@ -159,6 +188,7 @@ def main(argv=None):
                         w.writerow(['' if x is None else x for x in out])
                         n_filas += 1
             lite.commit()
+            # Verificación final de la tabla: filas exportadas vs. filas que tiene el origen ahora.
             cur.execute(f'select count(*) from [{nombre}]')
             en_origen = cur.fetchone()[0]
             manifiesto['tablas'][tabla_lite] = {'filas': n_filas, 'archivos': n_arch, 'bytes': n_bytes, 'filas_origen': en_origen}

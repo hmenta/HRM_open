@@ -1,4 +1,4 @@
-{% load static %}<!doctype html>
+{# Base del portal de empleo, la parte pública de Reclutamiento (se ve sin iniciar sesión). Extienden esta plantilla portal/apply.html y portal/thanks.html. #}{% load static %}<!doctype html>
 <html lang="es">
 <head>
   <meta charset="utf-8">
@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="{% static 'rrhh/css/rrhh.css' %}">
   <link rel="stylesheet" href="{% static 'rrhh/css/pantallas.css' %}">
   <link rel="stylesheet" href="{% static 'rrhh/css/tema.css' %}">
+  {# Estilos propios del portal (encabezado, ancho del contenido y la clase .hp). Cargan sobre los del sistema. .hp manda fuera de la pantalla el campo trampa del formulario (honeypot): lo ven los bots, no las personas. #}
   <style>
     .portal-head{display:flex;align-items:center;gap:14px;padding:18px 24px}
     .portal-head img{height:38px;width:auto}
@@ -23,6 +24,7 @@
 <header class="portal-head">
   <img src="{% static 'rrhh/img/logo.png' %}" alt="Cronon">
 </header>
+{# Sin menú ni scripts: el portal es una sola página con formulario. #}
 <main id="main" class="portal-wrap">
   {% block content %}{% endblock %}
 </main>

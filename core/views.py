@@ -1,3 +1,4 @@
+"""Vistas de reportes de RRHH: pantalla /reportes/ y descarga en Excel. Requieren el permiso `core.view_reports`."""
 import logging
 from urllib.parse import urlencode
 
@@ -15,6 +16,10 @@ PERMISO_REPORTES = 'core.view_reports'
 
 
 def _datos(request):
+    """Chequea el permiso y calcula los reportes del período pedido. Devuelve (desde, hasta, avisos, datos).
+
+    Sin el permiso se responde 403 (PermissionDenied). El período sale de ?desde= y ?hasta= (ver core.reportes.leer_periodo).
+    """
     if not request.user.has_perm(PERMISO_REPORTES):        # el superusuario siempre lo tiene
         raise PermissionDenied
     desde, hasta, avisos = reportes.leer_periodo(request.GET, timezone.localdate())
@@ -23,6 +28,7 @@ def _datos(request):
 
 @login_required
 def reportes_view(request):
+    """Pantalla de reportes. `consulta` es el período ya normalizado, para armar el enlace de descarga a Excel."""
     desde, hasta, avisos, datos = _datos(request)
     return render(request, 'reports/reportes.html', {
         'r': datos, 'avisos': avisos, 'desde': f'{desde:%Y-%m-%d}', 'hasta': f'{hasta:%Y-%m-%d}',
@@ -32,6 +38,7 @@ def reportes_view(request):
 
 @login_required
 def reportes_excel_view(request):
+    """Descarga los mismos reportes como .xlsx y deja en el log quién lo pidió y para qué período."""
     desde, hasta, avisos, datos = _datos(request)
     contenido = armar_excel(datos, usuario=request.user.get_username())
     log.info('Reportes a Excel por %s (%s a %s)', request.user.get_username(), desde, hasta)

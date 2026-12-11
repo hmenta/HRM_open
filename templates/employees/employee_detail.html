@@ -1,3 +1,5 @@
+{# Ficha de un legajo. Viene de employees.views.employee_detail_view (URLs employee_detail y employee_section). #}
+{# Variables: employee, menu (secciones con url, etiqueta, icono, n y activa), seccion y plantilla (la sección que se incluye abajo). Cada sección es una pantalla aparte para que cargue rápido. #}
 {% extends "base.html" %}
 {% block title %}{{ employee.last_name }}, {{ employee.first_name }}{% endblock %}
 {% block content %}
@@ -25,12 +27,14 @@
 </div>
 
 <div class="ficha-cols">
+  {# Índice de secciones. "n" es la cantidad de filas de cada una. Recibos y Datos reservados solo están en el menú para quien tiene el permiso (la vista arma la lista). En el celular se vuelve una fila que se desplaza (pantallas.js deja a la vista la activa). #}
   <nav class="sidenav" aria-label="Secciones del legajo">
     {% for s in menu %}
     <a href="{{ s.url }}"{% if s.activa %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name=s.icono %}<span>{{ s.etiqueta }}</span>{% if s.n %}<i class="n">{{ s.n }}</i>{% endif %}</a>
     {% endfor %}
   </nav>
   <div class="ficha-main">
+    {# Se incluye templates/employees/secciones/<seccion>.html con el contexto de esa sección. #}
     {% include plantilla %}
   </div>
 </div>

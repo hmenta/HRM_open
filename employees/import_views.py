@@ -1,4 +1,23 @@
-"""Pantallas de «Importar datos»: subir CSV -> asignar columnas -> revisar -> importar -> resultado."""
+"""Pantallas de «Importar datos»: subir CSV o Excel -> asignar columnas -> revisar -> importar -> resultado.
+
+Cada paso es una vista y todos giran en torno a un `ImportJob` (el trabajo de importación), que guarda el archivo ya
+convertido a texto, las columnas elegidas, las opciones y el estado:
+
+  * `uploaded`  : subido y en revisión (todavía no se escribió nada en los legajos);
+  * `applied`   : ya importado (queda el resumen; el texto del archivo se descarta);
+  * `cancelled` : descartado.
+
+Recorrido:
+  1. `importar_inicio`    elige el tipo de datos (legajos, ausencias, novedades) y sube el archivo.
+  2. `importar_subir`     valida el archivo, lo lee (`importer.leer_archivo`) y crea el `ImportJob`.
+  3. `importar_columnas`  la persona asigna qué columna va a cada campo y marca las opciones.
+  4. `importar_revisar`   simulación: muestra qué pasaría con cada fila sin guardar nada.
+  5. `importar_aplicar`   importa de verdad.
+  6. `importar_resultado` resumen y descarga de las filas con errores (`importar_errores_csv`).
+
+La lógica de lectura, validación y guardado está en `importer.py`; acá solo se arma la pantalla.
+Para usar cualquiera de estas vistas hace falta el permiso `employees.add_employee`.
+"""
 import logging
 import os
 
@@ -20,9 +39,12 @@ TIPO_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 # Quien tiene permiso para dar de alta legajos puede importar (el superusuario siempre).
 def _puede_importar(vista):
+    """Decorador de todas las vistas: exige sesión iniciada y el permiso `employees.add_employee` (sin él, 403)."""
     return login_required(permission_required('employees.add_employee', raise_exception=True)(vista))
 
 
+# Opciones que se ofrecen en el paso de columnas, por tipo de importación. Cada una es
+# (clave, título, explicación, valor inicial). Las claves las lee `importer.planear_*` / `importer.aplicar`.
 OPCIONES = {
     'employees': [
         ('actualizar', 'Actualizar los legajos que ya existen', 'Si la persona ya está cargada (mismo legajo, DNI, CUIL o correo), '
@@ -55,6 +77,7 @@ OPCIONES = {
          'Por defecto se importan las filas correctas y se te devuelve un archivo con las que hay que corregir.', False),
     ],
 }
+# Nombre de cada tipo para los textos de las pantallas.
 NOMBRES_TIPO = {'employees': 'legajos', 'absences': 'certificados de ausencia', 'novelties': 'novedades'}
 ESTADOS = [  # (clave, texto, clase de color)
     ('nuevo', 'Nuevos', 'ok'), ('actualiza', 'Se actualizan', 'info'), ('igual', 'Sin cambios', 'mut'),
@@ -63,15 +86,18 @@ ESTADOS = [  # (clave, texto, clase de color)
 
 
 def _opciones_iniciales(kind):
+    """{clave: valor} con las opciones tal como vienen predefinidas para ese tipo."""
     return {clave: valor for clave, _t, _a, valor in OPCIONES[kind]}
 
 
 def _trabajo(pk):
+    """El `ImportJob` pedido, o 404."""
     return get_object_or_404(ImportJob, pk=pk)
 
 
 def _en_revision(request, job):
-    """Devuelve una redirección si la importación ya no se puede editar; None si sigue en revisión."""
+    """Devuelve una redirección si la importación ya no se puede editar; None si sigue en revisión.
+    Las vistas de los pasos 3 y 4 la llaman al principio: si ya se importó va al resultado, y si se canceló, al inicio."""
     if job.status == 'applied':
         return redirect('import_result', pk=job.pk)
     if job.status == 'cancelled':
@@ -83,6 +109,7 @@ def _en_revision(request, job):
 # ------------------------------------------------------------------ inicio
 @_puede_importar
 def importar_inicio(request):
+    """Pantalla de inicio: subir un archivo y ver las últimas importaciones."""
     tipo = request.GET.get('tipo', '')          # «Importar desde Excel» de Novedades llega con ?tipo=novelties
     return render(request, 'import/home.html', {
         'trabajos': ImportJob.objects.select_related('created_by')[:15],
@@ -93,6 +120,7 @@ def importar_inicio(request):
 
 @_puede_importar
 def importar_plantilla(request, kind):
+    """Descarga la plantilla vacía de un tipo (CSV, o Excel si es de novedades y se pide `?formato=xlsx`)."""
     if kind not in importer.TIPOS:
         return redirect('import_home')
     if kind == 'novelties' and request.GET.get('formato') == 'xlsx':
@@ -108,6 +136,8 @@ def importar_plantilla(request, kind):
 @_puede_importar
 @require_POST
 def importar_subir(request):
+    """Recibe el archivo (POST), lo valida (tipo, extensión, tamaño, contenido) y crea el `ImportJob` con las columnas
+    sugeridas. Cualquier problema vuelve al inicio con un mensaje; si todo está bien sigue a la asignación de columnas."""
     kind = request.POST.get('kind', '')
     archivo = request.FILES.get('archivo')
     if kind not in importer.TIPOS:
@@ -126,6 +156,7 @@ def importar_subir(request):
     if archivo.size > settings.IMPORT_MAX_MB * 1024 * 1024:
         messages.error(request, f'El archivo pesa más de {settings.IMPORT_MAX_MB} MB. Dividilo en varios.')
         return redirect('import_home')
+    # `leer_archivo` convierte el Excel a texto CSV: de acá en adelante el archivo original no se vuelve a usar.
     try:
         texto, lectura = importer.leer_archivo(archivo.read(), settings.IMPORT_MAX_FILAS)
     except importer.ErrorArchivo as e:
@@ -146,6 +177,8 @@ def importar_subir(request):
 # ------------------------------------------------------------------ asignar columnas
 @_puede_importar
 def importar_columnas(request, pk):
+    """Paso 3: asignar a cada campo la columna del archivo y elegir las opciones. Con GET muestra la asignación sugerida
+    (o la ya guardada) y unas filas de muestra; con POST la valida, la guarda y sigue a la revisión."""
     job = _trabajo(pk)
     if (r := _en_revision(request, job)):
         return r
@@ -153,6 +186,7 @@ def importar_columnas(request, pk):
     mapeo, opciones = dict(job.mapping), dict(job.options)
 
     if request.method == 'POST':
+        # Una opción tildada llega como «1»; las que no llegan quedan en falso.
         mapeo = {}
         for c in campos:
             elegido = request.POST.get(f'col_{c.clave}', '')
@@ -168,6 +202,7 @@ def importar_columnas(request, pk):
             job.save(update_fields=['mapping', 'options'])
             return redirect('import_review', pk=job.pk)
 
+    # Las primeras filas sirven de muestra para que se entienda qué trae cada columna (el tope enorme es para no cortar el archivo).
     _headers, filas = importer.leer_csv(job.content, job.delimiter, 10 ** 9)
     muestras = {h: [f[1][i] for f in filas[:3] if i < len(f[1]) and f[1][i]] for i, h in enumerate(job.headers)}
     return render(request, 'import/columns.html', {
@@ -182,6 +217,8 @@ def importar_columnas(request, pk):
 # ------------------------------------------------------------------ revisar (simulación)
 @_puede_importar
 def importar_revisar(request, pk):
+    """Paso 4: simulación. Calcula el plan (`importer.planear`) y lo muestra paginado, con filtro por estado (`?estado=`).
+    No escribe nada en la base. Si la asignación de columnas quedó incompleta, vuelve al paso anterior."""
     job = _trabajo(pk)
     if (r := _en_revision(request, job)):
         return r
@@ -207,6 +244,8 @@ def importar_revisar(request, pk):
 
 # ------------------------------------------------------------------ aplicar
 def _resumen(plan, creados, abortado):
+    """Resumen de lo importado, guardado en `ImportJob.summary` para la pantalla de resultado. Las filas con error se
+    recortan a 2000 para no inflar la base."""
     errores = importer.filas_con_error(plan)
     return {
         'conteo': plan.conteo(), 'catalogos_creados': creados, 'abortado': abortado,
@@ -218,6 +257,10 @@ def _resumen(plan, creados, abortado):
 @_puede_importar
 @require_POST
 def importar_aplicar(request, pk):
+    """Paso 5: importa de verdad (solo POST). Todo ocurre en una transacción. Primero se «reserva» el trabajo pasándolo
+    a `applied` con un UPDATE condicional: si llegan dos clics a la vez, el segundo no encuentra el estado `uploaded`
+    y solo redirige al resultado. Si `importer.aplicar` aborta (hay errores y se pidió no importar nada) el trabajo
+    vuelve a `uploaded` y se regresa a la revisión; si no, se guarda el resumen y se descarta el texto del archivo."""
     job = _trabajo(pk)
     if (r := _en_revision(request, job)):
         return r
@@ -243,6 +286,7 @@ def importar_aplicar(request, pk):
 
 @_puede_importar
 def importar_resultado(request, pk):
+    """Paso 6: resultado de una importación ya aplicada (conteos, catálogos creados y primeras filas con error)."""
     job = _trabajo(pk)
     if job.status == 'uploaded':
         return redirect('import_review', pk=job.pk)
@@ -257,7 +301,8 @@ def importar_resultado(request, pk):
 
 @_puede_importar
 def importar_errores_csv(request, pk):
-    """Descarga las filas con errores (con sus columnas originales y el motivo) para corregirlas y volver a subirlas."""
+    """Descarga las filas con errores (con sus columnas originales y el motivo) para corregirlas y volver a subirlas.
+    Antes de importar se recalculan desde el archivo; después de importar se toman del resumen guardado."""
     job = _trabajo(pk)
     if job.status == 'uploaded':
         plan = importer.planear(job)
@@ -275,6 +320,7 @@ def importar_errores_csv(request, pk):
 @_puede_importar
 @require_POST
 def importar_cancelar(request, pk):
+    """Descarta una importación todavía en revisión (solo POST): borra el texto del archivo y la marca como cancelada."""
     job = _trabajo(pk)
     if job.status == 'uploaded':
         ImportJob.objects.filter(pk=job.pk, status='uploaded').update(status='cancelled', content='')

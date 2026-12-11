@@ -1,3 +1,9 @@
+"""Pruebas del admin de usuarios y grupos endurecido (accounts/admin.py).
+
+Cubre: ocultar y proteger superusuarios, evitar la escalada de privilegios, no dejar el sistema sin superusuario,
+validación de claves y reglas de grupos. Se usa el cliente de pruebas de Django contra las URL del admin.
+Correr:  python manage.py test accounts
+"""
 from django.contrib.auth.models import Group, Permission, User
 from django.test import TestCase
 from django.urls import reverse
@@ -6,6 +12,7 @@ CLAVE = 'Clave-de-prueba-9271'
 
 
 def perm(app, codename):
+    """Permiso de Django por app y codename (por ejemplo ('auth', 'change_user'))."""
     return Permission.objects.get(content_type__app_label=app, codename=codename)
 
 
@@ -24,6 +31,7 @@ def datos_usuario(u, **extra):
 
 
 class AdminUsuariosBase(TestCase):
+    """Base: un superusuario (root), un usuario de RRHH con permisos de administrar usuarios y grupos (rrhh) y un usuario común (otro)."""
     @classmethod
     def setUpTestData(cls):
         cls.root = User.objects.create_superuser('root', 'root@x.com', CLAVE)
@@ -34,10 +42,12 @@ class AdminUsuariosBase(TestCase):
         cls.otro = User.objects.create_user('otro', password=CLAVE, is_staff=True)
 
     def cambiar(self, quien, **extra):
+        """Envía el formulario de edición de `quien` al admin, con los cambios en `extra`. Devuelve la respuesta."""
         return self.client.post(reverse('admin:auth_user_change', args=[quien.pk]), datos_usuario(quien, **extra))
 
 
 class VerYTocarSuperusuariosTests(AdminUsuariosBase):
+    """Quien no es superusuario no puede ver, editar ni borrar superusuarios (ni con la acción masiva)."""
     def test_no_superusuario_no_ve_superusuarios(self):
         self.client.force_login(self.rrhh)
         r = self.client.get(reverse('admin:auth_user_changelist'))
@@ -130,12 +140,14 @@ class UsuarioConMasPermisosTests(AdminUsuariosBase):
         self.assertEqual(self.jefe.first_name, 'Ana')
 
     def test_se_ve_a_si_mismo(self):
+        """Aunque tenga permisos que el editor no tiene, el propio usuario siempre se ve en la lista (excepción de get_queryset)."""
         self.client.force_login(self.rrhh)
         url = reverse('admin:auth_user_change', args=[self.rrhh.pk])
         self.assertEqual(self.client.get(url).status_code, 200)
 
 
 class EscaladaDePrivilegiosTests(AdminUsuariosBase):
+    """Evitar que alguien se dé o dé más poder del que tiene: superusuario, permisos y grupos."""
     def test_no_puede_marcar_superusuario_a_otro(self):
         self.client.force_login(self.rrhh)
         self.cambiar(self.otro, is_superuser='on')
@@ -213,6 +225,7 @@ class EscaladaDePrivilegiosTests(AdminUsuariosBase):
 
 
 class UltimoSuperusuarioTests(AdminUsuariosBase):
+    """El sistema nunca se queda sin un superusuario activo (desactivar, quitar la condición o borrar)."""
     def test_no_se_puede_desactivar_al_ultimo(self):
         self.client.force_login(self.root)
         datos = datos_usuario(self.root)
@@ -257,6 +270,7 @@ class UltimoSuperusuarioTests(AdminUsuariosBase):
 
 
 class ClavesTests(AdminUsuariosBase):
+    """Las claves del alta y del cambio de clave del admin pasan por AUTH_PASSWORD_VALIDATORS."""
     def test_alta_con_clave_debil_se_rechaza(self):
         self.client.force_login(self.rrhh)
         for debil in ('123', 'password', '1234567890', 'corta'):
@@ -289,6 +303,7 @@ class ClavesTests(AdminUsuariosBase):
 
 
 class GruposTests(AdminUsuariosBase):
+    """Reglas del admin de grupos: no se agregan permisos ajenos ni se edita un grupo propio."""
     def test_no_puede_agregar_permisos_que_no_tiene_a_un_grupo(self):
         g = Group.objects.create(name='Equipo')
         self.client.force_login(self.rrhh)
@@ -315,6 +330,7 @@ class GruposTests(AdminUsuariosBase):
 
 
 class BorrarGruposAjenosTests(AdminUsuariosBase):
+    """Borrado de grupos: solo si el editor tiene todos sus permisos y no pertenece a él."""
     def test_no_borra_un_grupo_con_permisos_que_no_tiene(self):
         self.rrhh.user_permissions.add(perm('auth', 'delete_group'))
         grande = Group.objects.create(name='Con recibos')

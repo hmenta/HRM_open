@@ -1,3 +1,5 @@
+{# Listado de postulantes. Viene de recruitment.views.candidate_list (URL recruitment:candidate_list). #}
+{# Variables: candidates (hasta 300), q, positions y sel_position, stages y sel_stage. Si se filtra por búsqueda y etapa a la vez, ambas deben cumplirse en la misma postulación. #}
 {% extends "base.html" %}
 {% block title %}Postulantes{% endblock %}
 {% block content %}
@@ -37,6 +39,7 @@
           <td>{{ c.current_title|default:"—" }}</td>
           <td>{{ c.years_experience|default:"—" }}</td>
           <td><span class="badge{% if c.source == 'portal' %} info{% endif %}">{{ c.get_source_display }}</span></td>
+          {# Tilde si el postulante tiene un CV cargado. #}
           <td>{% if c.cv_file %}{% include "partials/icon.html" with name="check" %}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td class="nowrap"><a class="btn ghost sm" href="{% url 'recruitment:candidate_detail' c.pk %}">Ver</a></td>
         </tr>

@@ -4,6 +4,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Carga rápida de novedades{% endblock %}
+{% block wrap_class %} ancho{% endblock %}
 {% block content %}
 <a class="crumb" href="{% url 'attendance_list' %}">{% include "partials/icon.html" with name="left" %}Volver a Novedades</a>
 <div class="page-head">

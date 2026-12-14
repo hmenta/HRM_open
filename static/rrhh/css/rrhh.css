@@ -64,6 +64,8 @@ p{margin:0 0 1em}
 
 /* ---------------- Estructura ---------------- */
 .wrap{max-width:1180px;margin:0 auto;padding:30px 24px 72px}
+/* .wrap.ancho: pantallas de planilla (carga rápida) que necesitan todo el ancho en monitores grandes. */
+.wrap.ancho{max-width:1600px}
 .page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;flex-wrap:wrap;margin-bottom:24px}
 .page-head h1{font-size:clamp(26px,3.4vw,38px);margin:0 0 4px}
 .page-head .lead{color:var(--mut);margin:0;max-width:62ch}
@@ -101,6 +103,8 @@ p{margin:0 0 1em}
 
 /* ---------------- Formularios ---------------- */
 .field{margin:0}
+/* «Actualmente: legajos/…/archivo.pdf» de los campos de archivo de Django: una ruta larga sin espacios se parte en vez de ensanchar la página. */
+.field a{overflow-wrap:anywhere}
 .field label,.lbl{display:block;font-size:13px;font-weight:600;color:#cfd4ff;margin-bottom:6px}
 .req{color:var(--acc);font-weight:700}
 .form-control,.form-select,input[type=text],input[type=email],input[type=search],input[type=date],input[type=password],textarea,select{
@@ -136,6 +140,7 @@ input[type=checkbox],.form-check-input{width:19px;height:19px;accent-color:var(-
 /* ---------------- Tablas ---------------- */
 /* .table-wrap permite desplazar en horizontal las tablas anchas. .r alinea a la derecha (números y acciones); td small es un renglón secundario dentro de la celda. */
 .table-wrap{overflow-x:auto}
+.table-wrap.desborda{box-shadow:inset -22px 0 18px -16px rgba(99,184,255,.55)}   /* queda contenido a la derecha (rrhh.js) */
 table{width:100%;border-collapse:collapse;font-size:14px}
 th{text-align:left;font-size:12.5px;font-weight:600;color:var(--mut);padding:13px 16px;background:#15124c;border-bottom:1px solid #2e2a80;white-space:nowrap}
 td{padding:13px 16px;border-bottom:1px solid var(--line-2);vertical-align:top}

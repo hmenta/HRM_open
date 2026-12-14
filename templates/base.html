@@ -55,7 +55,7 @@
 </header>
 {% endblock %}
 {% block main %}
-<main id="main" class="wrap">
+<main id="main" class="wrap{% block wrap_class %}{% endblock %}">
   {# Mensajes de Django (messages): m.tags (success, error, warning, info) define el color y el ícono; los errores se anuncian como alert. #}
   {% for m in messages %}
   <div class="alert {{ m.tags }}" role="{% if m.tags == 'error' %}alert{% else %}status{% endif %}">

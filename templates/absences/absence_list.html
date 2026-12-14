@@ -1,6 +1,7 @@
 {# Listado de certificados de ausencia. Viene de employees.views.absence_list_view (URL absence_list). #}
 {# Variables: page (certificados paginados), query (búsqueda), ver ("pendientes" o "sin_archivos"), f (filtros elegidos: tipo, motivo, clase, desde, hasta), tipos y motivos (opciones), filtrado. Cada fila enlaza al año correspondiente de la sección Asistencia del legajo. #}
 {% extends "base.html" %}
+{% load archivos %}
 {% block title %}Certificados de ausencia{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -54,7 +55,7 @@
           <td><a href="{% url 'employee_section' cert.employee.pk 'asistencia' %}?anio={{ cert.start_date.year }}">{{ cert.employee.last_name }}, {{ cert.employee.first_name }}</a></td>
           <td><span class="badge info">{% if cert.leave_type %}{{ cert.leave_type.name }}{% else %}{{ cert.get_reason_display }}{% endif %}</span>{% if cert.observations %}<small>{{ cert.observations|truncatechars:70 }}</small>{% endif %}</td>
           <td>{{ cert.motivo_texto|default:"—" }}</td>
-          <td>{% for doc in cert.documents.all %}<a class="btn ghost sm" href="{{ doc.file.url }}" target="_blank" rel="noopener" title="{{ doc.filename }}">{% include "partials/icon.html" with name="file" %}{{ doc.filename|truncatechars:16 }}</a> {% empty %}{% if cert.pendiente %}<span class="badge warn">Pendiente</span>{% else %}<span class="muted small">Sin archivos</span>{% endif %}{% endfor %}</td>
+          <td>{% for doc in cert.documents.all %}{% if forloop.first %}<div class="archivos">{% endif %}<a class="btn ghost sm" href="{{ doc.file.url }}" target="_blank" rel="noopener" title="{{ doc.filename }}">{% include "partials/icon.html" with name="file" %}<span class="t">{{ doc.filename|nombre_corto }}</span></a>{% if forloop.last %}</div>{% endif %}{% empty %}{% if cert.pendiente %}<span class="badge warn">Pendiente</span>{% else %}<span class="muted small">Sin archivos</span>{% endif %}{% endfor %}</td>
           <td class="nowrap"><a class="btn ghost sm" href="{% url 'absence_update' cert.pk %}">{% include "partials/icon.html" with name="edit" %}Editar</a>
             <a class="btn ghost sm" href="{% url 'absence_delete' cert.pk %}">Borrar</a></td>
         </tr>

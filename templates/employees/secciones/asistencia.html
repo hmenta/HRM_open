@@ -1,4 +1,5 @@
 {# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html (variable plantilla) y su contexto lo arma _sec_asistencia. Variables: anios, anio, tipo (filtro), vista ("agrupada" o "dia"), cifras, totales (por tipo), page, sin_p, sueltos (comprobantes sin novedad), feriados. #}
+{% load archivos %}
 {# Se ve de a un año por vez (?anio=), filtrable por tipo (?tipo=) y en dos vistas (?vista=): agrupada junta certificados y días seguidos en una fila; "dia" muestra una fila por día. #}
 <div class="card">
   <div class="row between">
@@ -58,7 +59,7 @@
           <td>{% for nombre, detalle in f.motivos %}{{ nombre }}{% if detalle %}<br><span class="muted small">{{ detalle }}</span>{% endif %}{% if not forloop.last %}<br>{% endif %}{% empty %}<span class="muted">—</span>{% endfor %}</td>
           <td>{% if f.ausencia %}<span class="badge err">Ausencia</span> {% endif %}{% if f.tarde %}<span class="badge warn">Tarde</span> {% endif %}{% if f.temprano %}<span class="badge warn">Se retiró antes</span>{% endif %}</td>
           <td>{{ f.comentario|truncatechars:90 }}{% if f.certificado %} <a class="small" href="{% url 'absence_update' f.certificado.pk %}">Ver o editar el certificado</a>{% endif %}</td>
-          <td>{% for c in f.comprobantes %}{% include "partials/archivo.html" with url=c.url en_pantalla=c.en_pantalla nombre=c.nombre|truncatechars:18 %} {% endfor %}</td>
+          <td>{% if f.comprobantes %}<div class="archivos">{% for c in f.comprobantes %}{% include "partials/archivo.html" with url=c.url en_pantalla=c.en_pantalla nombre=c.nombre|nombre_corto completo=c.nombre %}{% endfor %}</div>{% endif %}</td>
         </tr>
       {% empty %}
         <tr><td colspan="6"><div class="empty"><b>No hay novedades con ese filtro</b></div></td></tr>
@@ -75,7 +76,7 @@
           <td class="nowrap">{% if r.time_in or r.time_out %}{{ r.time_in|time:"H:i"|default:"—" }} a {{ r.time_out|time:"H:i"|default:"—" }}{% if r.hours %}<small>{{ r.hours }} h</small>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td>{% if r.absence %}<span class="badge err">Ausencia</span> {% endif %}{% if r.late_arrival %}<span class="badge warn">Tarde</span> {% endif %}{% if r.early_departure %}<span class="badge warn">Se retiró antes</span>{% endif %}</td>
           <td>{{ r.comments|default:"" }}</td>
-          <td>{% for c in r.comprobantes %}{% include "partials/archivo.html" with url=c.url en_pantalla=c.en_pantalla nombre=c.nombre|truncatechars:18 %} {% endfor %}</td>
+          <td>{% if r.comprobantes %}<div class="archivos">{% for c in r.comprobantes %}{% include "partials/archivo.html" with url=c.url en_pantalla=c.en_pantalla nombre=c.nombre|nombre_corto completo=c.nombre %}{% endfor %}</div>{% endif %}</td>
         </tr>
       {% empty %}
         <tr><td colspan="7"><div class="empty"><b>No hay novedades con ese filtro</b></div></td></tr>

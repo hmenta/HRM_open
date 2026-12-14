@@ -299,3 +299,13 @@ class ListadoTests(Base):
         self.assertEqual(self.c.get(url, {'motivo': self.m_enf.pk}).context['page'].paginator.count, 2)
         self.assertEqual(self.c.get(url, {'tipo': self.tarde.pk}).context['page'].paginator.count, 1)
         self.assertEqual(self.c.get(url, {'desde': '2026-03-04', 'hasta': '2026-03-05'}).context['page'].paginator.count, 1)
+
+
+class NombreCortoTest(TestCase):
+    """Filtro nombre_corto: las píldoras de comprobantes muestran el principio y el final del nombre (fecha y hoja)."""
+
+    def test_acorta_por_el_medio_sin_extension(self):
+        from employees.templatetags.archivos import nombre_corto
+        self.assertEqual(nombre_corto('419_Artigas_Rodrigo_Ezequiel_2026_11_20_A.pdf'), '419_A…026_11_20_A')
+        self.assertEqual(nombre_corto('certificado.pdf'), 'certificado')
+        self.assertEqual(nombre_corto(None), '')

@@ -101,15 +101,15 @@ tr.hit td{background:#1c8bdc22}
 .planilla th small{font-weight:400;color:var(--mut)}
 .planilla td.n{width:34px;color:var(--mut);text-align:right;padding-top:18px}
 .planilla input[type=text],.planilla input[type=date],.planilla select{padding:9px 10px;font-size:13.5px}
-.planilla .f-persona{min-width:190px}
-.planilla .f-tipo{min-width:190px}
-.planilla .f-desde,.planilla .f-hasta{min-width:140px}
+.planilla .f-persona{min-width:170px}
+.planilla .f-tipo{min-width:170px}
+.planilla .f-desde,.planilla .f-hasta{min-width:128px}
 .planilla .f-comentario{min-width:130px}
 .planilla td.quitar{width:40px}
 .planilla .adjuntar{cursor:pointer;max-width:170px}
 .planilla .adjuntar .t-arch{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px}
 .planilla .adjuntar:focus-within{outline:3px solid var(--acc);outline-offset:2px}
-.planilla td.estado{min-width:200px;font-size:13px;line-height:1.4;padding-top:12px}
+.planilla td.estado{min-width:150px;font-size:13px;line-height:1.4;padding-top:12px}
 .planilla td.estado.ok{color:var(--ok)}
 .planilla td.estado.err{color:var(--err)}
 .planilla td.estado.esperando{color:var(--mut)}
@@ -118,6 +118,12 @@ tr.hit td{background:#1c8bdc22}
 .planilla tr.hecha input,.planilla tr.hecha select{opacity:.6}
 .planilla tr.sobre td{background:#1c8bdc22}
 .planilla .reemplazar{gap:6px;margin-top:4px;color:var(--tx)}
+/* Comprobantes dentro de una tabla: uno debajo del otro y angostos, para que la columna no empuje la tabla fuera de la tarjeta.
+   El nombre ya viene acortado por el medio (filtro nombre_corto) y span.t lo corta con puntos suspensivos si igual no entra; el completo queda en el title. */
+.archivos{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.archivos .btn.sm{padding:5px 11px;font-size:12px;gap:6px;max-width:170px;white-space:nowrap}
+.archivos .btn svg{width:14px;height:14px}
+.archivos .btn .t{overflow:hidden;text-overflow:ellipsis;min-width:0}
 /* Pegado desde Excel (.pegar) y lista de días de un período (.dias, en Asistencia). */
 details.pegar>summary{cursor:pointer;font-weight:600}
 details.pegar textarea{font-family:ui-monospace,Consolas,monospace;font-size:13px;min-height:84px}

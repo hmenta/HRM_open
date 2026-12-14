@@ -1032,6 +1032,14 @@ def _fusionar(actual, nuevo, reemplazar, origen=''):
         return dict(nuevo), None, avisos
     res = dict(actual)
     if nuevo['tipo'] is not None and actual['tipo'] not in (None, nuevo['tipo']):
+        # un tipo heredado con equivalente (o el comodín «Ausencia Parcial») se reemplaza sin pedirlo: criterio de RRHH,
+        # el archivo trae el Tipo + Motivo real de ese día
+        if actual.get('reemplazable'):
+            res = dict(nuevo, reemplazable=False)
+            for k in ('time_in', 'time_out', 'hours', 'comments', 'reason', 'reason_nombre', 'reason_detail'):
+                if not res[k] and actual[k]:
+                    res[k] = actual[k]
+            return res, None, avisos + [f'Reemplaza la novedad heredada «{actual["tipo_nombre"]}».']
         if not reemplazar:
             return None, 'Ese día ya tiene otra novedad ({}){}. Activá «Reemplazar» para pisarla.'.format(
                 actual['tipo_nombre'], origen), avisos
@@ -1074,7 +1082,9 @@ def _fusionar(actual, nuevo, reemplazar, origen=''):
 
 def _estado_actual(r):
     """El AttendanceRecord como el dict que entiende `_fusionar`."""
+    from .ausentismo import reemplazable
     return {'tipo': r.leave_type_id, 'tipo_nombre': r.leave_type.name if r.leave_type_id else 'Sin tipo',
+            'reemplazable': reemplazable(r.leave_type),
             'reason': r.reason_id, 'reason_nombre': r.reason.name if r.reason_id else '', 'reason_detail': r.reason_detail,
             'time_in': r.time_in, 'time_out': r.time_out, 'hours': r.hours, 'comments': r.comments}
 
@@ -1198,6 +1208,7 @@ def planear_novedades(headers, filas, mapeo, opciones):
     for t in catalogo_tipos:
         if t.code is not None:
             tipos.setdefault(str(t.code), t)
+    tipos_por_pk = {t.pk: t for t in catalogo_tipos}
     feriados = set(Holiday.objects.filter(active=True).values_list('date', flat=True))      # una sola consulta para todo el archivo
     motivos = {norm(m.name): m for m in NoveltyReason.objects.all()}
     motivos_por_id = {m.pk: m for m in motivos.values()}
@@ -1261,11 +1272,17 @@ def planear_novedades(headers, filas, mapeo, opciones):
 
         # --- qué novedad es y qué significa el tiempo
         texto = v('novelty')
-        tipo, marca = None, None
+        tipo, marca, motivo_equivalente = None, None, None
         if not texto:
             err.append('Falta la novedad a informar.')
         else:
             tipo = tipos_exactos.get(texto) or tipos.get(norm(texto))        # el catálogo gana a las palabras «Entrada» y «Salida»
+            if tipo is not None and tipo.replaced_by_id in tipos_por_pk:
+                # tipo unificado: se carga como el vigente (y con su motivo si la fila no trae uno)
+                motivo_equivalente = tipo.replaced_reason_id
+                avisos.append(f'«{texto}» se carga como «{tipos_por_pk[tipo.replaced_by_id].name}»' +
+                              (f' con el motivo «{tipo.replaced_reason.name}»' if motivo_equivalente and not v('reason') else '') + '.')
+                tipo = tipos_por_pk[tipo.replaced_by_id]
             if tipo is not None:
                 pass
             elif norm(texto) in _MARCA_ENTRADA:
@@ -1303,7 +1320,9 @@ def planear_novedades(headers, filas, mapeo, opciones):
         # --- motivo (y su detalle)
         texto_motivo, detalle = v('reason'), v('reason_detail')
         motivo, crear_motivo, aviso_motivo = None, False, ''
-        if not texto_motivo:
+        if not texto_motivo and motivo_equivalente in motivos_por_id:
+            motivo = motivos_por_id[motivo_equivalente]
+        elif not texto_motivo:
             if detalle:
                 problemas_fila.append('Hay detalle del motivo pero falta el motivo.')
         else:
@@ -1422,8 +1441,11 @@ def _guardar_novedad(fila, cat):
     if tipo is not None and (actual is None or actual['tipo'] != tipo.pk):
         for k, val in certificados._campos_del_tipo(tipo).items():
             setattr(r, k, val)
-        r.certificate, r.auto_generated = None, False
-        if actual is not None:        # pisó otro tipo: las horas anteriores ya no corresponden
+        if actual is not None and actual.get('reemplazable'):
+            r.auto_generated = False      # tipo heredado: sigue en su certificado (la consolidación lo corrige o lo mueve)
+        else:
+            r.certificate, r.auto_generated = None, False
+        if actual is not None and not actual.get('reemplazable'):        # pisó otro tipo: las horas anteriores ya no corresponden
             r.time_in = r.time_out = None
             r.hours = ''
     r.time_in, r.time_out, r.hours, r.comments = res['time_in'], res['time_out'], res['hours'], res['comments']
@@ -1466,7 +1488,21 @@ def aplicar(job):
         if detener and any(f.estado == 'error' for f in plan.filas):
             abortado = True
             transaction.set_rollback(True)
+        elif job.kind == 'novelties':
+            plan.certificados = _consolidar_importadas(plan)
     return plan, abortado, ({} if abortado else cat.creados)
+
+
+def _consolidar_importadas(plan):
+    """Después de importar novedades: cada ausencia (total o parcial, desde 07/2025) queda en su certificado y los días
+    completos seguidos se agrupan en uno solo (el archivo trae un registro por día). Devuelve el resumen (dict)."""
+    from .ausentismo import consolidar
+    hechas = [f.datos for f in plan.filas if f.estado in ('nuevo', 'actualiza') and f.datos.get('employee_id') and f.datos.get('date')]
+    if not hechas:
+        return {}
+    margen = datetime.timedelta(days=10)       # para unir con lo que ya estaba cargado justo antes o después
+    fechas = [d['date'] for d in hechas]
+    return dict(consolidar(min(fechas) - margen, max(fechas) + margen, empleados={d['employee_id'] for d in hechas}))
 
 
 # =====================================================================================

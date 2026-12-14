@@ -18,7 +18,8 @@ from django.db.models import Q
 from django.forms import BaseInlineFormSet, inlineformset_factory, TextInput, ClearableFileInput
 
 from . import certificados
-from .models import AbsenceCertificate, AbsenceCertificateDocument, Employee, EmployeeDocument, FamilyMember, LeaveType
+from .models import (AbsenceCertificate, AbsenceCertificateDocument, Employee, EmployeeDocument, FamilyMember, LeaveType,
+                     NoveltyReason)
 from .validators import validar_adjunto
 
 
@@ -311,9 +312,12 @@ class AbsenceCertificateForm(forms.ModelForm):
     # Campos que no son del modelo: los archivos nuevos, los viejos a quitar y la opción de pisar novedades existentes.
     employee = EmpleadoChoiceField(queryset=Employee.objects.order_by('last_name', 'first_name'), label='Empleado',
                                    widget=forms.Select(attrs={'class': 'form-select select2-enable'}))
-    leave_type = forms.ModelChoiceField(queryset=LeaveType.objects.none(), label='Tipo de licencia',
+    leave_type = forms.ModelChoiceField(queryset=LeaveType.objects.none(), label='Tipo de ausencia',
                                         widget=forms.Select(attrs={'class': 'form-select'}),
                                         help_text='Es lo que va a figurar en el legajo, día por día, dentro del período.')
+    motivo = forms.ModelChoiceField(queryset=NoveltyReason.objects.none(), label='Motivo', required=False,
+                                    widget=forms.Select(attrs={'class': 'form-select'}),
+                                    help_text='Enfermedad, Cita Médica, Sin justificar... Queda en cada novedad del período.')
     archivos = MultipleFileField(required=False, label='Archivos del certificado',
                                  widget=MultipleFileInput(attrs={'accept': '.pdf,.jpg,.jpeg,.png'}),
                                  help_text='PDF, JPG o PNG de hasta %d MB cada uno. Podés elegir varios a la vez.' % settings.SUBIDA_MAX_MB)
@@ -324,7 +328,7 @@ class AbsenceCertificateForm(forms.ModelForm):
 
     class Meta:
         model = AbsenceCertificate
-        fields = ['employee', 'leave_type', 'start_date', 'end_date', 'observations']
+        fields = ['employee', 'leave_type', 'motivo', 'start_date', 'end_date', 'observations']
         widgets = {
             'employee': forms.Select(attrs={'class': 'form-select select2-enable'}),
             'start_date': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}, format='%Y-%m-%d'),
@@ -334,11 +338,15 @@ class AbsenceCertificateForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # Tipos de licencia ofrecidos: los activos que están marcados como licencia con certificado.
-        tipos = Q(certificate_reason__gt='', active=True)
+        # Tipos ofrecidos: los activos que son ausentismo (total o parcial) o licencia con certificado.
+        tipos = (Q(absence_kind__in=['TOTAL', 'PARCIAL']) | Q(certificate_reason__gt='')) & Q(active=True)
         if self.instance.pk and self.instance.leave_type_id:
             tipos |= Q(pk=self.instance.leave_type_id)          # el tipo que ya tiene, aunque hoy no figure como licencia
         self.fields['leave_type'].queryset = LeaveType.objects.filter(tipos).order_by('name')
+        motivos = Q(active=True)
+        if self.instance.pk and self.instance.motivo_id:
+            motivos |= Q(pk=self.instance.motivo_id)
+        self.fields['motivo'].queryset = NoveltyReason.objects.filter(motivos).order_by('name')
         if self.instance.pk:
             self.fields['employee'].disabled = True         # si se cargó a la persona equivocada: borrar y cargar de nuevo
             self.fields['employee'].help_text = 'Para cambiar de persona, borrá el certificado y cargalo de nuevo.'
@@ -351,7 +359,13 @@ class AbsenceCertificateForm(forms.ModelForm):
         """Valida el período y avisa si pisaría novedades que la persona ya tiene en esos días."""
         datos = super().clean()
         persona, tipo, desde, hasta = (datos.get(k) for k in ('employee', 'leave_type', 'start_date', 'end_date'))
-        if desde and hasta and hasta >= desde:
+        motivo = datos.get('motivo')
+        if motivo is not None and motivo.requires_detail:
+            self.add_error('motivo', f'«{motivo.name}» pide un detalle: cargalo desde la carga rápida, que tiene el campo del detalle.')
+        if tipo is not None and tipo.clase_ausentismo == 'PARCIAL' and desde and hasta and hasta != desde:
+            self.add_error('end_date', 'Una ausencia parcial es de un solo día: poné la misma fecha en «hasta» '
+                                       '(o usá la carga rápida, que carga un certificado por día).')
+        elif desde and hasta and hasta >= desde:
             if (hasta - desde).days > certificados.MAX_DIAS:
                 self.add_error('end_date', 'El período es demasiado largo: revisá el año.')
             elif persona and tipo and not datos.get('reemplazar'):
@@ -366,8 +380,9 @@ class AbsenceCertificateForm(forms.ModelForm):
 
     def save(self, commit=True):
         """El motivo del certificado se deduce del tipo de licencia elegido (el usuario no lo carga aparte)."""
+        from .ausentismo import motivo_viejo
         cert = super().save(commit=False)
-        cert.reason = cert.leave_type.certificate_reason or 'OTRO'
+        cert.reason = motivo_viejo(cert.leave_type, cert.motivo)
         if commit:
             cert.save()
         return cert

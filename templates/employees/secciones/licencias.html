@@ -5,13 +5,14 @@
   {% if ausencias %}
   <div class="table-wrap sp">
     <table>
-      <thead><tr><th>Período</th><th>Tipo</th><th>Archivos</th><th></th></tr></thead>
+      <thead><tr><th>Período</th><th>Tipo</th><th>Motivo</th><th>Archivos</th><th></th></tr></thead>
       <tbody>
       {% for a in ausencias %}
         <tr>
           <td class="nowrap">{{ a.start_date|date:"d/m/Y" }}{% if a.end_date != a.start_date %} al {{ a.end_date|date:"d/m/Y" }}{% endif %}</td>
           <td><span class="badge info">{% if a.leave_type %}{{ a.leave_type.name }}{% else %}{{ a.get_reason_display }}{% endif %}</span>{% if a.observations %}<small>{{ a.observations|truncatechars:120 }}</small>{% endif %}</td>
-          <td>{% for d in a.documents.all %}<a class="btn ghost sm" href="{{ d.file.url }}" target="_blank" rel="noopener">{{ d.filename|truncatechars:18 }}</a> {% empty %}<span class="muted small">Sin archivos</span>{% endfor %}</td>
+          <td>{{ a.motivo_texto|default:"—" }}</td>
+          <td>{% for d in a.documents.all %}<a class="btn ghost sm" href="{{ d.file.url }}" target="_blank" rel="noopener">{{ d.filename|truncatechars:18 }}</a> {% empty %}{% if a.pendiente %}<span class="badge warn">Pendiente</span>{% else %}<span class="muted small">Sin archivos</span>{% endif %}{% endfor %}</td>
           <td class="nowrap"><a class="btn ghost sm" href="{% url 'absence_update' a.pk %}">{% include "partials/icon.html" with name="edit" %}Editar</a></td>
         </tr>
       {% endfor %}

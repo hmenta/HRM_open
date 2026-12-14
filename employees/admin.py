@@ -167,10 +167,10 @@ class HolidayAdmin(admin.ModelAdmin):
 @admin.register(LeaveType)
 class LeaveTypeAdmin(admin.ModelAdmin):
     """Catálogo de tipos de novedad: se pueden agregar, renombrar, recolorear y dar de baja."""
-    list_display = ('name', 'code', 'muestra_color', 'color', 'active', 'certificate_reason', 'marks_absence', 'marks_late',
-                    'marks_early', 'cantidad')
-    list_editable = ('color', 'active', 'certificate_reason', 'marks_absence', 'marks_late', 'marks_early')
-    list_filter = ('active', 'certificate_reason')
+    list_display = ('name', 'code', 'muestra_color', 'color', 'active', 'absence_kind', 'certificate_reason', 'marks_absence',
+                    'marks_late', 'marks_early', 'replaced_by', 'replaced_reason', 'cantidad')
+    list_editable = ('color', 'active', 'absence_kind', 'certificate_reason', 'marks_absence', 'marks_late', 'marks_early')
+    list_filter = ('active', 'absence_kind', 'certificate_reason')
     search_fields = ('name',)
     ordering = ('name',)
 
@@ -191,8 +191,8 @@ class LeaveTypeAdmin(admin.ModelAdmin):
 class NoveltyReasonAdmin(admin.ModelAdmin):
     """Lista de motivos de novedad. «Otros» (pide detalle) sirve para los casos excepcionales. Uno en uso no se puede borrar:
     se lo da de baja (desmarcar «Activo»)."""
-    list_display = ('name', 'active', 'requires_detail', 'cantidad')
-    list_editable = ('active', 'requires_detail')
+    list_display = ('name', 'active', 'requires_detail', 'requires_document', 'cantidad')
+    list_editable = ('active', 'requires_detail', 'requires_document')
     search_fields = ('name',)
     ordering = ('name',)
 
@@ -384,8 +384,8 @@ class ImportJobAdmin(admin.ModelAdmin):
 @admin.register(AbsenceCertificate)
 class AbsenceCertificateAdmin(admin.ModelAdmin):
     """Certificados de ausencia; al guardar mantienen las novedades del legajo igual que las pantallas del sistema."""
-    list_display = ('id', 'employee', 'leave_type', 'reason', 'start_date', 'end_date', 'created_at')
-    list_filter = ('reason', 'leave_type')
+    list_display = ('id', 'employee', 'leave_type', 'motivo', 'reason', 'start_date', 'end_date', 'created_at')
+    list_filter = ('leave_type', 'motivo', 'reason')
     search_fields = ('employee__first_name', 'employee__last_name', 'employee__employee_leg', 'employee__dni')
     autocomplete_fields = ('employee',)
     inlines = [AbsenceCertificateDocumentInline]

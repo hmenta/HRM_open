@@ -1,12 +1,12 @@
 {# Listado de certificados de ausencia. Viene de employees.views.absence_list_view (URL absence_list). #}
-{# Variables: page (certificados paginados), query (búsqueda), ver (filtro "sin_archivos"). Cada fila enlaza al año correspondiente de la sección Asistencia del legajo. #}
+{# Variables: page (certificados paginados), query (búsqueda), ver ("pendientes" o "sin_archivos"), f (filtros elegidos: tipo, motivo, clase, desde, hasta), tipos y motivos (opciones), filtrado. Cada fila enlaza al año correspondiente de la sección Asistencia del legajo. #}
 {% extends "base.html" %}
 {% block title %}Certificados de ausencia{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
     <h1>Certificados de ausencia</h1>
-    <p class="lead">Justificativos de licencias y ausencias de cada persona. Cada certificado deja sus novedades en el legajo.</p>
+    <p class="lead">Todas las ausencias, totales y parciales, con o sin comprobante. Cada certificado deja sus novedades en el legajo. «Pendiente»: el motivo lleva comprobante y todavía no tiene archivo.</p>
   </div>
   <div class="row">
     <a class="btn ghost" href="{% url 'attendance_load' %}">{% include "partials/icon.html" with name="clock" %}Carga rápida</a>
@@ -20,15 +20,32 @@
     <label class="sr" for="q">Buscar</label>
     <input id="q" type="search" name="q" value="{{ query }}" placeholder="Nº de legajo, nombre, apellido o DNI">
   </div>
-  <label class="row small" style="gap:8px"><input type="checkbox" name="ver" value="sin_archivos"{% if ver == 'sin_archivos' %} checked{% endif %}> Solo los que no tienen archivo</label>
   <button class="btn" type="submit">Buscar</button>
-  {% if query or ver %}<a class="btn ghost" href="{% url 'absence_list' %}">Limpiar</a>{% endif %}
+  {% if filtrado %}<a class="btn ghost" href="{% url 'absence_list' %}">Limpiar</a>{% endif %}
+  <div class="row" style="flex-wrap:wrap;gap:8px;width:100%">
+    <label class="sr" for="f-tipo">Tipo</label>
+    <select id="f-tipo" name="tipo" class="form-select" style="width:auto"><option value="">Todos los tipos</option>
+      {% for t in tipos %}<option value="{{ t.pk }}"{% if f.tipo == t.pk %} selected{% endif %}>{{ t.name }}{% if not t.active %} (fuera de uso){% endif %}</option>{% endfor %}</select>
+    <label class="sr" for="f-motivo">Motivo</label>
+    <select id="f-motivo" name="motivo" class="form-select" style="width:auto"><option value="">Todos los motivos</option>
+      {% for m in motivos %}<option value="{{ m.pk }}"{% if f.motivo == m.pk %} selected{% endif %}>{{ m.name }}</option>{% endfor %}</select>
+    <label class="sr" for="f-clase">Ausencia</label>
+    <select id="f-clase" name="clase" class="form-select" style="width:auto"><option value="">Total y parcial</option>
+      <option value="TOTAL"{% if f.clase == 'TOTAL' %} selected{% endif %}>Solo totales</option>
+      <option value="PARCIAL"{% if f.clase == 'PARCIAL' %} selected{% endif %}>Solo parciales</option></select>
+    <label class="row small" style="gap:6px">Desde <input type="date" name="desde" value="{{ f.desde }}" class="form-control" style="width:auto"></label>
+    <label class="row small" style="gap:6px">Hasta <input type="date" name="hasta" value="{{ f.hasta }}" class="form-control" style="width:auto"></label>
+    <label class="sr" for="f-ver">Estado</label>
+    <select id="f-ver" name="ver" class="form-select" style="width:auto"><option value="">Todos</option>
+      <option value="pendientes"{% if ver == 'pendientes' %} selected{% endif %}>Pendientes de certificado</option>
+      <option value="sin_archivos"{% if ver == 'sin_archivos' %} selected{% endif %}>Sin archivo</option></select>
+  </div>
 </form>
 
 <div class="card flush sp">
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Período</th><th>Legajo</th><th>Persona</th><th>Tipo</th><th>Archivos</th><th></th></tr></thead>
+      <thead><tr><th>Período</th><th>Legajo</th><th>Persona</th><th>Tipo</th><th>Motivo</th><th>Archivos</th><th></th></tr></thead>
       <tbody>
       {% for cert in page %}
         <tr>
@@ -36,12 +53,13 @@
           <td>{{ cert.employee.employee_leg|default:"—" }}</td>
           <td><a href="{% url 'employee_section' cert.employee.pk 'asistencia' %}?anio={{ cert.start_date.year }}">{{ cert.employee.last_name }}, {{ cert.employee.first_name }}</a></td>
           <td><span class="badge info">{% if cert.leave_type %}{{ cert.leave_type.name }}{% else %}{{ cert.get_reason_display }}{% endif %}</span>{% if cert.observations %}<small>{{ cert.observations|truncatechars:70 }}</small>{% endif %}</td>
-          <td>{% for doc in cert.documents.all %}<a class="btn ghost sm" href="{{ doc.file.url }}" target="_blank" rel="noopener" title="{{ doc.filename }}">{% include "partials/icon.html" with name="file" %}{{ doc.filename|truncatechars:16 }}</a> {% empty %}<span class="muted small">Sin archivos</span>{% endfor %}</td>
+          <td>{{ cert.motivo_texto|default:"—" }}</td>
+          <td>{% for doc in cert.documents.all %}<a class="btn ghost sm" href="{{ doc.file.url }}" target="_blank" rel="noopener" title="{{ doc.filename }}">{% include "partials/icon.html" with name="file" %}{{ doc.filename|truncatechars:16 }}</a> {% empty %}{% if cert.pendiente %}<span class="badge warn">Pendiente</span>{% else %}<span class="muted small">Sin archivos</span>{% endif %}{% endfor %}</td>
           <td class="nowrap"><a class="btn ghost sm" href="{% url 'absence_update' cert.pk %}">{% include "partials/icon.html" with name="edit" %}Editar</a>
             <a class="btn ghost sm" href="{% url 'absence_delete' cert.pk %}">Borrar</a></td>
         </tr>
       {% empty %}
-        <tr><td colspan="6"><div class="empty"><b>No hay certificados para mostrar</b>{% if query or ver %}Probá con otra búsqueda.{% else %}Cargá el primero o importalos desde un CSV.{% endif %}</div></td></tr>
+        <tr><td colspan="7"><div class="empty"><b>No hay certificados para mostrar</b>{% if filtrado %}Probá con otra búsqueda.{% else %}Cargá el primero o importalos desde un CSV.{% endif %}</div></td></tr>
       {% endfor %}
       </tbody>
     </table>

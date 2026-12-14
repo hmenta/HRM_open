@@ -750,7 +750,7 @@ def _sec_asistencia(request, employee, filas_legacy):
 
 def _sec_licencias(request, employee, filas_legacy):
     """Certificados de ausencia de la persona, los más nuevos primero."""
-    return {'ausencias': list(employee.absence_certificates.select_related('leave_type').prefetch_related('documents')
+    return {'ausencias': list(employee.absence_certificates.select_related('leave_type', 'motivo').prefetch_related('documents')
                               .order_by('-start_date', '-created_at'))}
 
 
@@ -788,22 +788,59 @@ _SECCION_VISTAS = {
 # ==========================================
 # 5. CERTIFICADOS DE AUSENCIA
 # ==========================================
+# Un certificado «pendiente»: sin archivos y con un motivo que lleva comprobante (sin motivo: si es una ausencia total).
+_PENDIENTE = Q(documents__isnull=True) & (
+    Q(motivo__requires_document=True)
+    | Q(motivo__isnull=True, leave_type__absence_kind='TOTAL')
+    | Q(motivo__isnull=True, leave_type__absence_kind='', leave_type__certificate_reason__gt=''))
+
+
 @login_required
 def absence_list_view(request):
-    """Historial de certificados con búsqueda por legajo, nombre, apellido, DNI o CUIL."""
-    query = request.GET.get('q', '').replace('\x00', '').strip()
-    solo = request.GET.get('ver', '')
-    # «sin_archivos» muestra los certificados que todavía no tienen ningún comprobante adjunto.
-    certificados_qs = (AbsenceCertificate.objects.select_related('employee', 'leave_type').prefetch_related('documents')
+    """Historial de ausencias (certificados) con búsqueda por persona y filtros por tipo, motivo, clase de ausencia
+    (total / parcial), fechas y estado (pendientes de certificado o sin archivo)."""
+    g = request.GET
+    query = g.get('q', '').replace('\x00', '').strip()
+    solo = g.get('ver', '')
+    certificados_qs = (AbsenceCertificate.objects.select_related('employee', 'leave_type', 'motivo').prefetch_related('documents')
                        .order_by('-start_date', '-created_at'))
     if query:
         certificados_qs = certificados_qs.filter(_q_persona(query, 'employee__'))
-    if solo == 'sin_archivos':
+    filtros = {'tipo': '', 'motivo': '', 'clase': '', 'desde': '', 'hasta': ''}
+    if _es_id(g.get('tipo', '')):
+        filtros['tipo'] = int(g['tipo'])
+        certificados_qs = certificados_qs.filter(leave_type_id=filtros['tipo'])
+    if _es_id(g.get('motivo', '')):
+        filtros['motivo'] = int(g['motivo'])
+        certificados_qs = certificados_qs.filter(motivo_id=filtros['motivo'])
+    if g.get('clase') == 'TOTAL':
+        filtros['clase'] = 'TOTAL'
+        certificados_qs = certificados_qs.filter(Q(leave_type__absence_kind='TOTAL') |
+                                                 Q(leave_type__absence_kind='', leave_type__certificate_reason__gt=''))
+    elif g.get('clase') == 'PARCIAL':
+        filtros['clase'] = 'PARCIAL'
+        certificados_qs = certificados_qs.filter(leave_type__absence_kind='PARCIAL')
+    for clave, campo in (('desde', 'end_date__gte'), ('hasta', 'start_date__lte')):
+        try:
+            fecha = parsear_fecha(g.get(clave, '').strip()) if g.get(clave, '').strip() else None
+        except ValueError:
+            fecha = None
+        if fecha:
+            filtros[clave] = fecha.isoformat()
+            certificados_qs = certificados_qs.filter(**{campo: fecha})
+    if solo == 'pendientes':
+        certificados_qs = certificados_qs.filter(_PENDIENTE)
+    elif solo == 'sin_archivos':
         certificados_qs = certificados_qs.filter(documents__isnull=True)
     else:
         solo = ''
+    usados_tipo = AbsenceCertificate.objects.values('leave_type_id')
+    usados_motivo = AbsenceCertificate.objects.values('motivo_id')
     return render(request, 'absences/absence_list.html', {
-        'page': _pagina(request, certificados_qs), 'query': query, 'sin_p': _sin_p(request), 'ver': solo,
+        'page': _pagina(request, certificados_qs), 'query': query, 'sin_p': _sin_p(request), 'ver': solo, 'f': filtros,
+        'tipos': LeaveType.objects.filter(Q(pk__in=usados_tipo) | Q(absence_kind__in=['TOTAL', 'PARCIAL'], active=True)).order_by('name'),
+        'motivos': NoveltyReason.objects.filter(Q(pk__in=usados_motivo) | Q(active=True)).order_by('name'),
+        'filtrado': bool(query or solo or any(filtros.values())),
     })
 
 
@@ -815,7 +852,16 @@ def _guardar_certificado(request, form, certificado=None):
         with transaction.atomic():
             cert = form.save()
             creadas, actualizadas, quitadas = certificados.sincronizar(cert, form.cleaned_data.get('reemplazar', False))
+            if cert.motivo_id:       # el motivo del certificado es el de todas sus novedades
+                AttendanceRecord.objects.filter(certificate=cert).exclude(reason_id=cert.motivo_id).update(
+                    reason_id=cert.motivo_id, reason_detail='')
             form.guardar_archivos(cert)          # los archivos al final: si algo falla antes no queda nada en el disco
+            if cert.leave_type.clase_ausentismo == 'TOTAL':
+                certificados._unir_con_vecinos(cert)
+                if not AbsenceCertificate.objects.filter(pk=cert.pk).exists():
+                    # se unió con el certificado de los días de al lado: se sigue con ese
+                    cert = AbsenceCertificate.objects.filter(records__employee_id=cert.employee_id,
+                                                             start_date__lte=cert.start_date, end_date__gte=cert.end_date).first() or cert
     except ValueError as error:          # otra persona cargó una novedad en esos días mientras se completaba el formulario
         form.add_error(None, str(error))
         return None
@@ -1064,13 +1110,14 @@ def _resolver_persona(texto):
 def novedades_cargar_view(request):
     """Planilla para cargar muchas novedades seguidas (llegadas tarde, certificados escaneados, vacaciones...).
     Solo arma la pantalla (tipos, motivos y lista de personas); cada fila se guarda después con `novedades_cargar_fila_view`.
-    Los tipos que piden certificado van como «licencias» y el resto como «otros»; los más usados salen primero."""
+    Los tipos de ausentismo (generan certificado) van como «licencias» y el resto como «otros»; los más usados salen primero."""
     tipos = list(LeaveType.objects.filter(active=True).annotate(usos=Count('records')).order_by('-usos', 'name'))
     personas = [{'valor': f'{p.employee_leg or "S/N"} · {p.last_name}, {p.first_name}' + ('' if p.is_active else ' (baja)')}
                 for p in Employee.objects.only('employee_leg', 'last_name', 'first_name', 'is_active')
                 .order_by('-is_active', 'last_name', 'first_name')]
     return render(request, 'attendance/attendance_load.html', {
-        'motivos': NoveltyReason.objects.filter(active=True), 'licencias': [t for t in tipos if t.certificate_reason], 'otros': [t for t in tipos if not t.certificate_reason],
+        'motivos': NoveltyReason.objects.filter(active=True), 'licencias': [t for t in tipos if t.clase_ausentismo],
+        'otros': [t for t in tipos if not t.clase_ausentismo],
         'personas': personas, 'max_mb': settings.SUBIDA_MAX_MB, 'max_archivos': _MAX_ARCHIVOS_POR_FILA,
     })
 

@@ -193,10 +193,10 @@ def _hojas(empleados, ve_reservados, ve_recibos, patron_reservado):
                       persona + [('Idioma', 18, attrgetter('language')), ('Habla', 8, attrgetter('speaks')),
                                  ('Escribe', 8, attrgetter('writes'))]))
 
-    hojas.append(Hoja('Ausencias', AbsenceCertificate.objects.filter(employee__in=ids).select_related('employee', 'leave_type')
+    hojas.append(Hoja('Ausencias', AbsenceCertificate.objects.filter(employee__in=ids).select_related('employee', 'leave_type', 'motivo')
                       .order_by(*de_la_persona, '-start_date'),
-                      persona + [('Motivo de la ausencia', 26, lambda o: o.get_reason_display()),
-                                 ('Tipo de licencia', 24, lambda o: _nombre(o.leave_type)),
+                      persona + [('Motivo de la ausencia', 26, lambda o: o.motivo_texto()),
+                                 ('Tipo de ausencia', 24, lambda o: _nombre(o.leave_type)),
                                  ('Fecha de inicio', 14, attrgetter('start_date')), ('Fecha de fin', 14, attrgetter('end_date')),
                                  ('Observaciones', 40, attrgetter('observations')), ('Cargado el', 16, attrgetter('created_at'))]))
     hojas.append(Hoja('Novedades', AttendanceRecord.objects.filter(employee__in=ids).select_related('employee', 'leave_type', 'reason')

@@ -534,6 +534,14 @@ MOTIVOS_AUSENCIA = [
     ('OTRO', 'Otro Motivo'),
 ]
 
+# Cuánto faltó la persona con un tipo de novedad. Toda ausencia (total o parcial) queda como certificado en el módulo
+# Certificados, tenga comprobante o no (criterio de RRHH, 12/2026). Ver ausentismo.py.
+CLASES_AUSENTISMO = [
+    ('', 'No es ausentismo'),
+    ('TOTAL', 'Ausencia total (día completo)'),
+    ('PARCIAL', 'Ausencia parcial'),
+]
+
 
 class LeaveType(models.Model):
     """Tipo de novedad: catálogo del sistema anterior (59 motivos) ampliable desde el admin."""
@@ -549,6 +557,17 @@ class LeaveType(models.Model):
     marks_absence = models.BooleanField(default=False, verbose_name="Cuenta como ausencia")
     marks_late = models.BooleanField(default=False, verbose_name="Marca llegada tarde")
     marks_early = models.BooleanField(default=False, verbose_name="Marca retiro antes de hora")
+    absence_kind = models.CharField(
+        max_length=8, blank=True, default='', choices=CLASES_AUSENTISMO, verbose_name="Ausentismo",
+        help_text="Total o parcial: cada novedad de este tipo queda como certificado en «Certificados de ausencia» (con o sin "
+                  "comprobante). Las totales de días seguidos se agrupan en un solo certificado; las parciales van una por día.")
+    # Unificación de tipos: un tipo heredado (o repetido) se carga como el tipo vigente, con este motivo si la fila no trae otro.
+    replaced_by = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+                                    verbose_name="Se carga como",
+                                    help_text="Tipo vigente que lo reemplaza (las importaciones y la unificación usan ese).")
+    replaced_reason = models.ForeignKey('NoveltyReason', on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+                                        verbose_name="Con el motivo",
+                                        help_text="Motivo que se pone al reemplazarlo, si la novedad no tiene uno.")
 
     class Meta:
         verbose_name = "Tipo de novedad"
@@ -558,6 +577,11 @@ class LeaveType(models.Model):
     def __str__(self):
         return self.name
 
+    @property
+    def clase_ausentismo(self):
+        """'TOTAL', 'PARCIAL' o '' (no es ausentismo). Un tipo que es licencia con certificado y no se clasificó es total."""
+        return self.absence_kind or ('TOTAL' if self.certificate_reason else '')
+
 
 class NoveltyReason(models.Model):
     """Motivo de una novedad («Enfermedad», «Mudanza»...): lista administrable. «Otros» pide un detalle escrito."""
@@ -566,6 +590,9 @@ class NoveltyReason(models.Model):
                                  help_text="Los motivos inactivos no se ofrecen para cargas nuevas, pero las novedades viejas los conservan.")
     requires_detail = models.BooleanField(default=False, verbose_name="Pide detalle",
                                           help_text="Por ejemplo «Otros»: obliga a escribir el detalle de la novedad.")
+    requires_document = models.BooleanField(default=False, verbose_name="Lleva comprobante",
+                                            help_text="Si una ausencia con este motivo no tiene archivo, figura como «pendiente de "
+                                                      "certificado» en «Certificados de ausencia».")
 
     class Meta:
         verbose_name = "Motivo de novedad"
@@ -763,7 +790,11 @@ class AbsenceCertificate(models.Model):
         related_name='absence_certificates',
         verbose_name="Empleado"
     )
-    reason = models.CharField(max_length=50, choices=REASON_CHOICES, verbose_name="Motivo de Ausencia")
+    # Motivo de la lista fija vieja (se conserva en los certificados del historial); los nuevos llevan además `motivo`.
+    reason = models.CharField(max_length=50, choices=REASON_CHOICES, blank=True, default='', verbose_name="Motivo (lista vieja)")
+    motivo = models.ForeignKey('NoveltyReason', on_delete=models.PROTECT, null=True, blank=True, related_name='certificates',
+                               verbose_name="Motivo",
+                               help_text="El motivo de la novedad (Enfermedad, Cita Médica, Sin justificar...).")
     leave_type = models.ForeignKey(
         LeaveType, on_delete=models.PROTECT, null=True, blank=True, related_name='certificates',
         verbose_name="Tipo de licencia",
@@ -787,6 +818,21 @@ class AbsenceCertificate(models.Model):
 
     def __str__(self):
         return f"Ausencia: {self.employee.last_name}, {self.employee.first_name} ({self.start_date} al {self.end_date})"
+
+    def motivo_texto(self):
+        """El motivo para mostrar: el de la lista de motivos o, en los certificados viejos, el de la lista fija."""
+        if self.motivo_id:
+            return self.motivo.name
+        return self.get_reason_display() if self.reason else ''
+
+    def pendiente(self):
+        """True si le falta el comprobante: no tiene archivos y su motivo lo lleva (sin motivo: si es una ausencia total).
+        Usa `documents.all()` (conviene traerlo con prefetch_related)."""
+        if self.documents.all():
+            return False
+        if self.motivo_id:
+            return self.motivo.requires_document
+        return bool(self.leave_type_id and self.leave_type.clase_ausentismo == 'TOTAL')
 
 
 class AbsenceCertificateDocument(models.Model):

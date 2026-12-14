@@ -21,6 +21,16 @@
   <div class="tile err"><b>{{ conteo.error }}</b><span>Con errores</span></div>
 </div>
 
+{% if resumen.certificados %}
+<div class="alert info">
+  {% include "partials/icon.html" with name="info" %}
+  <div>Certificados de ausencia: {{ resumen.certificados.certificados_creados|default:0 }} nuevos,
+    {{ resumen.certificados.certificados_corregidos|default:0 }} corregidos o agrandados y
+    {{ resumen.certificados.certificados_unidos|default:0 }} unidos (los días completos seguidos quedan en un solo certificado).
+    <a href="{% url 'absence_list' %}?ver=pendientes">Ver los pendientes de certificado</a></div>
+</div>
+{% endif %}
+
 {% if resumen.catalogos_creados %}
 <div class="alert info">
   {% include "partials/icon.html" with name="info" %}

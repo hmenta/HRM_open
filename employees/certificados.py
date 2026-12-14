@@ -131,8 +131,8 @@ def tipo_por_defecto(motivo):
 def _campos_del_tipo(tipo):
     """Valores con los que se crea o corrige una novedad según su tipo (marcas de ausencia, tarde, retiro)."""
     return {'leave_type': tipo, 'working_day': True, 'late_arrival': tipo.marks_late, 'early_departure': tipo.marks_early,
-            # un certificado de licencia es siempre una ausencia
-            'absence': tipo.marks_absence or bool(tipo.certificate_reason)}
+            # una ausencia total (o una licencia con certificado) es siempre una ausencia
+            'absence': tipo.marks_absence or tipo.clase_ausentismo == 'TOTAL'}
 
 
 # =====================================================================================
@@ -187,6 +187,8 @@ def sincronizar(cert, reemplazar=False):
     # si se alarga el período, los días nuevos llevan el motivo que ya tienen los del certificado (si es uno solo)
     motivos_propios = {(r.reason_id, r.reason_detail) for r in existentes.values() if r.certificate_id == cert.pk and r.reason_id}
     heredado = dict(zip(('reason_id', 'reason_detail'), next(iter(motivos_propios)))) if len(motivos_propios) == 1 else {}
+    if not heredado and cert.motivo_id:
+        heredado = {'reason_id': cert.motivo_id, 'reason_detail': ''}      # el motivo del certificado
     for dia in dias:
         r = existentes.pop(dia, None)       # lo que no se saque de acá queda como «sobrante» para el final
         if r is None:
@@ -203,6 +205,8 @@ def sincronizar(cert, reemplazar=False):
                     setattr(r, clave, valor)
             else:
                 r.leave_type = tipo                 # novedad del sistema anterior: solo se enlaza; sus marcas no se tocan
+            if r.reason_id is None and cert.motivo_id:
+                r.reason_id = cert.motivo_id
         else:                                       # otra novedad u otro certificado: se reemplaza (la persona lo pidió)
             for clave, valor in campos.items():
                 setattr(r, clave, valor)
@@ -302,7 +306,22 @@ def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), ree
     comentario = (comentario or '').strip()
     archivos = list(archivos)
     cert = None
-    if tipo.certificate_reason:       # un certificado idéntico ya cargado: se le agregan los archivos, no se duplica
+    clase = tipo.clase_ausentismo
+    if clase == 'PARCIAL' and hasta != desde:
+        # una ausencia parcial es de un día: un período se carga como un certificado por cada día hábil
+        dias = dias_del_periodo(desde, hasta)
+        if not dias:
+            raise ErrorDeCarga('Todos los días del período son feriados o fin de semana: no hay días hábiles para cargar la novedad.')
+        malos = conflictos(employee.pk, tipo, desde, hasta)
+        if malos and not reemplazar:
+            raise ErrorDeCarga('Ya hay otra novedad en: ' + ', '.join(f'{c.fecha:%d/%m/%Y} ({c.tipo})' for c in malos) +
+                               '. Tildá «Reemplazar» si querés pisarla.', malos)
+        textos = [registrar(employee, tipo, dia, dia, comentario, archivos if i == 0 else (), reemplazar, motivo, detalle_motivo)
+                  for i, dia in enumerate(dias)]
+        nuevos = sum(t.startswith('Certificado cargado') for t in textos)
+        return (f'{_plural(nuevos, "certificado cargado", "certificados cargados")} (uno por día).' if nuevos
+                else 'Ya estaba cargado.')
+    if clase:       # un certificado idéntico ya cargado: se le agregan los archivos, no se duplica
         cert = AbsenceCertificate.objects.filter(employee=employee, leave_type=tipo, start_date=desde, end_date=hasta).first()
     malos = conflictos(employee.pk, tipo, desde, hasta, cert.pk if cert else None)
     otros = []
@@ -323,14 +342,18 @@ def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), ree
         cola = ('si querés pisarla.' if not otros else 'si querés cambiarlo.' if not malos else 'si querés pisar todo eso.')
         raise ErrorDeCarga(' '.join(partes) + ' Tildá «Reemplazar» ' + cola, malos + otros)
 
-    # --- Rama 1: licencia con certificado. Se crea el certificado y él genera las novedades.
-    if tipo.certificate_reason:
+    # --- Rama 1: ausentismo (total o parcial). Se crea el certificado y él genera las novedades.
+    if clase:
+        from .ausentismo import motivo_viejo
         nuevo = cert is None
         if nuevo:
-            cert = AbsenceCertificate(employee=employee, reason=tipo.certificate_reason, leave_type=tipo, start_date=desde,
-                                      end_date=hasta, observations=comentario or None)
+            cert = AbsenceCertificate(employee=employee, reason=motivo_viejo(tipo, motivo), leave_type=tipo, motivo=motivo,
+                                      start_date=desde, end_date=hasta, observations=comentario or None)
             cert.full_clean()
             cert.save()
+        elif motivo is not None and cert.motivo_id != motivo.pk and (cert.motivo_id is None or reemplazar):
+            cert.motivo = motivo
+            cert.save(update_fields=['motivo'])
         sincronizar(cert, reemplazar=reemplazar)          # antes de guardar archivos: si algo falla no queda nada en el disco
         con_motivo = 0
         if motivo is not None:
@@ -342,6 +365,8 @@ def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), ree
                 de_este = de_este.filter(vacio)
             con_motivo = de_este.update(**campos_motivo)
         guardados, repetidos = _adjuntar(AbsenceCertificateDocument, archivos, list(cert.documents.all()), certificate=cert)
+        if clase == 'TOTAL':
+            _unir_con_vecinos(cert)
         if nuevo:
             texto = 'Certificado cargado' + (f' ({_plural(guardados, "archivo", "archivos")}).' if guardados else '.')
             if not dias_del_periodo(desde, hasta):
@@ -406,6 +431,16 @@ def registrar(employee, tipo, desde, hasta=None, comentario='', archivos=(), ree
     else:
         texto = 'Novedad ya cargada'
     return texto + (f' con {_plural(guardados, "comprobante", "comprobantes")}.' if guardados else '.')
+
+
+def _unir_con_vecinos(cert):
+    """Si el certificado (ausencia total, desde 07/2025) queda pegado a otro de la misma persona, tipo y motivo, se unen
+    en uno solo (criterio de RRHH: días seguidos = un certificado). Ver ausentismo.consolidar."""
+    from .ausentismo import CORTE, consolidar
+    if cert.end_date < CORTE:
+        return
+    margen = datetime.timedelta(days=10)
+    consolidar(cert.start_date - margen, cert.end_date + margen, empleados=[cert.employee_id])
 
 
 # =====================================================================================

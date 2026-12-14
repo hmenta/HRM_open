@@ -52,7 +52,7 @@
       <td>
         <select class="f-tipo" aria-label="Tipo de novedad">
           <option value="">Elegí el tipo…</option>
-          <optgroup label="Licencias con certificado">{% for t in licencias %}<option value="{{ t.pk }}" data-lic="1">{{ t.name }}</option>{% endfor %}</optgroup>
+          <optgroup label="Ausencias (quedan en Certificados)">{% for t in licencias %}<option value="{{ t.pk }}" data-lic="1">{{ t.name }}</option>{% endfor %}</optgroup>
           <optgroup label="Otras novedades">{% for t in otros %}<option value="{{ t.pk }}">{{ t.name }}</option>{% endfor %}</optgroup>
         </select>
       </td>

@@ -251,6 +251,7 @@ def _resumen(plan, creados, abortado):
         'conteo': plan.conteo(), 'catalogos_creados': creados, 'abortado': abortado,
         'errores_total': len(errores), 'filas_error': errores[:2000],
         'avisos_total': sum(len(f.avisos) for f in plan.filas),
+        'certificados': getattr(plan, 'certificados', {}) or {},
     }
 
 

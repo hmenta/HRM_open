@@ -1,0 +1,21 @@
+{# Confirmación para eliminar una búsqueda. Viene de recruitment.views.position_delete (URL recruitment:position_delete); exige el permiso de borrado. #}
+{# Variables: position, n_apps, n_hired y n_logs (lo que se borra junto con la búsqueda). #}
+{% extends "base.html" %}
+{% block title %}Eliminar búsqueda{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'recruitment:position_detail' position.pk %}">{% include "partials/icon.html" with name="left" %}Volver a la búsqueda</a>
+<div class="page-head"><div><h1>Eliminar búsqueda</h1></div></div>
+<form method="post" class="card" data-once>
+  {% csrf_token %}
+  <div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}
+    <div>Vas a eliminar la búsqueda <b>{{ position }}</b>{% if position.client %} ({{ position.client }}){% endif %}.
+      {% if n_apps %}Se borran también {{ n_apps }} postulación{{ n_apps|pluralize:",es" }}{% if n_hired %} ({{ n_hired }} contratado{{ n_hired|pluralize }}){% endif %} y {{ n_logs }} movimiento{{ n_logs|pluralize }} de historial.{% else %}No tiene postulaciones.{% endif %}
+      <b>Esto no se puede deshacer.</b></div>
+  </div>
+  <p class="muted small">Los postulantes no se borran: siguen en Postulantes con su CV. Si solo querés que deje de recibir postulantes, editá la búsqueda y pasala a «Cerrada»: eso conserva el historial.</p>
+  <div class="actionbar">
+    <a class="btn ghost" href="{% url 'recruitment:position_detail' position.pk %}">Cancelar</a>
+    <button class="btn danger" type="submit">Eliminar definitivamente</button>
+  </div>
+</form>
+{% endblock %}

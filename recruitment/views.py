@@ -25,7 +25,9 @@ from django.views.decorators.http import require_POST
 
 from .forms import HONEYPOT, CandidateForm, CvUploadForm, PortalApplyForm, PositionForm
 from .models import Application, Candidate, Position, StageLog
-from .permissions import ALL_ROLES, EDIT_ROLES, borrar_required, get_user_role, role_required
+from .permissions import (
+    ALL_ROLES, EDIT_ROLES, borrar_busqueda_required, borrar_required, get_user_role, role_required,
+)
 from .services import (
     agente_habilitado, borrar_archivo_al_confirmar, eliminar_candidato, enrich_from_cv,
     reemplazar_cv, save_portal_candidate,
@@ -178,6 +180,23 @@ def position_edit(request, pk):
         messages.success(request, "Búsqueda actualizada.")
         return redirect("recruitment:position_detail", pk=position.pk)
     return _form_page(request, form, "Editar búsqueda", reverse("recruitment:position_list"))
+
+
+@borrar_busqueda_required
+def position_delete(request, pk):
+    """Elimina una búsqueda con sus postulaciones e historial; los postulantes quedan. GET confirma, POST borra. Exige delete_position."""
+    position = get_object_or_404(Position, pk=pk)
+    if request.method == "POST":
+        titulo = str(position)
+        position.delete()       # Application y StageLog caen en cascada; Candidate no depende de Position
+        messages.success(request, f"Búsqueda «{titulo}» eliminada, con sus postulaciones e historial.")
+        return redirect("recruitment:position_list")
+    return render(request, "recruitment/position_confirm_delete.html", {
+        "position": position,
+        "n_apps": position.applications.count(),
+        "n_hired": position.applications.filter(stage=Application.Stage.HIRED).count(),
+        "n_logs": StageLog.objects.filter(application__position=position).count(),
+    })
 
 
 @role_required(*ALL_ROLES)

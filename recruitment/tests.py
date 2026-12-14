@@ -767,3 +767,49 @@ class TextoLibreEnPostgresTests(Base):
                 self.client.post(reverse("recruitment:update_stage_ajax", args=[self.app.pk]), {"new_stage": "en_revision"})
         self.app.refresh_from_db()
         self.assertEqual(self.app.stage, "nuevo")
+
+
+class EliminarBusquedaTests(Base):
+    """Eliminar búsquedas: permiso delete_position, confirmación por GET y borrado en cascada de postulaciones (no de postulantes)."""
+    def url_borrar(self):
+        return reverse("recruitment:position_delete", args=[self.puesto.pk])
+
+    def test_sin_permiso_403_y_no_borra(self):
+        for u in (self.consulta, self.reclutador, self.otro):
+            self.entrar(u)
+            self.assertEqual(self.client.get(self.url_borrar()).status_code, 403, u.username)
+            self.assertEqual(self.client.post(self.url_borrar()).status_code, 403, u.username)
+        self.assertTrue(Position.objects.filter(pk=self.puesto.pk).exists())
+
+    def test_sin_sesion_redirige(self):
+        self.assertEqual(self.client.post(self.url_borrar()).status_code, 302)
+        self.assertTrue(Position.objects.filter(pk=self.puesto.pk).exists())
+
+    def test_get_confirma_con_lo_que_se_borra(self):
+        self.entrar(self.admin)
+        r = self.client.get(self.url_borrar())
+        self.assertContains(r, "no se puede deshacer")
+        self.assertContains(r, "1 postulación")
+        self.assertTrue(Position.objects.filter(pk=self.puesto.pk).exists())
+
+    def test_superusuario_borra_busqueda_y_postulaciones_pero_no_postulantes(self):
+        StageLog.objects.create(application=self.app, from_stage="nuevo", to_stage="entrevista_1", changed_by=self.admin)
+        self.entrar(self.admin)
+        r = self.client.post(self.url_borrar())
+        self.assertRedirects(r, reverse("recruitment:position_list"))
+        self.assertFalse(Position.objects.filter(pk=self.puesto.pk).exists())
+        self.assertFalse(Application.objects.filter(pk=self.app.pk).exists())
+        self.assertFalse(StageLog.objects.exists())
+        self.assertTrue(Candidate.objects.filter(pk=self.cand.pk).exists())
+
+    def test_con_permiso_delete_position_borra(self):
+        self.entrar(usuario("borra_busq", "view_candidate", "add_candidate", "delete_position"))
+        self.client.post(self.url_borrar())
+        self.assertFalse(Position.objects.filter(pk=self.puesto.pk).exists())
+
+    def test_boton_solo_con_permiso(self):
+        detalle = reverse("recruitment:position_detail", args=[self.puesto.pk])
+        self.entrar(self.reclutador)
+        self.assertNotContains(self.client.get(detalle), self.url_borrar())
+        self.entrar(self.admin)
+        self.assertContains(self.client.get(detalle), self.url_borrar())

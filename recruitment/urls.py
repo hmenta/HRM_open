@@ -18,6 +18,7 @@ urlpatterns = [
     path('positions/create/', views.position_create, name='position_create'),
     path('positions/<int:pk>/', views.position_detail, name='position_detail'),
     path('positions/<int:pk>/edit/', views.position_edit, name='position_edit'),
+    path('positions/<int:pk>/delete/', views.position_delete, name='position_delete'),
 
     # Postulantes (Candidates)
     path('candidates/', views.candidate_list, name='candidate_list'),

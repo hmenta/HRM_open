@@ -6,7 +6,11 @@
 <a class="crumb" href="{% url 'recruitment:position_list' %}">{% include "partials/icon.html" with name="left" %}Volver a Búsquedas</a>
 <div class="page-head">
   <div><h1>{{ position.title }}</h1><p class="lead">{{ position.client|default:"Sin cliente asignado" }} · {{ position.get_status_display }}</p></div>
-  {% if rec_edita %}<a class="btn ghost" href="{% url 'recruitment:position_edit' position.pk %}">{% include "partials/icon.html" with name="edit" %}Editar búsqueda</a>{% endif %}
+  <div class="row">
+    {# Eliminar la búsqueda pide un permiso aparte del de reclutador. #}
+    {% if rec_borra_busqueda %}<a class="btn ghost" href="{% url 'recruitment:position_delete' position.pk %}">Eliminar</a>{% endif %}
+    {% if rec_edita %}<a class="btn ghost" href="{% url 'recruitment:position_edit' position.pk %}">{% include "partials/icon.html" with name="edit" %}Editar búsqueda</a>{% endif %}
+  </div>
 </div>
 <div class="card sp">
   <table class="kv"><tbody>

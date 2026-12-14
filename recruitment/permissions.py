@@ -6,8 +6,9 @@
 - Consulta: tiene «Can view postulante» (recruitment.view_candidate). Solo lectura.
 - Cualquier otro usuario del sistema de RRHH NO ve nada de Reclutamiento (son datos personales de postulantes).
 
-Borrar postulantes es un permiso aparte (recruitment.delete_candidate), que tampoco incluye el rol Reclutador.
-Las vistas usan los decoradores `role_required` y `borrar_required`; los nombres de rol no son grupos de Django:
+Borrar postulantes y borrar búsquedas son permisos aparte (recruitment.delete_candidate y recruitment.delete_position),
+que tampoco incluye el rol Reclutador. Las vistas usan los decoradores `role_required`, `borrar_required` y
+`borrar_busqueda_required`; los nombres de rol no son grupos de Django:
 se calculan al vuelo desde los permisos (los grupos de core/perfiles.py son solo paquetes de permisos).
 """
 from functools import wraps
@@ -25,6 +26,7 @@ EDIT_ROLES = (ADMIN, RECRUITER)
 PERM_VER = "recruitment.view_candidate"
 PERM_EDITAR = "recruitment.add_candidate"
 PERM_BORRAR = "recruitment.delete_candidate"      # eliminar postulantes (permiso aparte del de reclutador)
+PERM_BORRAR_BUSQUEDA = "recruitment.delete_position"   # eliminar búsquedas (ídem)
 
 
 def get_user_role(user):
@@ -46,16 +48,29 @@ def puede_borrar(user):
     return user.is_authenticated and user.has_perm(PERM_BORRAR)
 
 
-def borrar_required(view_func):
-    """Exige sesión y el permiso recruitment.delete_candidate (si no, 403)."""
-    @wraps(view_func)
-    def _wrapped_view(request, *args, **kwargs):
-        if not request.user.is_authenticated:
-            return redirect_to_login(request.get_full_path())
-        if not puede_borrar(request.user):
-            raise PermissionDenied("No tenés permiso para eliminar postulantes.")
-        return view_func(request, *args, **kwargs)
-    return _wrapped_view
+def puede_borrar_busqueda(user):
+    """Eliminar búsquedas exige el permiso delete_position (el superusuario siempre lo tiene)."""
+    return user.is_authenticated and user.has_perm(PERM_BORRAR_BUSQUEDA)
+
+
+def _exige(puede, mensaje):
+    """Arma un decorador que exige sesión (si no, al ingreso) y que `puede(user)` sea verdadero (si no, 403)."""
+    def decorator(view_func):
+        @wraps(view_func)
+        def _wrapped_view(request, *args, **kwargs):
+            if not request.user.is_authenticated:
+                return redirect_to_login(request.get_full_path())
+            if not puede(request.user):
+                raise PermissionDenied(mensaje)
+            return view_func(request, *args, **kwargs)
+        return _wrapped_view
+    return decorator
+
+
+# Exige sesión y el permiso recruitment.delete_candidate (si no, 403).
+borrar_required = _exige(puede_borrar, "No tenés permiso para eliminar postulantes.")
+# Exige sesión y el permiso recruitment.delete_position (si no, 403).
+borrar_busqueda_required = _exige(puede_borrar_busqueda, "No tenés permiso para eliminar búsquedas.")
 
 
 def role_required(*allowed_roles):

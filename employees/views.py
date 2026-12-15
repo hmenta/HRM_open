@@ -841,6 +841,7 @@ def absence_list_view(request):
         'tipos': LeaveType.objects.filter(Q(pk__in=usados_tipo) | Q(absence_kind__in=['TOTAL', 'PARCIAL'], active=True)).order_by('name'),
         'motivos': NoveltyReason.objects.filter(Q(pk__in=usados_motivo) | Q(active=True)).order_by('name'),
         'filtrado': bool(query or solo or any(filtros.values())),
+        'n_pendientes': AbsenceCertificate.objects.filter(_PENDIENTE).distinct().count(),
     })
 
 

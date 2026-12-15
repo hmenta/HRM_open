@@ -1,5 +1,5 @@
 {# Listado de certificados de ausencia. Viene de employees.views.absence_list_view (URL absence_list). #}
-{# Variables: page (certificados paginados), query (búsqueda), ver ("pendientes" o "sin_archivos"), f (filtros elegidos: tipo, motivo, clase, desde, hasta), tipos y motivos (opciones), filtrado. Cada fila enlaza al año correspondiente de la sección Asistencia del legajo. #}
+{# Variables: page (certificados paginados), query (búsqueda), ver ("pendientes" o "sin_archivos"), n_pendientes (total de pendientes, para el botón de acceso directo), f (filtros elegidos: tipo, motivo, clase, desde, hasta), tipos y motivos (opciones), filtrado. Cada fila enlaza al año correspondiente de la sección Asistencia del legajo. #}
 {% extends "base.html" %}
 {% load archivos %}
 {% block title %}Certificados de ausencia{% endblock %}
@@ -10,6 +10,8 @@
     <p class="lead">Todas las ausencias, totales y parciales, con o sin comprobante. Cada certificado deja sus novedades en el legajo. «Pendiente»: el motivo lleva comprobante y todavía no tiene archivo.</p>
   </div>
   <div class="row">
+    {# Acceso directo a los pendientes: es lo que más se busca y el desplegable «Estado» de abajo queda al final de la fila. #}
+    <a class="btn{% if ver != 'pendientes' %} ghost{% endif %}" href="{% url 'absence_list' %}?ver=pendientes"{% if ver == 'pendientes' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="alert" %}Pendientes de certificado <span class="badge warn">{{ n_pendientes }}</span></a>
     <a class="btn ghost" href="{% url 'attendance_load' %}">{% include "partials/icon.html" with name="clock" %}Carga rápida</a>
     <a class="btn" href="{% url 'absence_create' %}">{% include "partials/icon.html" with name="plus" %}Cargar certificado</a>
   </div>
@@ -36,10 +38,10 @@
       <option value="PARCIAL"{% if f.clase == 'PARCIAL' %} selected{% endif %}>Solo parciales</option></select>
     <label class="row small" style="gap:6px">Desde <input type="date" name="desde" value="{{ f.desde }}" class="form-control" style="width:auto"></label>
     <label class="row small" style="gap:6px">Hasta <input type="date" name="hasta" value="{{ f.hasta }}" class="form-control" style="width:auto"></label>
-    <label class="sr" for="f-ver">Estado</label>
-    <select id="f-ver" name="ver" class="form-select" style="width:auto"><option value="">Todos</option>
+    <label class="row small" style="gap:6px">Estado
+    <select id="f-ver" name="ver" class="form-select" style="width:auto"><option value="">Todos los estados</option>
       <option value="pendientes"{% if ver == 'pendientes' %} selected{% endif %}>Pendientes de certificado</option>
-      <option value="sin_archivos"{% if ver == 'sin_archivos' %} selected{% endif %}>Sin archivo</option></select>
+      <option value="sin_archivos"{% if ver == 'sin_archivos' %} selected{% endif %}>Sin archivo</option></select></label>
   </div>
 </form>
 

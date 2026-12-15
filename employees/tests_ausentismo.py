@@ -299,6 +299,11 @@ class ListadoTests(Base):
         self.assertEqual(self.c.get(url, {'motivo': self.m_enf.pk}).context['page'].paginator.count, 2)
         self.assertEqual(self.c.get(url, {'tipo': self.tarde.pk}).context['page'].paginator.count, 1)
         self.assertEqual(self.c.get(url, {'desde': '2026-03-04', 'hasta': '2026-03-05'}).context['page'].paginator.count, 1)
+        # El acceso directo a pendientes está siempre a la vista, con el total, aunque haya otros filtros.
+        r = self.c.get(url, {'clase': 'PARCIAL'})
+        self.assertEqual(r.context['n_pendientes'], 1)
+        self.assertContains(r, '?ver=pendientes')
+        self.assertContains(r, 'Todos los estados')
 
 
 class NombreCortoTest(TestCase):

@@ -47,20 +47,24 @@ def puntos_por_nivel(puntos_totales, ponderacion, cantidad_niveles, nivel_1_punt
             for n in range(1, cantidad_niveles + 1)}
 
 
-def puntos_blandas(puntos_totales_factor, cantidad_niveles, niveles_competencias):
-    """Puntos del factor de habilidades blandas.
+BLANDAS_LUGARES = 5     # la planilla tiene 5 lugares para competencias blandas (a-e)
 
-    OJO, ASÍ LO CALCULA EL EXCEL: cada competencia aporta  J / 5 / SUMA(niveles) * nivel_i  y se suman las cinco, lo que da SIEMPRE
-    J / 5 (con la matriz actual, una cantidad fija de 16 puntos) sin importar qué niveles tenga cada competencia, mientras la suma de
-    niveles sea mayor que cero (si no, el Excel da error y acá 0). Probablemente es un error de la planilla (los niveles no pesan)
-    y hay que señalárselo a RRHH; mientras tanto se replica TAL CUAL para que los puntos coincidan con los del Excel.
 
-    puntos_totales_factor: J del factor (puntos_totales * ponderación). niveles_competencias: los niveles (1..5) de las competencias
-    blandas del puesto (sin las de Calidad / Medio ambiente)."""
-    if not cantidad_niveles or sum(n or 0 for n in niveles_competencias) <= 0:
+def puntos_blandas(puntos_de_niveles, niveles_competencias):
+    """Puntos del factor de habilidades y competencias blandas: el PROMEDIO de los puntos de nivel de sus competencias.
+
+    Criterio de RRHH (18/12/2026): el factor tiene que pesar su ponderación (8 %) igual que el resto. Cada competencia tiene un nivel
+    requerido de 1 a 5 y vale los puntos de ese nivel en la matriz de factores (la misma tabla que los demás factores, editable en
+    Compensaciones); el factor suma el promedio de las competencias. Con todas en el nivel 5 suma el máximo del factor (80 de 1000
+    con la matriz actual). La planilla original sumaba siempre J/5 sin importar los niveles: era un error y ya no se replica.
+
+    puntos_de_niveles: {número de nivel: puntos} del factor blandas. niveles_competencias: los niveles (1..5) de las competencias
+    blandas del puesto (sin las de Calidad / Medio ambiente); se toman hasta 5. Sin competencias con nivel, 0."""
+    niveles = [int(n) for n in niveles_competencias if n][:BLANDAS_LUGARES]
+    if not niveles:
         return CERO
-    # Suma de los 5 aportes = J/5 exacto; se calcula directo para no arrastrar errores de redondeo.
-    return redondear(a_decimal(puntos_totales_factor) / cantidad_niveles)
+    total = sum((a_decimal(puntos_de_niveles.get(n, 0)) for n in niveles), CERO)
+    return redondear(total / len(niveles))
 
 
 # ---------------------------------------------------------------------------------------------------------------------------
@@ -128,6 +132,14 @@ def grado_para_puntos(puntos, grados):
 # ---------------------------------------------------------------------------------------------------------------------------
 # Envoltorios con base de datos
 # ---------------------------------------------------------------------------------------------------------------------------
+def _puntos_de_niveles(factor):
+    """{número: puntos} de los niveles de un factor. Se guarda en el objeto para no consultar de nuevo al valuar muchos puestos
+    con la misma lista de factores."""
+    if not hasattr(factor, '_puntos_de_niveles'):
+        factor._puntos_de_niveles = {n.numero: n.puntos for n in factor.niveles.all()}
+    return factor._puntos_de_niveles
+
+
 def valuar_puesto(puesto, parametros=None, factores=None):
     """Valúa un Puesto leyendo sus niveles marcados y sus competencias. Devuelve una Valuacion.
 
@@ -147,8 +159,7 @@ def valuar_puesto(puesto, parametros=None, factores=None):
     if blandas is not None:
         pcs = puesto.competencias.all() if 'competencias' in precargado else puesto.competencias.select_related('competencia')
         niveles = [pc.nivel_requerido for pc in pcs if pc.competencia.grupo != 'calidad']
-        j = a_decimal(parametros.puntos_totales) * a_decimal(blandas.ponderacion)
-        pts_blandas = puntos_blandas(j, blandas.cantidad_niveles, niveles)
+        pts_blandas = puntos_blandas(_puntos_de_niveles(blandas), niveles)
     return valuar(puntos_marcados, [f.codigo for f in requeridos], pts_blandas)
 
 

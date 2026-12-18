@@ -42,9 +42,9 @@ class DatosDePrueba:
 
     @staticmethod
     def esperado_uno():
-        """Puntos del puesto «Uno» con la matriz sintética (niveles marcados + blandas fijo = J_blandas / 5)."""
+        """Puntos del puesto «Uno» con la matriz sintética (niveles marcados + promedio de los puntos de nivel de sus blandas)."""
         suma = sum(te.puntos_nivel(c, n, 6 if c == 'niveles_cargo' else 5) for c, n in te.MARCAS.items())
-        return Decimal(str(round(suma + te.PUNTOS_TOTALES * te.PONDERACIONES['blandas'] / 5, 3)))
+        return Decimal(str(round(suma + te.puntos_blandas_uno(), 3)))
 
     @staticmethod
     def formas(valor, decimales=1):

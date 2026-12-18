@@ -52,14 +52,16 @@ class CalculosValuacionTests(SimpleTestCase):
         self.assertEqual(pts[6], D('50.000'))
         self.assertEqual(len(pts), 6)
 
-    def test_blandas_es_fijo_sin_importar_los_niveles(self):
-        # Replica el Excel: siempre J / 5 si hay algún nivel > 0 (probable error de la planilla, ver puestos/valuacion.py).
-        j = D('50')
-        self.assertEqual(puntos_blandas(j, 5, [5, 5, 5, 5, 5]), D('10.000'))
-        self.assertEqual(puntos_blandas(j, 5, [1, 1, 1, 1, 1]), D('10.000'))
-        self.assertEqual(puntos_blandas(j, 5, [3, 0, 0, 0, 0]), D('10.000'))
-        self.assertEqual(puntos_blandas(j, 5, [0, 0, 0, 0, 0]), D('0'))
-        self.assertEqual(puntos_blandas(j, 5, []), D('0'))
+    def test_blandas_promedia_los_puntos_de_nivel_de_sus_competencias(self):
+        # Criterio de RRHH: el factor pesa su ponderación; cada competencia vale los puntos de su nivel y se promedian.
+        tabla = {1: D('0'), 2: D('32'), 3: D('48'), 4: D('64'), 5: D('80')}
+        self.assertEqual(puntos_blandas(tabla, [5, 5, 5, 5, 5]), D('80.000'))           # todas al máximo: el peso completo
+        self.assertEqual(puntos_blandas(tabla, [5, 4, 4, 3, 3]), D('60.800'))
+        self.assertEqual(puntos_blandas(tabla, [1, 1, 1, 1, 1]), D('0.000'))
+        self.assertEqual(puntos_blandas(tabla, [4, 4]), D('64.000'))                    # con menos de 5, el promedio de las que hay
+        self.assertEqual(puntos_blandas(tabla, [5, 5, 5, 5, 5, 1]), D('80.000'))        # se toman hasta 5
+        self.assertEqual(puntos_blandas(tabla, [0, None]), D('0'))
+        self.assertEqual(puntos_blandas(tabla, []), D('0'))
 
     def test_valuar_suma_y_marca_incompleta(self):
         v = valuar({'a': D('10'), 'b': D('20.5')}, ['a', 'b'], D('5'))
@@ -314,9 +316,9 @@ class ImportacionBase(TestCase):
 
     @staticmethod
     def esperado_uno():
-        """Puntos que tendría el puesto «Uno» según la matriz sintética: niveles marcados + blandas fijo (J_blandas / 5)."""
+        """Puntos que tendría el puesto «Uno» según la matriz sintética: niveles marcados + promedio de los puntos de nivel de sus blandas."""
         suma = sum(te.puntos_nivel(c, n, 6 if c == 'niveles_cargo' else 5) for c, n in te.MARCAS.items())
-        return round(suma + te.PUNTOS_TOTALES * te.PONDERACIONES['blandas'] / 5, 3)
+        return round(suma + te.puntos_blandas_uno(), 3)
 
     def importar(self, *extra, matriz=True, salida=None):
         args = ['--modelo', self.modelo, '--descripciones', self.desc]

@@ -47,6 +47,12 @@ def puntos_nivel(codigo, nivel, cantidad=5):
     return j / cantidad * nivel
 
 
+def puntos_blandas_uno():
+    """Puntos de blandas del puesto sintético por defecto: promedio de los puntos de nivel de sus 5 competencias."""
+    niveles = [4, 3, 2, 5, 1]
+    return sum(puntos_nivel('blandas', n) for n in niveles) / len(niveles)
+
+
 def hoja_valuacion(ws, corrido=False, marcas=None, competencias=None, calidad=None, puntos_cache=None, con_organigrama=True):
     """Escribe la hoja «Valuación» sintética. `marcas`: {código: nivel o lista de niveles (varias marcas) o None (sin marca)}."""
     d = -1 if corrido else 0

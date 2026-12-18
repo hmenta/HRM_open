@@ -1,0 +1,4 @@
+{# Pestañas de Compensaciones. Parámetros: seccion (matriz, factores, ranking o bitacora) y secciones ((clave, título, nombre de URL)). #}
+<nav class="chips row sp" style="gap:8px;margin-bottom:18px" aria-label="Secciones de Compensaciones">
+  {% for clave, titulo, url in secciones %}<a class="chip{% if seccion == clave %} on{% endif %}" href="{% url url %}"{% if seccion == clave %} aria-current="page"{% endif %}>{{ titulo }}</a>{% endfor %}
+</nav>

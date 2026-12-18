@@ -8,7 +8,7 @@ from core.perfiles import asegurar_perfiles
 
 
 class Command(BaseCommand):
-    help = ('Crea (o vuelve a sincronizar) los perfiles de permisos «RRHH · Administración / Operación / Reclutamiento / Consulta». '
+    help = ('Crea (o vuelve a sincronizar) los perfiles de permisos «RRHH · Administración / Operación / Reclutamiento / Consulta / Compensaciones». '
             'No toca usuarios ni otros grupos. Por defecto solo agrega permisos que falten; con --exacto también quita los que sobren.')
 
     def add_arguments(self, parser):

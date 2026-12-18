@@ -1,0 +1,59 @@
+{# Alta y edición de un puesto. Viene de puestos.views.nuevo / editar. Variables: form (PuestoForm), titulo, puesto (None en el alta). No muestra ni pide puntos: solo el nivel de cada factor con su texto. #}
+{% extends "base.html" %}
+{% block title %}{{ titulo }}{% endblock %}
+{% block content %}
+<a class="crumb" href="{% if puesto %}{% url 'puestos:detalle' puesto.pk %}{% else %}{% url 'puestos:lista' %}{% endif %}">{% include "partials/icon.html" with name="left" %}Volver</a>
+<div class="page-head"><div><h1>{{ titulo }}{% if puesto %}: {{ puesto.nombre }}{% endif %}</h1></div></div>
+<form method="post" class="card" data-once novalidate>
+  {% csrf_token %}
+  {% if form.errors %}<div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>Revisá los campos marcados: hay datos que corregir.{{ form.non_field_errors }}</div></div>{% endif %}
+
+  <h2 class="section-t">Datos generales</h2>
+  <div class="form-grid">
+    {% for field in form.datos_generales %}<div>{% include "partials/field.html" with field=field %}</div>{% endfor %}
+  </div>
+  <div class="form-grid sp">
+    <div class="wide">{% include "partials/field.html" with field=form.resumen %}</div>
+    <div class="wide">{% include "partials/field.html" with field=form.objetivo %}</div>
+    <div class="wide">{% include "partials/field.html" with field=form.funciones %}</div>
+  </div>
+
+  <h2 class="section-t">Organigrama</h2>
+  <div class="form-grid">
+    {% for field in form.organigrama %}<div>{% include "partials/field.html" with field=field %}</div>{% endfor %}
+  </div>
+
+  <h2 class="section-t">Requisitos</h2>
+  <p class="muted small">Elegí un nivel por factor. Si queda alguno «Sin marcar» la valuación del puesto queda incompleta.</p>
+  <div class="factores-form">
+    {% for fila in form.filas_factores %}
+    <div class="factor-fila">
+      {% include "partials/field.html" with field=fila.nivel sin_asterisco=True %}
+      {% include "partials/field.html" with field=fila.espec sin_asterisco=True %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <h2 class="section-t">Habilidades blandas</h2>
+  <p class="muted small">Hasta cinco, por orden de importancia. El nivel va de 1 a 5.</p>
+  <div class="comp-form">
+    {% for fila in form.filas_blandas %}
+    <div class="comp-fila">
+      {% include "partials/field.html" with field=fila.competencia sin_asterisco=True %}
+      {% include "partials/field.html" with field=fila.nivel sin_asterisco=True %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <h2 class="section-t">Calidad / Medio ambiente</h2>
+  <div class="form-grid">
+    {% for fila in form.filas_calidad %}<div>{% include "partials/field.html" with field=fila.nivel sin_asterisco=True %}</div>
+    {% empty %}<p class="muted">El diccionario no tiene competencias de este grupo.</p>{% endfor %}
+  </div>
+
+  <div class="actionbar">
+    <a class="btn ghost" href="{% if puesto %}{% url 'puestos:detalle' puesto.pk %}{% else %}{% url 'puestos:lista' %}{% endif %}">Cancelar</a>
+    <button class="btn good" type="submit">{% include "partials/icon.html" with name="check" %}Guardar</button>
+  </div>
+</form>
+{% endblock %}

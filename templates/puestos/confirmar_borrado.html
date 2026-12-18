@@ -1,0 +1,21 @@
+{# Confirmación para borrar un puesto. Viene de puestos.views.borrar. Variables: puesto, asignados (legajos con este puesto) y evaluaciones (evaluaciones de competencias que se pierden). #}
+{% extends "base.html" %}
+{% block title %}Borrar puesto{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'puestos:detalle' puesto.pk %}">{% include "partials/icon.html" with name="left" %}Volver al puesto</a>
+<div class="page-head"><div><h1>Borrar puesto</h1></div></div>
+<form method="post" class="card" data-once>
+  {% csrf_token %}
+  <p><b>{{ puesto.nombre }}</b>{% if puesto.area %} · {{ puesto.area }}{% endif %}</p>
+  <ul class="lista">
+    <li>Se borran su descripción, sus funciones, sus requisitos y sus competencias.</li>
+    <li>{% if asignados %}<b>{{ asignados }} legajo{{ asignados|pluralize }}</b> quedan sin puesto asignado.{% else %}Ningún legajo lo tiene asignado.{% endif %}</li>
+    <li>{% if evaluaciones %}Se pierden <b>{{ evaluaciones }} evaluaci{{ evaluaciones|pluralize:"ón,ones" }}</b> de competencias ya cargadas.{% else %}No hay evaluaciones de competencias cargadas.{% endif %}</li>
+    <li><b>No se puede deshacer.</b></li>
+  </ul>
+  <div class="actionbar">
+    <a class="btn ghost" href="{% url 'puestos:detalle' puesto.pk %}">Cancelar</a>
+    <button class="btn danger" type="submit">Borrar puesto</button>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,102 @@
+{# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html y su contexto lo arma puestos.views_legajo.contexto (vía _sec_competencias). #}
+{# Variables: asignado/puesto (puesto asignado o None), puestos (para el selector), sugerido, cambiar_a (cambio de puesto a confirmar), evaluable, filas, resumen, estados, grado (solo con comp_ve). Sin puntos ni ponderaciones. #}
+<div class="card">
+  <div class="row between">
+    <h2 style="margin:0">Competencias</h2>
+    {% if puesto %}<a class="btn ghost sm" href="{% url 'puestos:detalle' puesto.pk %}">{% include "partials/icon.html" with name="doc" %}Ver descripción del puesto</a>{% endif %}
+  </div>
+
+  {% if puesto %}
+  <p class="sp" style="margin-top:12px"><span class="muted small">Puesto asignado:</span> <b>{{ puesto.nombre }}</b>
+    {% if puesto.area %}<span class="muted small"> · {{ puesto.area }}{% if puesto.departamento %} / {{ puesto.departamento }}{% endif %}</span>{% endif %}
+    {% if comp_ve and grado %}<span class="badge info">Grado {{ grado.numero }}</span>{% endif %}
+    {% if asignado.desde %}<span class="muted small"> · desde {{ asignado.desde|date:"d/m/Y" }}</span>{% endif %}</p>
+  {% else %}
+  <p class="muted small" style="margin-top:8px">Este colaborador todavía no tiene un puesto asignado. Al asignarlo se cargan los factores y competencias que el puesto requiere, para evaluar cada uno.</p>
+  {% endif %}
+
+  {# Cambio de puesto: paso 2 (confirmar). #}
+  {% if cambiar_a %}
+  <div class="alert warning" role="alert" style="margin-top:12px">
+    <p style="margin:0 0 8px"><b>¿Cambiar el puesto a «{{ cambiar_a.nombre }}»?</b> Las evaluaciones del puesto actual ({{ puesto.nombre }}) quedan guardadas, pero ya no se van a mostrar acá{% if evaluaciones_previas %}; las de otros puestos anteriores tampoco{% endif %}.</p>
+    <form method="post" action="{% url 'employee_competencias_guardar' employee.pk %}" class="row">
+      {% csrf_token %}
+      <input type="hidden" name="accion" value="confirmar_cambio"><input type="hidden" name="puesto" value="{{ cambiar_a.pk }}">
+      <button class="btn" type="submit">Confirmar el cambio</button>
+      <a class="btn ghost" href="{% url 'employee_section' employee.pk 'competencias' %}">Cancelar</a>
+    </form>
+  </div>
+  {% endif %}
+
+  {# Selector de puesto (asignar o cambiar). #}
+  <form method="post" action="{% url 'employee_competencias_guardar' employee.pk %}" class="comp-asignar sp">
+    {% csrf_token %}
+    <input type="hidden" name="accion" value="asignar">
+    <div class="field">
+      <label for="comp-puesto">{% if puesto %}Cambiar de puesto{% else %}Asignar puesto{% endif %}</label>
+      <select id="comp-puesto" name="puesto" required>
+        <option value="">Elegí un puesto…</option>
+        {% for p in puestos %}<option value="{{ p.pk }}"{% if sugerido and p.pk == sugerido.pk %} selected{% endif %}>{{ p.nombre }}{% if p.area %} · {{ p.area }}{% endif %}{% if p.estado == 'pendiente' %} (pendiente de descripción){% endif %}</option>{% endfor %}
+      </select>
+      {% if sugerido %}<div class="help">Sugerido por el puesto del legajo («{{ employee.position }}»).</div>{% endif %}
+    </div>
+    <button class="btn{% if puesto %} ghost{% endif %}" type="submit">{% if puesto %}Cambiar{% else %}Asignar{% endif %}</button>
+  </form>
+  {% if not puestos %}<p class="muted small sp">Todavía no hay puestos cargados en el sistema.</p>{% endif %}
+</div>
+
+{% if puesto and not evaluable %}
+<div class="card sp">
+  <p class="muted" style="margin:0">El puesto «{{ puesto.nombre }}» todavía no tiene descripción ni valuación cargadas, así que no hay factores ni competencias para evaluar. Cuando se describa, van a aparecer acá.</p>
+</div>
+{% endif %}
+
+{% if evaluable %}
+<div class="card sp">
+  <h2 style="margin-top:0">Evaluación</h2>
+  <p class="comp-resumen" aria-live="polite">
+    <span class="badge ok">{{ resumen.cumple }} cumple</span>
+    <span class="badge warn">{{ resumen.en_proceso }} en proceso</span>
+    <span class="badge err">{{ resumen.no_cumple }} no cumple</span>
+    <span class="badge mut">{{ resumen.no_requiere }} no requiere</span>
+    <span class="badge info">{{ resumen.sin_evaluar }} sin evaluar</span>
+  </p>
+  <form method="post" action="{% url 'employee_competencias_guardar' employee.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="accion" value="guardar"><input type="hidden" name="puesto" value="{{ puesto.pk }}">
+    <div class="table-wrap sp">
+      <table class="comp-tabla">
+        <thead><tr><th>Factor / competencia</th><th>Lo que pide el puesto</th><th>Cumplimiento y observación</th></tr></thead>
+        <tbody>
+        {% for f in filas %}
+          {% ifchanged f.tipo f.grupo %}{% if f.tipo == 'competencia' %}<tr class="comp-grupo"><th colspan="3" scope="colgroup">{% if f.es_calidad %}Calidad / Medio ambiente{% else %}Competencias · {{ f.grupo }}{% endif %}</th></tr>{% elif forloop.first %}<tr class="comp-grupo"><th colspan="3" scope="colgroup">Factores del puesto</th></tr>{% endif %}{% endifchanged %}
+          <tr>
+            <td><b>{{ f.nombre }}</b>{% if f.tipo == 'factor' and f.grupo %}<small>{{ f.grupo }}</small>{% endif %}</td>
+            <td class="comp-ref">
+              {% if f.tipo == 'factor' %}
+                {% if f.nivel %}<div><span class="badge info">Nivel {{ f.nivel.numero }}</span> {{ f.nivel.descripcion }}</div>{% else %}<div class="muted small">Sin nivel marcado en el puesto.</div>{% endif %}
+                {% if f.especificacion %}<small>{{ f.especificacion }}</small>{% endif %}
+                {% if f.no_aplica %}<small class="comp-pista">El puesto no lo requiere.</small>{% endif %}
+              {% else %}
+                <div><span class="badge info">Nivel {{ f.nivel_requerido }} de 5</span></div>
+                {% if f.definicion %}<details><summary>Definición</summary><p class="small" style="margin:6px 0 0">{{ f.definicion }}</p></details>{% endif %}
+              {% endif %}
+            </td>
+            <td>
+              <fieldset class="comp-radios">
+                <legend class="comp-leg">Cumplimiento de {{ f.nombre }}</legend>
+                {% for valor, etiqueta in estados %}
+                <label class="est-{{ valor }}"><input type="radio" name="estado_{{ f.clave }}" value="{{ valor }}"{% if f.estado == valor %} checked{% endif %}> {{ etiqueta }}</label>
+                {% endfor %}
+                <label class="est-sin"><input type="radio" name="estado_{{ f.clave }}" value=""{% if not f.estado %} checked{% endif %}> Sin evaluar</label>
+              </fieldset>
+              <input type="text" name="obs_{{ f.clave }}" value="{{ f.observacion }}" maxlength="{{ largo_obs }}" aria-label="Observación sobre {{ f.nombre }}" placeholder="Observación"></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="row sp"><button class="btn" type="submit">{% include "partials/icon.html" with name="check" %}Guardar evaluación</button></div>
+  </form>
+</div>
+{% endif %}

@@ -34,6 +34,10 @@ urlpatterns = [
     # Reclutamiento (búsquedas, postulantes y tablero de selección)
     path('recruitment/', include('recruitment.urls')),
 
+    # Descripción y valuación de puestos (todos con sesión) y Compensaciones (permiso compensaciones.ver_compensaciones)
+    path('puestos/', include('puestos.urls')),
+    path('compensaciones/', include('compensaciones.urls')),
+
     # Reportes (permiso core.view_reports)
     path('', include('core.urls')),
 

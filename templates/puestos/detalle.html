@@ -1,0 +1,125 @@
+{# Descripción de un puesto (imprimible). Viene de puestos.views.detalle. #}
+{# Variables: puesto, funciones, factores (lista de {factor, nivel, especificacion} y, SOLO con comp_ve, puntos), blandas y calidad (competencias del puesto), colaboradores, incompleta, rangos (1..5), puede_editar, puede_borrar, comp_ve. Con comp_ve también: puntos, es_referencia, grado, puntos_blandas y rango. Sin comp_ve esta plantilla no recibe ningún número de puntos, grado ni dinero. #}
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ puesto.nombre }}{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'puestos:lista' %}">{% include "partials/icon.html" with name="left" %}Volver a Puestos</a>
+<div class="page-head">
+  <div>
+    <h1>{{ puesto.nombre }}</h1>
+    <p class="lead">{{ puesto.area|default:"Sin área" }}{% if puesto.departamento %} · {{ puesto.departamento }}{% endif %}</p>
+    <div class="row" style="gap:8px;margin-top:10px">
+      {% if puesto.estado == 'pendiente' %}<span class="badge mut">Pendiente de descripción</span>{% elif incompleta %}<span class="badge warn">Valuación incompleta</span>{% else %}<span class="badge ok">Descripto</span>{% endif %}
+    </div>
+  </div>
+  <div class="row">
+    <button class="btn ghost" type="button" data-imprimir>{% include "partials/icon.html" with name="file" %}Imprimir</button>
+    {% if puede_editar %}<a class="btn" href="{% url 'puestos:editar' puesto.pk %}">{% include "partials/icon.html" with name="edit" %}Editar</a>{% endif %}
+    {% if puede_borrar %}<a class="btn ghost" href="{% url 'puestos:borrar' puesto.pk %}">Borrar</a>{% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Datos generales</h2>
+  <dl class="dl sp">
+    <div><dt>Puesto</dt><dd>{{ puesto.nombre }}</dd></div>
+    <div><dt>Área</dt><dd>{{ puesto.area|default:"—" }}</dd></div>
+    <div><dt>Departamento</dt><dd>{{ puesto.departamento|default:"—" }}</dd></div>
+    <div><dt>Código</dt><dd>{{ puesto.codigo|default:"—" }}</dd></div>
+    <div><dt>Categoría de convenio</dt><dd>{{ puesto.categoria_convenio|default:"—" }}</dd></div>
+    <div><dt>Fecha de relevamiento</dt><dd>{{ puesto.fecha_relevamiento|date:"d/m/Y"|default:"—" }}</dd></div>
+    <div><dt>Descripción realizada por</dt><dd>{{ puesto.realizada_por|default:"—" }}</dd></div>
+  </dl>
+</div>
+
+<div class="card">
+  <h2>Resumen general de la posición</h2>
+  <p class="sp texto">{{ puesto.resumen|default:"Sin cargar."|linebreaksbr }}</p>
+  <h2 class="sp">Objetivo del puesto</h2>
+  <p class="sp texto">{{ puesto.objetivo|default:"Sin cargar."|linebreaksbr }}</p>
+</div>
+
+<div class="card">
+  <h2>Funciones</h2>
+  {% if funciones %}
+  <ol class="funciones sp">{% for f in funciones %}<li>{{ f.texto }}</li>{% endfor %}</ol>
+  {% else %}<p class="muted sp">Sin funciones cargadas.</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>Organigrama</h2>
+  <dl class="dl sp">
+    <div><dt>Supervisor inmediato</dt><dd>{{ puesto.supervisor_inmediato|default:"—" }}</dd></div>
+    <div><dt>Asistente</dt><dd>{{ puesto.asistente|default:"—" }}</dd></div>
+    <div><dt>Subordinados</dt><dd>{{ puesto.subordinados|default:"—" }}</dd></div>
+  </dl>
+</div>
+
+<div class="card flush">
+  <div style="padding:24px 24px 0">
+    <h2>Requisitos{% if comp_ve %}<span class="conf"> y valuación</span>{% endif %}</h2>
+    {% if comp_ve %}
+    <p class="muted small conf">Los puntos y el grado solo los ven quienes tienen acceso a Compensaciones, y no salen al imprimir.</p>
+    {% endif %}
+  </div>
+  <div class="table-wrap sp">
+    <table>
+      <caption class="sr">Factor, nivel requerido y especificación{% if comp_ve %}, con sus puntos{% endif %}</caption>
+      <thead><tr><th scope="col">Factor</th><th scope="col">Nivel requerido</th><th scope="col">Especialidad / Especificación</th>{% if comp_ve %}<th scope="col" class="r conf">Puntos</th>{% endif %}</tr></thead>
+      <tbody>
+      {% for f in factores %}
+        <tr>
+          <th scope="row" class="rowh">{{ f.factor.nombre }}{% if f.factor.grupo %}<small>{{ f.factor.grupo }}</small>{% endif %}</th>
+          <td>{% if f.nivel %}<b>Nivel {{ f.nivel.numero }}</b><small>{{ f.nivel.descripcion }}</small>{% else %}<span class="badge warn">Sin marcar</span>{% endif %}</td>
+          <td>{{ f.especificacion|default:"—" }}</td>
+          {% if comp_ve %}<td class="r nowrap conf">{% if f.puntos is not None %}{{ f.puntos|floatformat:1 }}{% else %}—{% endif %}</td>{% endif %}
+        </tr>
+      {% empty %}
+        <tr><td colspan="{% if comp_ve %}4{% else %}3{% endif %}"><div class="empty"><b>No hay factores cargados</b>Importá el modelo de valuación con el comando importar_puestos.</div></td></tr>
+      {% endfor %}
+      {% if comp_ve %}
+        <tr class="conf"><th scope="row" class="rowh">Habilidades y competencias blandas<small>Según las competencias de abajo</small></th><td colspan="2">—</td><td class="r nowrap">{% if puntos_blandas is not None %}{{ puntos_blandas|floatformat:1 }}{% else %}—{% endif %}</td></tr>
+      {% endif %}
+      </tbody>
+      {% if comp_ve %}
+      <tfoot class="conf"><tr>
+        <td colspan="3"><b>Total{% if es_referencia %} (de referencia, del ranking){% endif %}</b>{% if incompleta and not es_referencia %}<small>Valuación incompleta: no se asigna grado.</small>{% endif %}</td>
+        <td class="r nowrap"><b>{% if puntos is not None %}{{ puntos|floatformat:1 }}{% else %}—{% endif %}</b></td>
+      </tr></tfoot>
+      {% endif %}
+    </table>
+  </div>
+  {% if comp_ve %}
+  <div class="conf" style="padding:0 24px 24px">
+    <dl class="dl sp">
+      <div><dt>Grado</dt><dd>{% if grado %}{{ grado.numero }}{% else %}Sin grado{% endif %}</dd></div>
+      {% if rango %}
+      <div><dt>Mínimo del grado</dt><dd>{{ rango.minimo }}</dd></div>
+      <div><dt>Percentil 50 del grado</dt><dd>{{ rango.p50 }}</dd></div>
+      <div><dt>Máximo del grado</dt><dd>{{ rango.maximo }}</dd></div>
+      {% endif %}
+    </dl>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Competencias</h2>
+  <p class="muted small">Nivel requerido de 1 a 5. Tocá una competencia para ver su definición.</p>
+  <h3 class="grupo">Habilidades blandas</h3>
+  {% include "puestos/_competencias_lista.html" with lista=blandas rangos=rangos %}
+  <h3 class="grupo">Calidad / Medio ambiente</h3>
+  {% include "puestos/_competencias_lista.html" with lista=calidad rangos=rangos %}
+</div>
+
+<div class="card">
+  <h2>Colaboradores con este puesto</h2>
+  {% if colaboradores %}
+  <ul class="lista sp">
+    {% for a in colaboradores %}<li><a href="{% url 'employee_detail' a.employee.pk %}">{{ a.employee.last_name }}, {{ a.employee.first_name }}</a>{% if a.desde %}<small>Desde {{ a.desde|date:"d/m/Y" }}</small>{% endif %}</li>{% endfor %}
+  </ul>
+  {% else %}<p class="muted sp">Nadie tiene asignado este puesto todavía.</p>{% endif %}
+</div>
+<script src="{% static 'rrhh/js/puestos.js' %}" defer></script>
+{% endblock %}

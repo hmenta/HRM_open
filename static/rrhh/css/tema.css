@@ -25,6 +25,14 @@ html{scrollbar-color:#2c3a9a #070322;scrollbar-width:thin}
 .nav a{transition:background .18s,color .18s,box-shadow .18s}
 .nav a.act{background:linear-gradient(135deg,rgba(42,155,239,.38),rgba(93,76,232,.34));box-shadow:inset 0 0 0 1px rgba(99,184,255,.5),0 6px 18px -8px #1c8bdc}
 .who .name{padding:6px 14px;border-radius:99px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);color:var(--tx);font-weight:500}
+/* Siempre dos filas: arriba el logo (izquierda) y Portal / usuario / Salir (derecha); abajo el menú, centrado.
+   Antes, según el ancho, el menú entraba en la primera fila y el bloque del usuario caía solo, abajo a la izquierda.
+   .topbar::after es un corte de línea invisible (ancho 100 %, alto 0) que se ubica entre el usuario (orden 1) y el menú (orden 3). */
+.topbar{row-gap:6px}
+.topbar::after{content:"";order:2;flex-basis:100%;height:0}
+.who{order:1;margin-left:auto;justify-content:flex-end}
+.topbar .nav{order:3;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.topbar .nav::-webkit-scrollbar{display:none}
 
 /* ---------- Títulos de página ---------- */
 .page-head h1{background:linear-gradient(90deg,#fff 30%,#a9d4ff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
@@ -213,4 +221,34 @@ td.r.nowrap .btn+.btn{margin-left:6px}
   .nav::-webkit-scrollbar{display:none}
   .who{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
   .wrap{padding:22px 16px 56px}
+}
+
+/* ===== Legajo: competencias =====
+   Sección «Competencias» de la ficha (templates/employees/secciones/competencias.html). La tabla va dentro de .table-wrap, así que
+   a 800px se desplaza dentro de su tarjeta y no ensancha la página. */
+.comp-asignar{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.comp-asignar .field{flex:1 1 280px;min-width:0}
+.comp-resumen{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+.comp-tabla{min-width:640px}
+.comp-tabla td{vertical-align:top}
+.comp-tabla tr.comp-grupo th{background:rgba(120,130,255,.1);font-size:12.5px;text-transform:none;letter-spacing:.02em;text-align:left}
+.comp-ref{max-width:360px}
+.comp-ref small{display:block;margin-top:4px;color:var(--mut)}
+.comp-ref small.comp-pista{color:#f6b777}
+.comp-ref details summary{cursor:pointer;color:var(--mut);font-size:13px}
+.comp-radios{border:0;margin:0;padding:0;min-width:236px;display:grid;grid-template-columns:repeat(3,auto);gap:6px;justify-content:start}
+.comp-radios label{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border:1px solid rgba(255,255,255,.12);border-radius:999px;font-size:13px;white-space:nowrap;cursor:pointer;margin:0}
+.comp-radios input{width:auto;margin:0}
+.comp-radios label:has(input:checked){border-color:rgba(99,184,255,.6);background:rgba(99,184,255,.14)}
+.comp-radios label.est-cumple:has(input:checked){border-color:rgba(76,208,138,.5);background:rgba(76,208,138,.14)}
+.comp-radios label.est-en_proceso:has(input:checked){border-color:rgba(240,163,94,.5);background:rgba(240,163,94,.14)}
+.comp-radios label.est-no_cumple:has(input:checked){border-color:rgba(255,143,132,.5);background:rgba(255,143,132,.14)}
+.comp-radios label:focus-within{outline:2px solid #8fcbff;outline-offset:2px}
+.comp-leg{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.comp-tabla input[type=text]{width:100%;min-width:0;margin-top:8px}
+
+/* Menú superior con muchas entradas (con Puestos y Compensaciones llega a 10): en vez de cortarse y obligar a deslizar sin que se
+   note, pasa a dos renglones dentro de la misma píldora. En celular (≤560 px) sigue deslizándose de costado. */
+@media (min-width:561px){
+  .topbar .nav{flex-wrap:wrap;justify-content:center;overflow:visible;border-radius:22px}
 }

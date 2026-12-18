@@ -1,0 +1,22 @@
+{# Edición de los parámetros de la matriz. Viene de compensaciones.views.parametros_editar. Variable: form (ParametrosForm). #}
+{% extends "base.html" %}
+{% block title %}Editar parámetros{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'compensaciones:inicio' %}">{% include "partials/icon.html" with name="left" %}Volver a la matriz salarial</a>
+<div class="page-head"><div><h1>Editar los parámetros</h1>
+  <p class="lead">Amplitud, progresión y vigencia. Podés guardarlos sin tocar la matriz, o recalcular los grados anclando el más alto (con vista previa antes de guardar).</p></div></div>
+<form method="post" class="card" data-once novalidate>
+  {% csrf_token %}
+  {% if form.errors %}<div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>Revisá los campos marcados: hay datos que corregir.</div></div>{% endif %}
+  <div class="form-grid">
+    {% for field in form %}<div>{% include "partials/field.html" with field=field %}</div>{% endfor %}
+  </div>
+  <div class="actionbar">
+    <a class="btn ghost" href="{% url 'compensaciones:inicio' %}">Cancelar</a>
+    <div class="row">
+      <button class="btn ghost" type="submit" name="accion" value="recalcular">Recalcular la matriz</button>
+      <button class="btn good" type="submit" name="accion" value="guardar">{% include "partials/icon.html" with name="check" %}Guardar sin recalcular</button>
+    </div>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,30 @@
+{# Ranking de puestos por puntos. Viene de compensaciones.views.ranking. CONFIDENCIAL. Variables: filas ({puesto, puntos, es_referencia, incompleta, grado}). #}
+{% extends "base.html" %}
+{% load comp_formato %}
+{% block title %}Compensaciones · Ranking de puestos{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Compensaciones</h1><p class="lead">Puestos ordenados por puntos. «Referencia»: puntos del ranking de un puesto que todavía no tiene valuación propia.</p></div></div>
+{% include "compensaciones/_nav.html" %}
+<div class="card flush">
+  <div class="table-wrap">
+    <table class="num-tabla">
+      <caption class="sr">Ranking de puestos</caption>
+      <thead><tr><th scope="col" class="r">#</th><th scope="col">Puesto</th><th scope="col">Área</th><th scope="col" class="r">Puntos</th><th scope="col">Grado</th><th scope="col" class="r">Mínimo</th><th scope="col" class="r">P50</th><th scope="col" class="r">Máximo</th></tr></thead>
+      <tbody>
+      {% for r in filas %}
+        <tr>
+          <td class="r">{{ forloop.counter }}</td>
+          <th scope="row" class="rowh"><a href="{% url 'puestos:detalle' r.puesto.pk %}">{{ r.puesto.nombre }}</a>{% if r.puesto.departamento %}<small>{{ r.puesto.departamento }}</small>{% endif %}</th>
+          <td>{{ r.puesto.area|default:"—" }}</td>
+          <td class="r nowrap">{% if r.puntos is not None %}{{ r.puntos|floatformat:1 }}{% if r.es_referencia %} <span class="badge mut">referencia</span>{% endif %}{% else %}<span class="badge warn">{% if r.incompleta %}Valuación incompleta{% else %}Sin puntos{% endif %}</span>{% endif %}</td>
+          <td>{% if r.grado %}{{ r.grado.numero }}{% else %}—{% endif %}</td>
+          <td class="r nowrap">{% if r.grado %}{{ r.grado.minimo|pesos }}{% endif %}</td><td class="r nowrap">{% if r.grado %}{{ r.grado.p50|pesos }}{% endif %}</td><td class="r nowrap">{% if r.grado %}{{ r.grado.maximo|pesos }}{% endif %}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="8"><div class="empty"><b>No hay puestos cargados</b></div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

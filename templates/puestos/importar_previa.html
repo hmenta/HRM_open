@@ -1,0 +1,38 @@
+{# Importar planillas: paso 2 (vista previa, todavía no se guardó nada). Variables: filas ({puesto, existente, advertencias, marcados, n_factores, asignados}), errores, token, crean, actualizan. #}
+{% extends "base.html" %}
+{% block title %}Vista previa de la importación{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Vista previa de la importación</h1>
+  <p class="lead">Todavía no se guardó nada. Revisá lo que se va a hacer y confirmá.</p></div></div>
+{% if errores %}<div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div><b>Estas planillas no se pueden importar:</b><br>{% for e in errores %}{{ e }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</div></div>{% endif %}
+<div class="card flush">
+  <div class="table-wrap">
+    <table>
+      <caption class="sr">Puestos que se crean o se actualizan</caption>
+      <thead><tr><th scope="col">Puesto</th><th scope="col">Qué pasa</th><th scope="col">Área / Departamento</th><th scope="col" class="r">Funciones</th><th scope="col" class="r">Factores marcados</th><th scope="col">Avisos</th></tr></thead>
+      <tbody>
+      {% for f in filas %}
+        <tr>
+          <th scope="row" class="rowh">{{ f.puesto.nombre }}<small>{{ f.puesto.archivo }}</small></th>
+          <td>{% if f.existente %}<span class="badge info">Se actualiza</span>{% if f.asignados %}<small>{{ f.asignados }} legajo{{ f.asignados|pluralize }} lo conserva{{ f.asignados|pluralize:",n" }}</small>{% endif %}{% else %}<span class="badge ok">Se crea</span>{% endif %}</td>
+          <td>{{ f.puesto.area|default:"—" }}{% if f.puesto.departamento %}<small>{{ f.puesto.departamento }}</small>{% endif %}</td>
+          <td class="r">{{ f.puesto.funciones|length }}</td>
+          <td class="r nowrap">{{ f.marcados }} de {{ f.n_factores }}</td>
+          <td>{% for a in f.advertencias %}<small class="aviso">{{ a }}</small>{% empty %}<span class="muted small">Sin avisos</span>{% endfor %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="count">{{ crean }} se crea{{ crean|pluralize:",n" }} · {{ actualizan }} se actualiza{{ actualizan|pluralize:",n" }}</div>
+</div>
+<form method="post" class="card sp" data-once>
+  {% csrf_token %}
+  <input type="hidden" name="token" value="{{ token }}">
+  <p class="muted small" style="margin-top:0">Al actualizar un puesto existente se reemplazan sus funciones, requisitos y competencias por los de la planilla.</p>
+  <div class="actionbar" style="margin-top:0">
+    <button class="btn ghost" type="submit" name="accion" value="cancelar">Cancelar</button>
+    <button class="btn good" type="submit" name="accion" value="confirmar">{% include "partials/icon.html" with name="check" %}Confirmar la importación</button>
+  </div>
+</form>
+{% endblock %}

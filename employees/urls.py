@@ -5,6 +5,8 @@ carga masiva de recibos. Los `name=` son los que usan las plantillas con {% url 
 """
 from django.urls import path
 
+from puestos import views_legajo
+
 from . import import_views, recibos_views, views
 
 urlpatterns = [
@@ -17,8 +19,10 @@ urlpatterns = [
     path('employees/editar/<int:pk>/', views.employee_update_view, name='employee_update'),
     path('employee/<int:pk>/', views.employee_detail_view, name='employee_detail'),
     path('employee/<int:pk>/reingreso/', views.employee_rehire_view, name='employee_rehire'),
+    # Competencias del legajo: único POST (asignar/cambiar puesto y guardar evaluaciones); la pantalla es la sección «competencias»
+    path('employee/<int:pk>/competencias/guardar/', views_legajo.guardar, name='employee_competencias_guardar'),
     # Secciones de la ficha (misma vista que el detalle; el <slug> elige la pestaña): familia, formacion, documentos, recibos, asistencia, licencias, viaticos, casos, puestos,
-    # reservado, sistema
+    # reservado, sistema, competencias
     path('employee/<int:pk>/<slug:seccion>/', views.employee_detail_view, name='employee_section'),
 
     # Novedades de asistencia y viáticos (todo el personal)

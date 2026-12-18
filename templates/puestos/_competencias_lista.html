@@ -1,0 +1,14 @@
+{# Lista de competencias de un puesto con su nivel requerido (1 a 5, con puntos) y la definición del diccionario en un desplegable. Parámetros: lista (PuestoCompetencia) y rangos (1..5). #}
+{% if lista %}
+<ul class="comps">
+  {% for pc in lista %}
+  <li>
+    <details>
+      <summary><span class="comp-n">{{ pc.competencia.nombre }}</span>
+        <span class="nivel" role="img" aria-label="Nivel {{ pc.nivel_requerido }} de 5">{% for n in rangos %}<i{% if n <= pc.nivel_requerido %} class="on"{% endif %}></i>{% endfor %}<b>{{ pc.nivel_requerido }}</b></span></summary>
+      <p>{{ pc.competencia.definicion|default:"Sin definición en el diccionario."|linebreaksbr }}</p>
+    </details>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}<p class="muted">No se pidieron.</p>{% endif %}

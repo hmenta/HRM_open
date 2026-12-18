@@ -1,0 +1,30 @@
+{# Diccionario de competencias por grupo, con definiciones. Viene de puestos.views.competencias. Variables: grupos (lista de {clave, etiqueta, items}) y puede_editar. #}
+{% extends "base.html" %}
+{% block title %}Diccionario de competencias{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Diccionario de competencias</h1>
+    <p class="lead">Las habilidades blandas y de Calidad / Medio ambiente que se relacionan con cada puesto.</p>
+  </div>
+</div>
+{% include "puestos/_nav.html" with seccion="competencias" %}
+{% for g in grupos %}
+<div class="card{% if not forloop.first %}{% endif %}">
+  <h2>{{ g.etiqueta }}</h2>
+  {% if g.items %}
+  <ul class="comps sp">
+    {% for c in g.items %}
+    <li>
+      <details>
+        <summary><span class="comp-n">{{ c.nombre }}</span><span class="badge mut">{{ c.n_puestos }} puesto{{ c.n_puestos|pluralize }}</span></summary>
+        <p>{{ c.definicion|default:"Sin definición."|linebreaksbr }}</p>
+        {% if puede_editar %}<a class="btn ghost sm" href="{% url 'puestos:competencia_editar' c.pk %}">{% include "partials/icon.html" with name="edit" %}Editar</a>{% endif %}
+      </details>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted sp">No hay competencias en este grupo.</p>{% endif %}
+</div>
+{% endfor %}
+{% endblock %}

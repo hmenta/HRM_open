@@ -28,6 +28,12 @@
     <a href="{% url 'attendance_list' %}"{% if '/novedades/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="clock" %}Novedades</a>
     <a href="{% url 'expense_list' %}"{% if '/viaticos/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="wallet" %}Viáticos</a>
     <a href="{% url 'absence_list' %}"{% if '/absences/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="doc" %}Certificados</a>
+    {# Puestos: descripción y diccionario de competencias, para todos con sesión (sin puntos ni grados salvo con comp_ve). #}
+    <a href="{% url 'puestos:lista' %}"{% if '/puestos/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="briefcase" %}Puestos</a>
+    {# Compensaciones (confidencial): comp_ve lo agrega compensaciones.context_processors; solo con compensaciones.ver_compensaciones. #}
+    {% if comp_ve %}
+    <a href="{% url 'compensaciones:inicio' %}"{% if '/compensaciones/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="wallet" %}Compensaciones</a>
+    {% endif %}
     {# rec_acceso lo agrega recruitment.context_processors.recruitment_roles: solo quien tiene acceso a Reclutamiento ve esta entrada. #}
     {% if rec_acceso %}
     <a href="{% url 'recruitment:position_list' %}"{% if '/recruitment/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="users" %}Reclutamiento</a>

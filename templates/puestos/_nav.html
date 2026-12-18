@@ -1,0 +1,5 @@
+{# Pestañas de Puestos (Puestos y Diccionario de competencias). Parámetro: seccion ('puestos' o 'competencias'), que marca la activa. #}
+<div class="chips row sp" style="gap:8px;margin-bottom:18px">
+  <a class="chip{% if seccion == 'puestos' %} on{% endif %}" href="{% url 'puestos:lista' %}"{% if seccion == 'puestos' %} aria-current="page"{% endif %}>Puestos</a>
+  <a class="chip{% if seccion == 'competencias' %} on{% endif %}" href="{% url 'puestos:competencias' %}"{% if seccion == 'competencias' %} aria-current="page"{% endif %}>Diccionario de competencias</a>
+</div>

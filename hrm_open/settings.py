@@ -62,6 +62,8 @@ INSTALLED_APPS = [
     'accounts',
     'employees',
     'recruitment',
+    'puestos',
+    'compensaciones',
 ]
 
 # El orden importa: WhiteNoise va justo después de SecurityMiddleware para servir los estáticos sin pasar por
@@ -95,6 +97,8 @@ TEMPLATES = [
                 'employees.context_processors.company_context',
                 # Rol del usuario en Reclutamiento (menú y botones)
                 'recruitment.context_processors.recruitment_roles',
+                # Permisos de Compensaciones (comp_ve / comp_edita): puntos, grados y valores salariales son confidenciales
+                'compensaciones.context_processors.compensaciones_permisos',
             ],
         },
     },

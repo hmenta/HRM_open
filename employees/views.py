@@ -433,6 +433,7 @@ _MENU = [
     ('viaticos', 'Viáticos', 'wallet', ('expense_reports',)),
     ('casos', 'Casos', 'flag', ('cases',)),
     ('puestos', 'Historial de puestos', 'briefcase', ('position_history',)),
+    ('competencias', 'Competencias', 'ok', ()),          # puesto asignado y evaluación de sus factores y competencias (puestos/views_legajo.py)
     ('ingresos', 'Historial de ingresos', 'calendar', ('employment_history',)),
     ('reservado', 'Datos reservados', 'lock', ()),
     ('sistema', 'Sistema anterior', 'db', ()),
@@ -485,6 +486,8 @@ def _menu(employee, activa, ve_recibos, ve_reservado, filas_legacy):
             cantidad = len(filas_legacy)
         elif slug == 'reservado':
             cantidad = None
+        elif slug == 'competencias':
+            cantidad = _cantidad_competencias(employee)
         else:
             cantidad = sum(getattr(employee, r).count() for r in relaciones)
         url = (reverse('employee_detail', args=[employee.pk]) if slug == 'resumen'
@@ -768,6 +771,18 @@ def _sec_puestos(request, employee, filas_legacy):
     return {'cambios': list(employee.position_history.all())}
 
 
+def _cantidad_competencias(employee):
+    """Evaluaciones cargadas del puesto actual (el número del menú de «Competencias»)."""
+    from puestos.views_legajo import cantidad_menu
+    return cantidad_menu(employee)
+
+
+def _sec_competencias(request, employee, filas_legacy):
+    """Puesto asignado y evaluación de competencias: la lógica está en puestos/views_legajo.py (import diferido: evita el ciclo con la app puestos)."""
+    from puestos.views_legajo import contexto
+    return contexto(request, employee)
+
+
 def _sec_reservado(request, employee, filas_legacy):
     return {}
 
@@ -780,7 +795,7 @@ def _sec_sistema(request, employee, filas_legacy):
 _SECCION_VISTAS = {
     'resumen': _sec_resumen, 'familia': _sec_familia, 'formacion': _sec_formacion, 'documentos': _sec_documentos,
     'recibos': _sec_recibos, 'asistencia': _sec_asistencia, 'licencias': _sec_licencias, 'viaticos': _sec_viaticos,
-    'casos': _sec_casos, 'puestos': _sec_puestos, 'ingresos': _sec_ingresos, 'reservado': _sec_reservado,
+    'casos': _sec_casos, 'puestos': _sec_puestos, 'competencias': _sec_competencias, 'ingresos': _sec_ingresos, 'reservado': _sec_reservado,
     'sistema': _sec_sistema,
 }
 

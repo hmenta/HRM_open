@@ -1,0 +1,23 @@
+{# Edición de un grado salarial. Viene de compensaciones.views.grado_editar. Variables: form (GradoForm) y grado. #}
+{% extends "base.html" %}
+{% block title %}Editar grado {{ grado.numero }}{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'compensaciones:inicio' %}">{% include "partials/icon.html" with name="left" %}Volver a la matriz salarial</a>
+<div class="page-head"><div><h1>Editar el grado {{ grado.numero }}</h1>
+  <p class="lead">Podés guardar lo que escribas tal cual (sin tocar ningún otro valor) o recalcular la matriz tomando el máximo de este grado: vas a ver la vista previa antes de que se guarde nada.</p></div></div>
+<form method="post" class="card" data-once novalidate>
+  {% csrf_token %}
+  {% if form.errors %}<div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>Revisá los campos marcados: hay datos que corregir.</div></div>{% endif %}
+  <div class="form-grid">
+    {% for field in form %}<div{% if field.name == 'flujo_carrera' or field.name == 'categorias' %} class="wide"{% endif %}>{% include "partials/field.html" with field=field %}</div>{% endfor %}
+  </div>
+  <p class="muted small">Los montos se escriben como 1.234.567,89 o 1234567.89.</p>
+  <div class="actionbar">
+    <a class="btn ghost" href="{% url 'compensaciones:inicio' %}">Cancelar</a>
+    <div class="row">
+      <button class="btn ghost" type="submit" name="accion" value="recalcular">Recalcular la matriz desde este máximo</button>
+      <button class="btn good" type="submit" name="accion" value="guardar">{% include "partials/icon.html" with name="check" %}Guardar sin recalcular</button>
+    </div>
+  </div>
+</form>
+{% endblock %}

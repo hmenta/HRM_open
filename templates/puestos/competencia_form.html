@@ -1,0 +1,18 @@
+{# Edición de una competencia del diccionario. Viene de puestos.views.competencia_editar. Variables: form y competencia. #}
+{% extends "base.html" %}
+{% block title %}Editar competencia{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'puestos:competencias' %}">{% include "partials/icon.html" with name="left" %}Volver al diccionario</a>
+<div class="page-head"><div><h1>Editar competencia</h1></div></div>
+<form method="post" class="card" data-once novalidate>
+  {% csrf_token %}
+  {% if form.errors %}<div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>Revisá los campos marcados: hay datos que corregir.</div></div>{% endif %}
+  <div class="form-grid">
+    {% for field in form %}<div{% if field.name == 'definicion' %} class="wide"{% endif %}>{% include "partials/field.html" with field=field %}</div>{% endfor %}
+  </div>
+  <div class="actionbar">
+    <a class="btn ghost" href="{% url 'puestos:competencias' %}">Cancelar</a>
+    <button class="btn good" type="submit">{% include "partials/icon.html" with name="check" %}Guardar</button>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,24 @@
+{# Bitácora de cambios de compensaciones. Viene de compensaciones.views.bitacora. Variables: page. #}
+{% extends "base.html" %}
+{% block title %}Compensaciones · Bitácora{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Compensaciones</h1><p class="lead">Quién cambió qué y cuándo, con el valor anterior y el nuevo.</p></div></div>
+{% include "compensaciones/_nav.html" %}
+<div class="card flush">
+  <div class="table-wrap">
+    <table>
+      <caption class="sr">Bitácora de cambios</caption>
+      <thead><tr><th scope="col">Fecha</th><th scope="col">Usuario</th><th scope="col">Cambio</th></tr></thead>
+      <tbody>
+      {% for c in page %}
+        <tr><td class="nowrap">{{ c.fecha|date:"d/m/Y H:i" }}</td><td>{% if c.usuario %}{{ c.usuario.get_full_name|default:c.usuario.username }}{% else %}Carga por comando{% endif %}</td><td class="texto-largo">{{ c.descripcion }}</td></tr>
+      {% empty %}
+        <tr><td colspan="3"><div class="empty"><b>Todavía no hay cambios registrados</b></div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.paginator.count %}<div class="count">{{ page.paginator.count }} cambio{{ page.paginator.count|pluralize }}</div>{% endif %}
+  {% include "partials/pager.html" %}
+</div>
+{% endblock %}

@@ -1,0 +1,28 @@
+{# Importar planillas de descripción de puesto: paso 1 (elegir archivos). Viene de puestos.views.importar. Variables: errores, sin_modelo (no hay factores cargados) y max_mb. #}
+{% extends "base.html" %}
+{% block title %}Importar puestos{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'puestos:lista' %}">{% include "partials/icon.html" with name="left" %}Volver a Puestos</a>
+<div class="page-head"><div><h1>Importar descripciones de puestos</h1>
+  <p class="lead">Subí una o varias planillas .xlsx con el modelo de descripción. Antes de guardar nada vas a ver qué se crea y qué se actualiza.</p></div></div>
+{% if sin_modelo %}
+<div class="alert warning" role="alert">{% include "partials/icon.html" with name="alert" %}<div>Todavía no están cargados los factores de valuación. Pedile a sistemas que corra primero <code>manage.py importar_puestos --modelo</code> con la planilla del modelo.</div></div>
+{% else %}
+{% if errores %}<div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>{% for e in errores %}{{ e }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</div></div>{% endif %}
+<form method="post" enctype="multipart/form-data" class="card" data-once>
+  {% csrf_token %}
+  <input type="hidden" name="accion" value="previa">
+  <div class="field">
+    <label for="archivos">Planillas de descripción (.xlsx)</label>
+    <input id="archivos" type="file" name="archivos" accept=".xlsx" multiple required data-max-mb="5">
+    <div class="help">Cada archivo pesa hasta 5 MB. Si el puesto ya existe, se actualiza con lo que dice la planilla (funciones, requisitos y competencias). El archivo no se guarda: solo se lee.</div>
+    <div class="errs" role="alert" id="archivos-error" hidden></div>
+  </div>
+  <div class="actionbar">
+    <a class="btn ghost" href="{% url 'puestos:lista' %}">Cancelar</a>
+    <button class="btn" type="submit">{% include "partials/icon.html" with name="upload" %}Ver vista previa</button>
+  </div>
+</form>
+{% load static %}<script src="{% static 'rrhh/js/puestos.js' %}" defer></script>
+{% endif %}
+{% endblock %}

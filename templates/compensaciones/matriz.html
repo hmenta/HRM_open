@@ -1,0 +1,50 @@
+{# Matriz salarial (inicio de Compensaciones). Viene de compensaciones.views.inicio. CONFIDENCIAL: solo con ver_compensaciones. #}
+{# Variables: parametros, amplitud_pct, progresion_pct, grados (cada uno con solapamiento en %). Los botones de edición solo con comp_edita. #}
+{% extends "base.html" %}
+{% load comp_formato %}
+{% block title %}Compensaciones · Matriz salarial{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Compensaciones</h1>
+    <p class="lead">Información confidencial: matriz salarial, factores y puntos, y ranking de puestos.</p>
+  </div>
+  {% if comp_edita %}<div class="row"><a class="btn" href="{% url 'compensaciones:parametros_editar' %}">{% include "partials/icon.html" with name="edit" %}Editar parámetros</a></div>{% endif %}
+</div>
+{% include "compensaciones/_nav.html" %}
+
+<div class="card">
+  <h2>Parámetros</h2>
+  <dl class="dl sp">
+    <div><dt>Amplitud</dt><dd>{{ amplitud_pct|floatformat:2 }} %</dd></div>
+    <div><dt>Progresión</dt><dd>{{ progresion_pct|floatformat:2 }} %</dd></div>
+    <div><dt>Vigencia</dt><dd>{{ parametros.vigencia|date:"d/m/Y"|default:"Sin fecha" }}</dd></div>
+  </dl>
+</div>
+
+<div class="card flush sp">
+  <div style="padding:24px 24px 0"><h2>Grados salariales</h2>
+    <p class="muted small">El solapamiento es solo informativo: máximo del grado sobre el mínimo del siguiente.</p></div>
+  <div class="table-wrap sp">
+    <table class="num-tabla">
+      <caption class="sr">Matriz de grados salariales</caption>
+      <thead><tr><th scope="col">Grado</th><th scope="col" class="r">Puntos desde</th><th scope="col" class="r">Puntos hasta</th><th scope="col">Categorías</th><th scope="col">Flujo de carrera</th>
+        <th scope="col" class="r">Mínimo</th><th scope="col" class="r">P25</th><th scope="col" class="r">P50</th><th scope="col" class="r">P75</th><th scope="col" class="r">Máximo</th><th scope="col" class="r">Solapamiento</th>{% if comp_edita %}<th scope="col"><span class="sr">Acciones</span></th>{% endif %}</tr></thead>
+      <tbody>
+      {% for g in grados %}
+        <tr>
+          <th scope="row" class="rowh">{{ g.numero }}</th>
+          <td class="r">{{ g.puntos_min|floatformat:0 }}</td><td class="r">{{ g.puntos_max|floatformat:0 }}</td>
+          <td>{{ g.categorias|default:"—" }}</td><td>{{ g.flujo_carrera|default:"—" }}</td>
+          <td class="r nowrap">{{ g.minimo|pesos }}</td><td class="r nowrap">{{ g.p25|pesos }}</td><td class="r nowrap">{{ g.p50|pesos }}</td><td class="r nowrap">{{ g.p75|pesos }}</td><td class="r nowrap">{{ g.maximo|pesos }}</td>
+          <td class="r nowrap">{% if g.solapamiento is not None %}{{ g.solapamiento|floatformat:1 }} %{% else %}—{% endif %}</td>
+          {% if comp_edita %}<td class="nowrap"><a class="btn ghost sm" href="{% url 'compensaciones:grado_editar' g.numero %}" title="Editar grado {{ g.numero }}">{% include "partials/icon.html" with name="edit" %}<span class="sr">Editar grado {{ g.numero }}</span></a></td>{% endif %}
+        </tr>
+      {% empty %}
+        <tr><td colspan="12"><div class="empty"><b>No hay grados cargados</b>Cargá la matriz con el comando importar_puestos --matriz.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

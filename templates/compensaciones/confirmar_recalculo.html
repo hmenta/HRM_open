@@ -1,0 +1,55 @@
+{# Vista previa de un recálculo (todavía NO se guardó nada). Viene de compensaciones.views._pantalla_confirmacion. #}
+{# Variables: titulo, volver (URL del formulario), resumen ([(etiqueta, viejo, nuevo)]), filas_celdas, columnas, niveles, hay_cambios, avisos, ocultos (campos a reenviar). #}
+{% extends "base.html" %}
+{% load comp_formato %}
+{% block title %}{{ titulo }}{% endblock %}
+{% block content %}
+<a class="crumb" href="{{ volver }}">{% include "partials/icon.html" with name="left" %}Volver a editar</a>
+<div class="page-head"><div><h1>{{ titulo }}</h1><p class="lead">Esto es una vista previa: no se guardó nada todavía. Si confirmás, se guardan los valores nuevos y queda registrado en la bitácora.</p></div></div>
+{% for a in avisos %}<div class="alert warning" role="status">{% include "partials/icon.html" with name="info" %}<div>{{ a }}</div></div>{% endfor %}
+
+{% if resumen %}
+<div class="card">
+  <h2>Lo que escribiste</h2>
+  <ul class="lista sp">{% for etiqueta, viejo, nuevo in resumen %}<li><b>{{ etiqueta }}</b><small>{{ viejo|default:"(vacío)" }} <span aria-label="pasa a">→</span> {{ nuevo|default:"(vacío)" }}</small></li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<div class="card flush sp">
+  <div style="padding:24px 24px 0"><h2>Valores que cambian</h2></div>
+  {% if filas_celdas %}
+  <div class="table-wrap sp">
+    <table class="num-tabla">
+      <caption class="sr">Valores anterior y nuevo de cada grado</caption>
+      <thead><tr><th scope="col">Grado</th>{% for c in columnas %}<th scope="col" class="r">{{ c }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for f in filas_celdas %}
+        <tr><th scope="row" class="rowh">{{ f.grado }}</th>
+          {% for c in f.celdas %}<td class="r">{% if c.cambio %}<span class="viejo">{{ c.cambio.viejo|pesos }}</span><span class="nuevo">{{ c.cambio.nuevo|pesos }}</span>{% else %}<span class="muted">sin cambio</span>{% endif %}</td>{% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif niveles %}
+  <div class="table-wrap sp">
+    <table class="num-tabla">
+      <caption class="sr">Puntos anterior y nuevo de cada nivel</caption>
+      <thead><tr><th scope="col">Factor</th><th scope="col" class="r">Nivel</th><th scope="col" class="r">Antes</th><th scope="col" class="r">Ahora</th></tr></thead>
+      <tbody>{% for n in niveles %}<tr><th scope="row" class="rowh">{{ n.factor }}</th><td class="r">{{ n.nivel }}</td><td class="r"><span class="viejo">{{ n.viejo|floatformat:1 }}</span></td><td class="r"><span class="nuevo">{{ n.nuevo|floatformat:1 }}</span></td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty"><b>El recálculo no cambia ningún valor</b>Todo ya coincide con lo calculado.</div>
+  {% endif %}
+</div>
+
+<form method="post" class="card sp" data-once>
+  {% csrf_token %}
+  {% for k, v in ocultos %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <div class="actionbar" style="margin-top:0">
+    <a class="btn ghost" href="{{ volver }}">Cancelar y volver a editar</a>
+    <button class="btn good" type="submit" name="accion" value="confirmar">{% include "partials/icon.html" with name="check" %}Confirmar y guardar</button>
+  </div>
+</form>
+{% endblock %}

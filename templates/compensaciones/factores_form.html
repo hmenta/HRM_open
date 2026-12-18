@@ -1,0 +1,29 @@
+{# Edición de la matriz de factores. Viene de compensaciones.views.factores_editar. Variable: form (FactoresForm). #}
+{% extends "base.html" %}
+{% block title %}Editar la matriz de factores{% endblock %}
+{% block content %}
+<a class="crumb" href="{% url 'compensaciones:factores' %}">{% include "partials/icon.html" with name="left" %}Volver a Factores y puntos</a>
+<div class="page-head"><div><h1>Editar la matriz de factores</h1>
+  <p class="lead">«Guardar tal cual» deja los puntos de cada nivel como los escribas. «Recalcular los puntos de los niveles» los calcula desde las ponderaciones y los puntos totales, y muestra la vista previa antes de guardar.</p></div></div>
+<form method="post" class="card" data-once novalidate>
+  {% csrf_token %}
+  {% if form.errors %}<div class="alert error" role="alert">{% include "partials/icon.html" with name="alert" %}<div>Revisá los campos marcados: hay datos que corregir.{{ form.non_field_errors }}</div></div>{% endif %}
+  <div class="form-grid" style="margin-bottom:18px"><div>{% include "partials/field.html" with field=form.puntos_totales %}</div></div>
+  {% for fila in form.filas %}
+  <fieldset class="factor-bloque">
+    <legend>{{ fila.factor.nombre }}{% if fila.factor.grupo %} <span class="muted small">· {{ fila.factor.grupo }}</span>{% endif %}</legend>
+    <div class="factor-campos">
+      <div class="fcampo">{% include "partials/field.html" with field=fila.pond sin_asterisco=True %}</div>
+      {% for n in fila.niveles %}<div class="fcampo">{% include "partials/field.html" with field=n.campo sin_asterisco=True %}</div>{% endfor %}
+    </div>
+  </fieldset>
+  {% endfor %}
+  <div class="actionbar">
+    <a class="btn ghost" href="{% url 'compensaciones:factores' %}">Cancelar</a>
+    <div class="row">
+      <button class="btn ghost" type="submit" name="accion" value="recalcular">Recalcular los puntos de los niveles</button>
+      <button class="btn good" type="submit" name="accion" value="guardar">{% include "partials/icon.html" with name="check" %}Guardar tal cual</button>
+    </div>
+  </div>
+</form>
+{% endblock %}

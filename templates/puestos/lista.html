@@ -1,0 +1,71 @@
+{# Lista de puestos. Viene de puestos.views.lista. #}
+{# Variables: page (puestos paginados, cada uno con estado_visible y n_asig; con comp_ve también puntos, es_referencia y grado), q, area, estado (filtros), areas, contadores, filtrado, sin_p, puede_agregar, comp_ve. Los puntos y el grado salen SOLO si comp_ve. #}
+{% extends "base.html" %}
+{% block title %}Puestos{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Puestos</h1>
+    <p class="lead">Descripción de cada puesto: objetivo, funciones, requisitos y competencias.</p>
+  </div>
+  {% if puede_agregar %}
+  <div class="row">
+    <a class="btn ghost" href="{% url 'puestos:importar' %}">{% include "partials/icon.html" with name="upload" %}Importar planillas</a>
+    <a class="btn" href="{% url 'puestos:nuevo' %}">{% include "partials/icon.html" with name="plus" %}Nuevo puesto</a>
+  </div>
+  {% endif %}
+</div>
+
+{% include "puestos/_nav.html" with seccion="puestos" %}
+
+<p class="muted" style="margin-top:-6px">
+  <b>{{ contadores.vigentes }}</b> descripto{{ contadores.vigentes|pluralize }} · <b>{{ contadores.pendientes }}</b> pendiente{{ contadores.pendientes|pluralize }} de descripción{% if contadores.incompletas %} · <b>{{ contadores.incompletas }}</b> con valuación incompleta{% endif %}
+</p>
+
+<form class="search card" method="get" role="search">
+  <div class="grow">
+    {% include "partials/icon.html" with name="search" %}
+    <label class="sr" for="q">Buscar</label>
+    <input id="q" type="search" name="q" value="{{ q }}" placeholder="Nombre del puesto, área o departamento">
+  </div>
+  <label class="sr" for="f-area">Área</label>
+  <select id="f-area" name="area" class="form-select"><option value="">Todas las áreas</option>
+    {% for a in areas %}<option value="{{ a }}"{% if a == area %} selected{% endif %}>{{ a }}</option>{% endfor %}</select>
+  <label class="sr" for="f-estado">Estado</label>
+  <select id="f-estado" name="estado" class="form-select"><option value="">Todos los estados</option>
+    <option value="vigente"{% if estado == 'vigente' %} selected{% endif %}>Descripto</option>
+    <option value="pendiente"{% if estado == 'pendiente' %} selected{% endif %}>Pendiente de descripción</option>
+    <option value="incompleta"{% if estado == 'incompleta' %} selected{% endif %}>Valuación incompleta</option></select>
+  <button class="btn" type="submit">Buscar</button>
+  {% if filtrado %}<a class="btn ghost" href="{% url 'puestos:lista' %}">Limpiar</a>{% endif %}
+</form>
+
+<div class="card flush sp">
+  <div class="table-wrap">
+    <table class="tabla-puestos">
+      <caption class="sr">Lista de puestos</caption>
+      <thead><tr><th scope="col">Puesto</th><th scope="col">Área / Departamento</th><th scope="col">Cat. convenio</th><th scope="col">Relevamiento</th><th scope="col">Estado</th><th scope="col" class="r">Colaboradores</th>{% if comp_ve %}<th scope="col" class="r">Puntos</th><th scope="col">Grado</th>{% endif %}</tr></thead>
+      <tbody>
+      {% for p in page %}
+        <tr>
+          <th scope="row" class="rowh"><a href="{% url 'puestos:detalle' p.pk %}">{{ p.nombre }}</a>{% if p.codigo %}<small>Código {{ p.codigo }}</small>{% endif %}</th>
+          <td>{{ p.area|default:"—" }}{% if p.departamento %}<small>{{ p.departamento }}</small>{% endif %}</td>
+          <td>{{ p.categoria_convenio|default:"—" }}</td>
+          <td class="nowrap">{{ p.fecha_relevamiento|date:"d/m/Y"|default:"—" }}</td>
+          <td>{% if p.estado_visible == 'pendiente' %}<span class="badge mut" title="Pendiente de descripción">Pendiente</span>{% elif p.estado_visible == 'incompleta' %}<span class="badge warn">Valuación incompleta</span>{% else %}<span class="badge ok">Descripto</span>{% endif %}</td>
+          <td class="r">{{ p.n_asig }}</td>
+          {% if comp_ve %}
+          <td class="r nowrap">{% if p.puntos is not None %}{{ p.puntos|floatformat:1 }}{% if p.es_referencia %} <span class="badge mut">referencia</span>{% endif %}{% else %}—{% endif %}</td>
+          <td>{% if p.grado %}{{ p.grado.numero }}{% else %}—{% endif %}</td>
+          {% endif %}
+        </tr>
+      {% empty %}
+        <tr><td colspan="{% if comp_ve %}8{% else %}6{% endif %}"><div class="empty"><b>No hay puestos para mostrar</b>{% if filtrado %}Probá con otra búsqueda.{% else %}Todavía no se cargó ninguno.{% endif %}</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.paginator.count %}<div class="count">{{ page.paginator.count }} puesto{{ page.paginator.count|pluralize }}</div>{% endif %}
+  {% include "partials/pager.html" %}
+</div>
+{% endblock %}

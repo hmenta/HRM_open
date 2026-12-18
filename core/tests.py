@@ -31,7 +31,7 @@ def claves(grupo):
 
 class PerfilesTests(TestCase):
     """Perfiles de permisos de RRHH (core/perfiles.py): qué incluye cada uno y cómo se sincronizan."""
-    def test_los_cuatro_perfiles_se_crean_al_migrar(self):
+    def test_los_cinco_perfiles_se_crean_al_migrar(self):
         self.assertEqual(set(Group.objects.filter(name__startswith='RRHH · ').values_list('name', flat=True)), set(perfiles.NOMBRES_PERFILES))
 
     def test_permiso_ver_reportes(self):
@@ -43,9 +43,11 @@ class PerfilesTests(TestCase):
         for esperado in ('employees.view_sensitive', 'employees.view_payslips', 'employees.export_data', 'employees.add_employee',
                          'employees.delete_employee', 'recruitment.delete_candidate', 'core.view_reports'):
             self.assertIn(esperado, c)
-        self.assertFalse([k for k in c if k.split('.')[0] not in ('employees', 'recruitment', 'core')])
+        self.assertFalse([k for k in c if k.split('.')[0] not in ('employees', 'recruitment', 'core', 'puestos')])
+        self.assertIn('puestos.change_puesto', c)
+        self.assertFalse([k for k in c if k.startswith('compensaciones.')])         # los datos de compensaciones tienen su propio perfil
         self.assertNotIn('auth.change_user', c)
-        total = Permission.objects.filter(content_type__app_label__in=('employees', 'recruitment', 'core')).count()
+        total = Permission.objects.filter(content_type__app_label__in=('employees', 'recruitment', 'core', 'puestos')).count()
         self.assertEqual(len(c), total)
 
     def test_operacion_carga_pero_no_ve_lo_reservado(self):
@@ -93,7 +95,7 @@ class PerfilesTests(TestCase):
             for nombre, (creado, agregados, quitados) in perfiles.asegurar_perfiles().items():
                 self.assertEqual((creado, agregados, quitados), (False, 0, 0), nombre)
         self.assertEqual(antes, {g.name: claves(g) for g in Group.objects.all()})
-        self.assertEqual(Group.objects.filter(name__startswith='RRHH · ').count(), 4)
+        self.assertEqual(Group.objects.filter(name__startswith='RRHH · ').count(), 5)
 
     def test_no_toca_usuarios_ni_otros_grupos(self):
         otro = Group.objects.create(name='Otro grupo')
@@ -126,7 +128,7 @@ class PerfilesTests(TestCase):
 
     def test_funciona_aunque_los_permisos_y_perfiles_no_existan(self):
         Group.objects.filter(name__startswith='RRHH · ').delete()
-        Permission.objects.filter(content_type__app_label__in=('employees', 'recruitment', 'core')).delete()
+        Permission.objects.filter(content_type__app_label__in=('employees', 'recruitment', 'core', 'puestos', 'compensaciones')).delete()
         self.assertFalse(Permission.objects.filter(codename='view_sensitive').exists())
         perfiles.asegurar_perfiles(solo_nuevos=True)
         self.assertTrue(Permission.objects.filter(codename='view_sensitive').exists())

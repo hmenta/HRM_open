@@ -1,0 +1,32 @@
+{# Factores y puntos. Viene de compensaciones.views.factores. CONFIDENCIAL. Variables: factores (con pond_pct y celdas = puntos de cada nivel), columnas, suma_pct, suma_ok, parametros. #}
+{% extends "base.html" %}
+{% block title %}Compensaciones · Factores y puntos{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Compensaciones</h1><p class="lead">Factores de valuación, su ponderación y los puntos de cada nivel.</p></div>
+  {% if comp_edita %}<div class="row"><a class="btn" href="{% url 'compensaciones:factores_editar' %}">{% include "partials/icon.html" with name="edit" %}Editar la matriz</a></div>{% endif %}
+</div>
+{% include "compensaciones/_nav.html" %}
+{% if factores and not suma_ok %}<div class="alert warning" role="alert">{% include "partials/icon.html" with name="alert" %}<div>Las ponderaciones suman {{ suma_pct|floatformat:2 }} % y no 100 %.</div></div>{% endif %}
+<div class="card flush">
+  <div style="padding:24px 24px 0"><h2>Puntos totales de la matriz: {{ parametros.puntos_totales|floatformat:0 }}</h2></div>
+  <div class="table-wrap sp">
+    <table class="num-tabla">
+      <caption class="sr">Ponderación y puntos por nivel de cada factor</caption>
+      <thead><tr><th scope="col">Factor</th><th scope="col" class="r">Ponderación</th>{% for i in columnas %}<th scope="col" class="r">Nivel {{ i }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for f in factores %}
+        <tr>
+          <th scope="row" class="rowh">{{ f.nombre }}{% if f.grupo %}<small>{{ f.grupo }}</small>{% endif %}</th>
+          <td class="r nowrap">{{ f.pond_pct|floatformat:2 }} %</td>
+          {% for c in f.celdas %}<td class="r nowrap">{% if c is not None %}{{ c|floatformat:1 }}{% else %}—{% endif %}</td>{% endfor %}
+        </tr>
+      {% empty %}
+        <tr><td colspan="9"><div class="empty"><b>No hay factores cargados</b>Cargalos con el comando importar_puestos.</div></td></tr>
+      {% endfor %}
+      </tbody>
+      {% if factores %}<tfoot><tr><td><b>Total</b></td><td class="r nowrap"><b>{{ suma_pct|floatformat:2 }} %</b></td><td colspan="{{ columnas|length }}"></td></tr></tfoot>{% endif %}
+    </table>
+  </div>
+</div>
+{% endblock %}

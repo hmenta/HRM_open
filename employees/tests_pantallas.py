@@ -282,13 +282,14 @@ class FichaConMuchosDatosTests(Base):
             CaseEntry.objects.bulk_create([CaseEntry(case=caso, date=timezone.now(), detail=f'anotacion {n}-{i}') for i in range(4)])
 
     def test_cada_seccion_con_pocas_consultas(self):
-        # Si una sección hace una consulta por fila, con estos volúmenes se pasa del tope enseguida.
+        # Si una sección hace una consulta por fila, con estos volúmenes se pasa del tope enseguida. (El tope subió de 45 a 50
+        # cuando el menú sumó el conteo de «Competencias»: una consulta más en todas las secciones.)
         for seccion in ('resumen', 'familia', 'formacion', 'documentos', 'recibos', 'asistencia', 'licencias', 'viaticos',
                         'casos', 'puestos', 'ingresos', 'reservado', 'sistema'):
             with CaptureQueriesContext(connection) as consultas:
                 r = self.ficha(self.todo, self.ana, seccion)
             self.assertEqual(r.status_code, 200, seccion)
-            self.assertLess(len(consultas), 45, f'{seccion}: {len(consultas)} consultas (¿consultas repetidas por fila?)')
+            self.assertLess(len(consultas), 50, f'{seccion}: {len(consultas)} consultas (¿consultas repetidas por fila?)')
 
     def test_asistencia_pagina_por_anio(self):
         r = self.ficha(self.lector, self.ana, 'asistencia')

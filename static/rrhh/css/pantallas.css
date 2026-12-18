@@ -152,3 +152,57 @@ details.dias ul{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--mu
 }
 /* Impresión: se ocultan el índice, los chips y los filtros. */
 @media print{.sidenav,.chips,.filtros{display:none!important}.ficha-cols{display:block}}
+
+/* ---------------- Puestos y Compensaciones ---------------- */
+/* .rowh: celda de encabezado de fila (th scope=row) con aspecto de celda normal. .texto y .funciones: párrafos largos del puesto. */
+th.rowh{background:none;border-bottom:1px solid var(--line-2);font-size:14px;font-weight:600;color:var(--tx);white-space:normal}
+tbody tr:last-child th.rowh{border-bottom:0}
+th.rowh{text-transform:none;letter-spacing:0}
+th.rowh small{display:block;font-weight:400;color:var(--mut);font-size:12.5px}
+.texto{overflow-wrap:anywhere;margin:0}
+.funciones{margin:0;padding-left:1.4em;display:grid;gap:8px;overflow-wrap:anywhere}
+/* .comps: competencias con definición desplegable; .nivel: cinco puntos y el número del nivel requerido (1 a 5). */
+.comps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.comps details{border:1px solid var(--line-2);border-radius:12px;padding:10px 14px;background:#0a083866}
+.comps summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;font-weight:600;flex-wrap:wrap}
+.comp-n{flex:1 1 auto;text-align:left;min-width:0}
+.comps summary{text-align:left}
+.comps summary:focus-visible{outline:3px solid #63b8ff88;outline-offset:3px;border-radius:6px}
+.comps details p{margin:10px 0 0;color:var(--mut);overflow-wrap:anywhere}
+.comps details .btn{margin-top:10px}
+.nivel{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.nivel i{width:10px;height:10px;border-radius:50%;background:#1a1654;border:1px solid var(--line)}
+.nivel i.on{background:var(--acc);border-color:var(--acc)}
+.nivel b{margin-left:6px;font-size:13px}
+/* Formulario del puesto: un renglón por factor (nivel + especificación) y por competencia (competencia + nivel). */
+.factores-form,.comp-form{display:grid;gap:16px}
+.factor-fila{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px 20px;padding-bottom:16px;border-bottom:1px solid var(--line-2)}
+.comp-fila{display:grid;grid-template-columns:minmax(0,3fr) minmax(120px,1fr);gap:12px 20px}
+.aviso{white-space:normal}
+/* Lista de puestos: columnas más apretadas y títulos que pueden partirse para que entre sin desplazar a 1400 px (y siga entrando en la tabla desplazable en pantallas chicas). */
+.tabla-puestos th,.tabla-puestos td{padding:12px 10px}
+.tabla-puestos th{white-space:normal}
+/* Compensaciones: tablas con números alineados a la derecha y la vista previa viejo -> nuevo. */
+.num-tabla th,.num-tabla td{padding:11px 6px;font-size:13px}
+.num-tabla th{white-space:normal}
+.num-tabla th:first-child,.num-tabla td:first-child{padding-left:14px}
+.num-tabla th:last-child,.num-tabla td:last-child{padding-right:14px}
+.num-tabla td.r,.num-tabla th.r{font-variant-numeric:tabular-nums}
+.viejo{display:block;color:var(--mut);text-decoration:line-through;font-size:12.5px}
+.nuevo{display:block;font-weight:700;color:var(--ok)}
+.texto-largo{overflow-wrap:anywhere;max-width:70ch}
+.factor-bloque{border:1px solid var(--line-2);border-radius:12px;margin:0 0 16px;padding:14px 16px}
+.factor-bloque legend{font-weight:700;padding:0 8px}
+.factor-campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 16px}
+@media (max-width:560px){.comp-fila{grid-template-columns:1fr}}
+/* Impresión del detalle del puesto: sin menú ni botones, desplegables abiertos (puestos.js) y tablas sin recorte. */
+@media print{
+  .conf{display:none!important}           /* la valuación (puntos, grado, rango salarial) nunca sale en papel */
+  .table-wrap{overflow:visible}
+  .comps details{break-inside:avoid;background:none;border-color:#999}
+  .comps details p{color:#000}
+  .badge{border:1px solid #999;background:none;color:#000}
+  .nivel i{border-color:#000;background:#fff}.nivel i.on{background:#000}
+  .dl dt,.lead,.muted,td small{color:#333}
+  th{background:none;color:#000}
+}

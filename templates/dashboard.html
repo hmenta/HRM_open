@@ -53,6 +53,12 @@
     <div class="big">{{ ausencias_mes }}<small>este mes</small></div>
     <span class="go">Ver certificados {% include "partials/icon.html" with name="right" %}</span>
   </a>
+  <a class="mod c" href="{% url 'puestos:lista' %}">
+    <svg class="bg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+    <h2>Puestos</h2>
+    <p>Descripción de cada puesto, sus requisitos y el diccionario de competencias.</p>
+    <span class="go">Ver puestos {% include "partials/icon.html" with name="right" %}</span>
+  </a>
   {% if rec_acceso %}
   <a class="mod" href="{% url 'recruitment:position_list' %}">
     <svg class="bg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>

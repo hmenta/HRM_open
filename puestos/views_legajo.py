@@ -21,7 +21,7 @@ from employees.models import Employee
 
 from .forms_legajo import AsignarPuestoForm, leer_evaluaciones
 from .importar_excel import normalizar
-from .models import EvaluacionCompetencia, Puesto, PuestoAsignado
+from .models import Competencia, EvaluacionCompetencia, Puesto, PuestoAsignado
 from .valuacion import puntos_y_grado
 
 ESTADOS = EvaluacionCompetencia.Estado
@@ -66,8 +66,10 @@ def _filas(employee, puesto):
     for pc in puesto.competencias.select_related('competencia').order_by('competencia__grupo', 'orden', 'id'):
         clave = f'c{pc.competencia_id}'
         c = pc.competencia
+        es_calidad = c.grupo == c.Grupo.CALIDAD
         filas.append({'clave': clave, 'tipo': 'competencia', 'nombre': c.nombre, 'grupo': c.get_grupo_display(),
-                      'es_calidad': c.grupo == c.Grupo.CALIDAD, 'nivel_requerido': pc.nivel_requerido,
+                      'es_calidad': es_calidad, 'nivel_requerido': pc.nivel_requerido,
+                      'nivel_etiqueta': Competencia.NIVELES_CALIDAD.get(pc.nivel_requerido, '') if es_calidad else '',
                       'definicion': c.definicion, 'ev': evals.get(clave)})
     for f in filas:
         f['estado'] = f['ev'].estado if f['ev'] else ''
@@ -91,7 +93,8 @@ def contexto(request, employee):
     """Contexto de la sección (lo usa `employees.views._sec_competencias`). No modifica nada."""
     asignado = puesto_asignado(employee)
     puesto = asignado.puesto if asignado else None
-    ctx = {'asignado': asignado, 'puesto': puesto, 'estados': ESTADOS.choices, 'largo_obs': 200}
+    ctx = {'asignado': asignado, 'puesto': puesto, 'estados': ESTADOS.choices, 'largo_obs': 200,
+           'niveles_calidad': sorted(Competencia.NIVELES_CALIDAD.items())}
     # Puestos para el selector (sin puntos: solo nombre, área y si falta describirlos).
     ctx['puestos'] = list(Puesto.objects.order_by('area', 'departamento', 'nombre'))
     sugerido = None

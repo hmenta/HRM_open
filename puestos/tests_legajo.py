@@ -69,6 +69,11 @@ class LegajoCompetenciasTests(TestCase):
         self.assertContains(r, 'Definición de prueba.')
         self.assertContains(r, 'Nivel 4 de 5')
         self.assertContains(r, 'Calidad / Medio ambiente')
+        # Las de Calidad / Medio ambiente dicen qué significa el nivel, con la escala bajo el título del grupo; las blandas no.
+        self.assertContains(r, 'Nivel 2 de 5</span> Básico</div>')
+        self.assertContains(r, '(1) A desarrollar')
+        self.assertContains(r, '(5) Crítico')
+        self.assertContains(r, 'Nivel 4 de 5</span></div>')
         self.assertNotContains(r, 'name="estado_f%d"' % self.fb.pk)       # «blandas» se evalúa por competencia
         self.assertContains(r, reverse('puestos:detalle', args=[self.puesto.pk]))
 

@@ -232,6 +232,8 @@ td.r.nowrap .btn+.btn{margin-left:6px}
 .comp-tabla{min-width:640px}
 .comp-tabla td{vertical-align:top}
 .comp-tabla tr.comp-grupo th{background:rgba(120,130,255,.1);font-size:12.5px;text-transform:none;letter-spacing:.02em;text-align:left}
+.comp-tabla tr.comp-grupo th small.comp-escala{display:block;margin-top:3px;font-weight:400;color:var(--mut);font-size:12px}
+.comp-escala span{white-space:nowrap}
 .comp-ref{max-width:360px}
 .comp-ref small{display:block;margin-top:4px;color:var(--mut)}
 .comp-ref small.comp-pista{color:#f6b777}

@@ -73,6 +73,9 @@ class Competencia(models.Model):
         LIDERAZGO = 'liderazgo', 'Aplican a posiciones que implican liderazgo de equipos'
         CALIDAD = 'calidad', 'Calidad / Medio ambiente'
 
+    # Qué significa cada nivel requerido en las competencias de Calidad / Medio ambiente (criterio de RRHH).
+    NIVELES_CALIDAD = {1: 'A desarrollar', 2: 'Básico', 3: 'Necesario', 4: 'Indispensable', 5: 'Crítico'}
+
     nombre = models.CharField('Nombre', max_length=150, unique=True)
     definicion = models.TextField('Definición', blank=True)
     grupo = models.CharField('Grupo', max_length=12, choices=Grupo.choices, default=Grupo.TODOS)

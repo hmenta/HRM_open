@@ -69,7 +69,7 @@
         <thead><tr><th>Factor / competencia</th><th>Lo que pide el puesto</th><th>Cumplimiento y observación</th></tr></thead>
         <tbody>
         {% for f in filas %}
-          {% ifchanged f.tipo f.grupo %}{% if f.tipo == 'competencia' %}<tr class="comp-grupo"><th colspan="3" scope="colgroup">{% if f.es_calidad %}Calidad / Medio ambiente{% else %}Competencias · {{ f.grupo }}{% endif %}</th></tr>{% elif forloop.first %}<tr class="comp-grupo"><th colspan="3" scope="colgroup">Factores del puesto</th></tr>{% endif %}{% endifchanged %}
+          {% ifchanged f.tipo f.grupo %}{% if f.tipo == 'competencia' %}<tr class="comp-grupo"><th colspan="3" scope="colgroup">{% if f.es_calidad %}Calidad / Medio ambiente<small class="comp-escala">Niveles: {% for n, etiqueta in niveles_calidad %}<span>({{ n }}) {{ etiqueta }}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</small>{% else %}Competencias · {{ f.grupo }}{% endif %}</th></tr>{% elif forloop.first %}<tr class="comp-grupo"><th colspan="3" scope="colgroup">Factores del puesto</th></tr>{% endif %}{% endifchanged %}
           <tr>
             <td><b>{{ f.nombre }}</b>{% if f.tipo == 'factor' and f.grupo %}<small>{{ f.grupo }}</small>{% endif %}</td>
             <td class="comp-ref">
@@ -78,7 +78,7 @@
                 {% if f.especificacion %}<small>{{ f.especificacion }}</small>{% endif %}
                 {% if f.no_aplica %}<small class="comp-pista">El puesto no lo requiere.</small>{% endif %}
               {% else %}
-                <div><span class="badge info">Nivel {{ f.nivel_requerido }} de 5</span></div>
+                <div><span class="badge info">Nivel {{ f.nivel_requerido }} de 5</span>{% if f.nivel_etiqueta %} {{ f.nivel_etiqueta }}{% endif %}</div>
                 {% if f.definicion %}<details><summary>Definición</summary><p class="small" style="margin:6px 0 0">{{ f.definicion }}</p></details>{% endif %}
               {% endif %}
             </td>

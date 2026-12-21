@@ -1,7 +1,7 @@
 {# Alta y edición de un legajo, con sus documentos y su grupo familiar. Viene de employees.views.employee_create_view (URL employee_create) y employee_update_view (URL employee_update). #}
 {# Variables: form, formset (documentos), familia_formset, action ("Nuevo" o "Editar"), employee (solo al editar), parentescos y tipos_documento (sugerencias). Todo se valida junto: si algo falla no se guarda nada. #}
 {% extends "base.html" %}
-{% load static %}
+{% load static l10n %}
 {% block title %}{{ action }} legajo{% endblock %}
 {% block content %}
 <a class="crumb" href="{% if employee %}{% url 'employee_detail' employee.pk %}{% else %}{% url 'employee_list' %}{% endif %}">{% include "partials/icon.html" with name="left" %}{% if employee %}Volver a la ficha{% else %}Volver a Legajos{% endif %}</a>
@@ -114,9 +114,35 @@
   {% endif %}
 
   <h2 class="section-t">{% include "partials/icon.html" with name="camera" %}Fotografía</h2>
+  {# Con foto: editor de encuadre (encuadre.js). Sin JavaScript queda la miniatura actual y los campos ocultos no cambian. #}
   <div class="form-grid">
     <div>
-      {% if employee and employee.photo %}<p class="muted small">Foto actual</p><span class="avatar lg"><img src="{{ employee.photo.url }}" alt="Foto de {{ employee.first_name }}"></span>{% endif %}
+      {% if employee and employee.photo and form.is_bound and "photo" in form.changed_data %}
+      {# El envío trajo una foto nueva y volvió con errores: la foto original ya no es la del legajo (y el archivo nuevo no se guardó), así que no hay editor. #}
+      <div class="encuadre">
+        <p class="help">La foto nueva se encuadra sola al guardar; después la podés ajustar acá.</p>
+      </div>
+      {% elif employee and employee.photo %}
+      {# data-x/y/lado: el encuadre GUARDADO. Si los campos ocultos traen otro (el formulario volvió con errores), encuadre.js avisa «Ajuste sin guardar.» #}
+      <div class="encuadre" data-encuadre data-src="{{ employee.photo.url }}"{% if employee.photo_frame %} data-x="{{ employee.photo_frame.x|unlocalize }}" data-y="{{ employee.photo_frame.y|unlocalize }}" data-lado="{{ employee.photo_frame.lado|unlocalize }}"{% endif %}>
+        {{ form.encuadre_x }}{{ form.encuadre_y }}{{ form.encuadre_lado }}{{ form.encuadre_auto }}
+        <p class="muted small">Foto actual</p>
+        <div data-encuadre-editor>
+          <div class="encuadre-vista" tabindex="0" role="group" aria-label="Encuadre de la foto" aria-describedby="encuadre-ayuda">
+            <img class="encuadre-fondo" alt="" aria-hidden="true">
+            <img class="encuadre-foto" src="{{ employee.foto_url }}" alt="Foto de {{ employee.first_name }}" draggable="false">
+          </div>
+          <div class="encuadre-zoom" data-encuadre-controles hidden>
+            <label for="encuadre-zoom">Acercar</label>
+            <input type="range" id="encuadre-zoom" min="0" max="100" step="1" value="0">
+            <button type="button" class="btn ghost sm" data-encuadre-auto>Volver al automático</button>
+          </div>
+          <p class="encuadre-estado" data-encuadre-estado aria-live="polite">{% with origen=employee.photo_frame.origen %}{% if origen == "cara" %}Encuadre automático.{% elif origen == "manual" %}Encuadre ajustado a mano.{% elif origen == "sin_cara" %}No se encontró la cara: conviene ajustarla.{% endif %}{% endwith %}</p>
+          <p class="help" id="encuadre-ayuda" data-encuadre-ayuda hidden>Arrastrá la foto para centrarla y usá el deslizador para acercarla. Con el teclado: flechas para mover y + o - para acercar. Se guarda con el legajo.</p>
+        </div>
+        <p class="help" data-encuadre-nueva hidden>La foto nueva se encuadra sola al guardar; después la podés ajustar acá.</p>
+      </div>
+      {% endif %}
     </div>
     {% include "partials/field.html" with field=form.photo %}
   </div>
@@ -155,6 +181,7 @@
   {% endfor %}
 
   <script src="{% static 'rrhh/js/familia.js' %}" defer></script>
+  <script src="{% static 'rrhh/js/encuadre.js' %}" defer></script>
 
   <div class="actionbar">
     <a class="btn ghost" href="{% if employee %}{% url 'employee_detail' employee.pk %}{% else %}{% url 'employee_list' %}{% endif %}">Cancelar</a>

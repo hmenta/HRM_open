@@ -12,7 +12,7 @@
           <td class="nowrap"><a class="leg" href="{% url 'employee_detail' emp.pk %}">{{ emp.employee_leg|default:"s/n" }}</a>{% if emp.legajos_anteriores %}<small>legajo anterior: {{ emp.legajos_anteriores|join:", " }}</small>{% endif %}</td>
           <td>
             <div class="who-cell">
-              <span class="avatar">{% if emp.photo %}<img src="{{ emp.photo.url }}" alt="" loading="lazy">{% else %}{{ emp.first_name|slice:":1" }}{{ emp.last_name|slice:":1" }}{% endif %}</span>
+              <span class="avatar">{% if emp.photo %}<img src="{{ emp.foto_url }}" alt="" loading="lazy">{% else %}{{ emp.first_name|slice:":1" }}{{ emp.last_name|slice:":1" }}{% endif %}</span>
               <div><b>{{ emp.last_name }}, {{ emp.first_name }}</b>{% if emp.email %}<small title="{{ emp.email }}">{{ emp.email }}</small>{% endif %}</div>
             </div>
           </td>

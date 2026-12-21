@@ -17,7 +17,7 @@ from django.conf import settings
 from django.db.models import Q
 from django.forms import BaseInlineFormSet, inlineformset_factory, TextInput, ClearableFileInput
 
-from . import certificados
+from . import certificados, fotos
 from .models import (AbsenceCertificate, AbsenceCertificateDocument, Employee, EmployeeDocument, FamilyMember, LeaveType,
                      NoveltyReason)
 from .validators import validar_adjunto
@@ -104,8 +104,19 @@ class EmployeeForm(forms.ModelForm):
             'beneficiary_name': _texto(), 'beneficiary_document': _texto(),
         }
 
+    # Encuadre de la foto: no son campos del modelo. Los completa el editor de «Editar legajo» (ver static/rrhh/js/encuadre.js).
+    # Son texto a propósito: el parseo lo hace fotos.normalizar, así que un valor basura (texto, nan, inf) se ignora sin dar
+    # error de formulario y uno fuera de rango se recorta.
+    encuadre_x = forms.CharField(required=False, widget=forms.HiddenInput)
+    encuadre_y = forms.CharField(required=False, widget=forms.HiddenInput)
+    encuadre_lado = forms.CharField(required=False, widget=forms.HiddenInput)
+    encuadre_auto = forms.BooleanField(required=False, widget=forms.HiddenInput)
+
     def __init__(self, *args, usuario=None, **kwargs):
         super().__init__(*args, **kwargs)
+        marco = self.instance.photo_frame if isinstance(self.instance.photo_frame, dict) else {}
+        for campo, clave in (('encuadre_x', 'x'), ('encuadre_y', 'y'), ('encuadre_lado', 'lado')):
+            self.fields[campo].initial = marco.get(clave)
         # En la base es opcional (un legajo migrado no la tiene), pero al cargar o editar se pide.
         self.fields['hire_date'].required = True
         self.fields['sex'].choices = [('', 'Sin especificar')] + list(Employee.SEX_CHOICES)
@@ -115,6 +126,24 @@ class EmployeeForm(forms.ModelForm):
             # Los campos que no están en el formulario no se tocan al guardar: sueldo, CBU, etc. se conservan.
             for nombre in CAMPOS_SENSIBLES:
                 self.fields.pop(nombre, None)
+
+    def save(self, commit=True):
+        """Guarda el legajo y le avisa qué encuadre de foto se pidió. Si la foto es nueva se encuadra sola; si no,
+        «volver al automático» recalcula y un encuadre distinto del guardado se toma como ajuste manual.
+        Valores fuera de rango se recortan y la basura se ignora (fotos.normalizar): nunca es un error del formulario."""
+        pedido = None
+        if 'photo' not in self.changed_data:
+            if self.cleaned_data.get('encuadre_auto'):
+                pedido = 'auto'
+            else:
+                nuevo = fotos.normalizar({'x': self.cleaned_data.get('encuadre_x'), 'y': self.cleaned_data.get('encuadre_y'),
+                                          'lado': self.cleaned_data.get('encuadre_lado')}, origen='manual')
+                actual = self.instance.photo_frame if isinstance(self.instance.photo_frame, dict) else {}
+                if nuevo and any(abs(nuevo[k] - float(actual.get(k) or 0)) > 0.0005 or k not in actual
+                                 for k in ('x', 'y', 'lado')):
+                    pedido = {k: nuevo[k] for k in ('x', 'y', 'lado')}
+        self.instance._encuadre_pedido = pedido
+        return super().save(commit=commit)
 
     def _ya_existe(self, campo, valor, que):
         """Una persona = un legajo: el DNI, el CUIL, el número de legajo y el correo no se repiten. El mensaje dice de quién es.

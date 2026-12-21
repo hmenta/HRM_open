@@ -19,7 +19,7 @@ import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.db.models.signals import pre_delete
 from django.dispatch import receiver
 from django.utils import timezone
@@ -206,6 +206,13 @@ class Employee(models.Model):
     # Foto del colaborador (se valida tipo y tamaño con validar_foto)
     photo = models.ImageField(upload_to=_subida_foto, max_length=255, verbose_name="Fotografía", blank=True, null=True,
                               validators=[validar_foto])
+    # Miniatura cuadrada (320 px) centrada en la cara y el encuadre con que se hizo; los genera fotos.py al guardar.
+    # El nombre (foto_miniatura_<hex>.jpg, único por escritura) no cumple la regex del importador del sistema anterior
+    # (foto(-N).ext) a propósito.
+    photo_thumb = models.ImageField(max_length=255, blank=True, null=True, editable=False,
+                                    verbose_name="Miniatura de la foto")
+    # {"x", "y", "lado", "origen": "cara" | "sin_cara" | "manual"}: ver fotos.py.
+    photo_frame = models.JSONField(blank=True, null=True, editable=False, verbose_name="Encuadre de la foto")
 
     # Los documentos no son un campo del legajo: son varios por persona y viven en el modelo EmployeeDocument.
 
@@ -220,6 +227,74 @@ class Employee(models.Model):
 
     def __str__(self):
         return f"{self.last_name}, {self.first_name}" + (f" ({self.position})" if self.position else "")
+
+    # Encuadre que el formulario pidió para el próximo save(): None, 'auto' o un dict {"x", "y", "lado"} (manual).
+    _encuadre_pedido = None
+    _foto_cargada = ''
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        """Recuerda con qué foto vino de la base, para saber en save() si cambió."""
+        instancia = super().from_db(db, field_names, values)
+        # Si la consulta no trajo la foto (only/defer) no se la pide a la base: no hay nada que comparar y save() no
+        # regenera nada por su cuenta.
+        if 'photo' in instancia.__dict__:
+            instancia._foto_cargada = getattr(instancia.photo, 'name', '') or ''
+        return instancia
+
+    def refresh_from_db(self, *args, **kwargs):
+        """Al releer de la base, la foto releída pasa a ser «la que vino de la base» (si no, un save() posterior creería que
+        cambió y pisaría un encuadre manual con el automático)."""
+        super().refresh_from_db(*args, **kwargs)
+        if 'photo' in self.__dict__:
+            self._foto_cargada = getattr(self.photo, 'name', '') or ''
+
+    @property
+    def foto_url(self):
+        """Dirección de la foto para mostrar: la miniatura si existe, si no la original, y '' si no hay foto."""
+        if not (self.photo and self.photo.name):
+            return ''
+        if self.photo_thumb and self.photo_thumb.name:
+            return self.photo_thumb.url
+        return self.photo.url
+
+    def save(self, *args, **kwargs):
+        """Guarda y, aparte del guardado, mantiene la miniatura de la foto. Si la miniatura falla el legajo igual queda guardado.
+        El trabajo con archivos va en transaction.on_commit: si la transacción se deshace (formulario inválido, importador en
+        simulación) no queda nada escrito ni borrado; fuera de una transacción corre en el acto."""
+        campos = kwargs.get('update_fields')
+        super().save(*args, **kwargs)
+        pedido, self._encuadre_pedido = self._encuadre_pedido, None
+        if campos is not None and 'photo' not in campos:
+            return
+        # Si la foto no vino de la base (only/defer) no se regenera nada, salvo que el formulario lo haya pedido.
+        if 'photo' not in self.__dict__ and pedido is None:
+            return
+        transaction.on_commit(lambda: self._trabajar_miniatura(pedido), robust=True)
+
+    def _trabajar_miniatura(self, pedido):
+        """Genera, regenera o borra la miniatura según la foto y el encuadre pedido. Nunca lanza."""
+        try:
+            from . import fotos
+            nombre = (self.photo.name if self.photo else '') or ''
+            cambio = nombre != self._foto_cargada
+            # Una miniatura que ya no está en disco (la borró otro guardado con datos más nuevos) cuenta como que no hay.
+            hay_miniatura = bool(self.photo_thumb and self.photo_thumb.name
+                                 and self.photo_thumb.storage.exists(self.photo_thumb.name))
+            if not nombre:
+                if self.photo_thumb:
+                    fotos.borrar_miniatura(self)
+            elif cambio:
+                fotos.actualizar_miniatura(self, foto_nueva=True)
+            elif isinstance(pedido, dict):
+                # Va antes que «no hay miniatura»: un ajuste a mano sobre un legajo que todavía no la tenía no se pierde.
+                fotos.actualizar_miniatura(self, pedido)
+            elif not hay_miniatura or pedido == 'auto':
+                fotos.actualizar_miniatura(self)
+            self._foto_cargada = nombre
+        except Exception:
+            import logging
+            logging.getLogger(__name__).warning('Falló la miniatura de la foto del legajo %s', self.pk, exc_info=True)
 
     def registrar_reingreso(self, hire_date, employee_leg=None, position=None, notes=''):
         """La persona vuelve a entrar: el período que terminó pasa al historial de ingresos y el legajo queda activo con la

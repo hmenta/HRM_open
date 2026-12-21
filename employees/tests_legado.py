@@ -363,6 +363,10 @@ class _Base(TestCase):
         ajuste.enable()
         self.addCleanup(ajuste.disable)
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        # Las fotos de la exportación de prueba no son imágenes de verdad: no se arma su miniatura (eso se prueba en tests_fotos).
+        sin_miniatura = mock.patch('employees.fotos.actualizar_miniatura', return_value=False)
+        sin_miniatura.start()
+        self.addCleanup(sin_miniatura.stop)
 
     def importar(self, **kw):
         """Corre el Importador ejecutando los on_commit (el borrado de archivos reemplazados ocurre ahí)."""

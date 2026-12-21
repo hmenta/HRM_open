@@ -16,7 +16,7 @@
 </div>
 
 <div class="card ficha-cab">
-  <span class="avatar lg">{% if employee.photo %}<img src="{{ employee.photo.url }}" alt="Foto de {{ employee.first_name }}">{% else %}{{ employee.first_name|slice:":1" }}{{ employee.last_name|slice:":1" }}{% endif %}</span>
+  <span class="avatar lg">{% if employee.photo %}<img src="{{ employee.foto_url }}" alt="Foto de {{ employee.first_name }}">{% else %}{{ employee.first_name|slice:":1" }}{{ employee.last_name|slice:":1" }}{% endif %}</span>
   <div class="chips">
     {% if employee.is_active %}<span class="badge ok">Activo</span>{% else %}<span class="badge err">Baja{% if employee.termination_date %} · {{ employee.termination_date|date:"d/m/Y" }}{% endif %}</span>{% endif %}
     <span class="badge info">Legajo {{ employee.employee_leg|default:"—" }}</span>

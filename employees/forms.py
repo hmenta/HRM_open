@@ -17,6 +17,8 @@ from django.conf import settings
 from django.db.models import Q
 from django.forms import BaseInlineFormSet, inlineformset_factory, TextInput, ClearableFileInput
 
+from puestos import asignacion
+
 from . import certificados, fotos
 from .models import (AbsenceCertificate, AbsenceCertificateDocument, Employee, EmployeeDocument, FamilyMember, LeaveType,
                      NoveltyReason)
@@ -64,7 +66,7 @@ class EmployeeForm(forms.ModelForm):
             # domicilio
             'street', 'street_number', 'floor', 'apartment', 'postal_code', 'city', 'state',
             # laborales y egreso
-            'is_active', 'hire_date', 'area_rel', 'sector_rel', 'position', 'hiring_type', 'social_work_rel',
+            'is_active', 'hire_date', 'area_rel', 'sector_rel', 'hiring_type', 'social_work_rel',
             'agreement_rel', 'termination_date', 'termination_reason_rel', 'termination_notes',
             # estudios
             'education_level', 'education_completed', 'studying',
@@ -80,7 +82,7 @@ class EmployeeForm(forms.ModelForm):
             'phone': _texto(), 'mobile_phone': _texto(),
             'street': _texto(), 'street_number': _texto(), 'floor': _texto(), 'apartment': _texto(),
             'postal_code': _texto(), 'city': _texto(), 'state': _texto(),
-            'position': _texto(), 'hiring_type': _texto(),
+            'hiring_type': _texto(),
             'area_rel': forms.Select(attrs={'class': 'form-select'}),
             'sector_rel': forms.Select(attrs={'class': 'form-select'}),
             'social_work_rel': forms.Select(attrs={'class': 'form-select'}),
@@ -104,6 +106,13 @@ class EmployeeForm(forms.ModelForm):
             'beneficiary_name': _texto(), 'beneficiary_document': _texto(),
         }
 
+    # Puesto: se elige de los del módulo Puestos y se guarda con asignacion.asignar (que lo registra), no como texto del legajo.
+    # show_hidden_initial manda también lo que se veía al abrir la pantalla: si nadie lo tocó no se guarda, y si otra persona lo
+    # cambió mientras tanto se avisa en vez de pisarlo.
+    puesto = asignacion.PuestoField(required=False, empty_label='Sin puesto', show_hidden_initial=True)
+    puesto_desde = forms.DateField(label='Ocupa el puesto desde', required=False, widget=_fecha(), show_hidden_initial=True,
+                                   help_text='Si no la sabés, podés completarla después.')
+
     # Encuadre de la foto: no son campos del modelo. Los completa el editor de «Editar legajo» (ver static/rrhh/js/encuadre.js).
     # Son texto a propósito: el parseo lo hace fotos.normalizar, así que un valor basura (texto, nan, inf) se ignora sin dar
     # error de formulario y uno fuera de rango se recorta.
@@ -117,6 +126,17 @@ class EmployeeForm(forms.ModelForm):
         marco = self.instance.photo_frame if isinstance(self.instance.photo_frame, dict) else {}
         for campo, clave in (('encuadre_x', 'x'), ('encuadre_y', 'y'), ('encuadre_lado', 'lado')):
             self.fields[campo].initial = marco.get(clave)
+        self.usuario = usuario
+        self._editando = bool(self.instance.pk)
+        self.cambio_puesto = None          # lo completa save(): el CambioPuesto registrado, si hubo
+        self.puesto_actual = asignacion.puesto_asignado(self.instance)
+        self.fields['puesto'].widget.attrs['data-puesto-desde'] = 'id_puesto_desde'      # puesto-legajo.js
+        if self.puesto_actual:
+            self.fields['puesto'].initial = self.puesto_actual.puesto_id
+            self.fields['puesto_desde'].initial = self.puesto_actual.desde
+            self.fields['puesto_desde'].help_text = ''
+        elif self.instance.position:
+            self.fields['puesto'].help_text = f'Figura escrito «{self.instance.position}»: elegí el que corresponda de la lista.'
         # En la base es opcional (un legajo migrado no la tiene), pero al cargar o editar se pide.
         self.fields['hire_date'].required = True
         self.fields['sex'].choices = [('', 'Sin especificar')] + list(Employee.SEX_CHOICES)
@@ -143,7 +163,38 @@ class EmployeeForm(forms.ModelForm):
                                  for k in ('x', 'y', 'lado')):
                     pedido = {k: nuevo[k] for k in ('x', 'y', 'lado')}
         self.instance._encuadre_pedido = pedido
-        return super().save(commit=commit)
+        legajo = super().save(commit=commit)
+        if commit and self._toca_puesto():
+            self.cambio_puesto = asignacion.asignar(legajo, self.cleaned_data.get('puesto'), self.cleaned_data.get('puesto_desde'),
+                                                    self.usuario, 'Editar legajo' if self._editando else 'Alta del legajo')
+        return legajo
+
+    def _toca_puesto(self):
+        return bool({'puesto', 'puesto_desde'} & set(self.changed_data))
+
+    def _clean_puesto(self, datos):
+        """Puesto y fecha, juntos. Solo se revisan si cambiaron ellos o la fecha de ingreso."""
+        if self.errors.get('puesto') or self.errors.get('puesto_desde'):
+            return
+        puesto, desde, actual = datos.get('puesto'), datos.get('puesto_desde'), self.puesto_actual
+        if self._toca_puesto():
+            visto = (self.data.get(self.add_initial_prefix('puesto')) or '', self.data.get(self.add_initial_prefix('puesto_desde')) or '')
+            guardado = (str(actual.puesto_id), actual.desde.isoformat() if actual.desde else '') if actual else ('', '')
+            if visto != guardado:
+                self.add_error('puesto', 'Otra persona cambió el puesto de este legajo mientras lo editabas. Recargá la página para '
+                                         'ver el actual.')
+                return
+            if not puesto:
+                if desde and 'puesto_desde' in self.changed_data:
+                    self.add_error('puesto', 'Elegí el puesto.')
+                return
+            if asignacion.falta_la_fecha(actual, puesto, desde):
+                self.add_error('puesto_desde', 'Indicá desde cuándo ocupa el puesto.')
+                return
+        if puesto and (self._toca_puesto() or 'hire_date' in self.changed_data):
+            error = asignacion.error_de_fecha(desde, datos.get('hire_date'))
+            if error:
+                self.add_error('puesto_desde', error)
 
     def _ya_existe(self, campo, valor, que):
         """Una persona = un legajo: el DNI, el CUIL, el número de legajo y el correo no se repiten. El mensaje dice de quién es.
@@ -203,6 +254,7 @@ class EmployeeForm(forms.ModelForm):
         ingreso, egreso = datos.get('hire_date'), datos.get('termination_date')
         if ingreso and egreso and egreso < ingreso:
             self.add_error('termination_date', 'La fecha de egreso no puede ser anterior a la de ingreso.')
+        self._clean_puesto(datos)
         return datos
 
 
@@ -212,8 +264,8 @@ class RehireForm(forms.Form):
     hire_date = forms.DateField(label='Fecha del nuevo ingreso', widget=_fecha())
     employee_leg = forms.CharField(label='Nuevo número de legajo', required=False, max_length=50, widget=_texto(),
                                    help_text='Dejalo vacío si conserva el mismo número.')
-    position = forms.CharField(label='Puesto', required=False, max_length=100, widget=_texto(),
-                               help_text='Dejalo vacío para conservar el puesto anterior.')
+    puesto = asignacion.PuestoField(required=False, empty_label='El mismo que tenía',
+                                    help_text='Lo ocupa desde la fecha del nuevo ingreso.')
     notes = forms.CharField(label='Observaciones del ingreso anterior', required=False,
                             widget=forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
                             help_text='Se guardan junto al ingreso que se archiva (por ejemplo, por qué se fue).')

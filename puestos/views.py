@@ -28,6 +28,7 @@ from compensaciones.calculos import formato_pesos
 from compensaciones.models import GradoSalarial, ParametrosCompensacion
 from compensaciones.permisos import puede_ver_compensaciones
 
+from .asignacion import borrar_puesto
 from .forms import CompetenciaForm, PuestoForm
 from .importacion import Contexto, Informe, guardar_puesto
 from .importar_excel import ImportacionError, leer_descripcion, normalizar, puesto_a_dict, puesto_desde_dict
@@ -186,7 +187,7 @@ def borrar(request, pk):
     evaluaciones = puesto.evaluaciones.count()
     if request.method == 'POST':
         nombre = puesto.nombre
-        puesto.delete()
+        borrar_puesto(puesto, request.user)
         messages.success(request, f'Se borró el puesto «{nombre}».')
         return redirect('puestos:lista')
     return render(request, 'puestos/confirmar_borrado.html', {'puesto': puesto, 'asignados': asignados, 'evaluaciones': evaluaciones})

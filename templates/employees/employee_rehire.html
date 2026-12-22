@@ -1,5 +1,5 @@
 {# Registro de reingreso de una persona dada de baja. Viene de employees.views.employee_rehire_view (URL employee_rehire). Pide el permiso employees.change_employee. #}
-{# Variables: employee (el ingreso que se archiva) y form (RehireForm: fecha de ingreso, legajo, puesto, notas). #}
+{# Variables: employee (el ingreso que se archiva) y form (RehireForm: fecha de ingreso, legajo, puesto de la lista, notas). #}
 {% extends "base.html" %}
 {% block title %}Registrar reingreso{% endblock %}
 {% block content %}
@@ -29,7 +29,7 @@
   <div class="form-grid">
     {% include "partials/field.html" with field=form.hire_date %}
     {% include "partials/field.html" with field=form.employee_leg %}
-    {% include "partials/field.html" with field=form.position %}
+    {% include "partials/field.html" with field=form.puesto %}
     <div class="wide">{% include "partials/field.html" with field=form.notes %}</div>
   </div>
   <div class="actionbar">

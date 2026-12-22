@@ -94,7 +94,7 @@ class EmployeeAdmin(admin.ModelAdmin):
     search_fields = ('employee_leg', 'last_name', 'first_name', 'dni', 'cuil', 'email', 'position')
     list_select_related = ('area_rel', 'sector_rel')
     ordering = ('last_name', 'first_name')
-    readonly_fields = ('created_at',)
+    readonly_fields = ('created_at', 'position')      # el puesto se elige en «Editar legajo» (queda registrado)
     inlines = [EmploymentPeriodInline, FamilyMemberInline, EmployeeLanguageInline, EmployeeDegreeInline,
                EmployeeCertificationInline, PositionHistoryInline, EmployeeDocumentInline]
     fieldsets = (

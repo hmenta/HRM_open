@@ -4,7 +4,7 @@ Sistema web de Recursos Humanos hecho con Django. Basado en el proyecto HRM_open
 
 Reúne en un solo lugar el legajo de cada persona y todo lo que depende de él:
 
-- **Legajos**: datos personales y laborales, familia, formación, idiomas, documentación, historial de puestos y de ingresos
+- **Legajos**: datos personales y laborales, familia, formación, idiomas, documentación, puesto (elegido del módulo Puestos, con su fecha y registro de cambios), historial de ingresos
   (reingresos), datos reservados (sueldo, banco, salud) y lo que traía el sistema anterior sin campo propio.
 - **Asistencia**: novedades diarias (tipo, motivo, comentario, marcas de entrada y salida, comprobantes), certificados de ausencia
   que generan una novedad por día hábil, feriados y una carga rápida tipo planilla.

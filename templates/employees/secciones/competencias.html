@@ -1,5 +1,5 @@
 {# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html y su contexto lo arma puestos.views_legajo.contexto (vía _sec_competencias). #}
-{# Variables: asignado/puesto (puesto asignado o None), puestos (para el selector), sugerido, cambiar_a (cambio de puesto a confirmar), evaluable, filas, resumen, estados, grado (solo con comp_ve). Sin puntos ni ponderaciones. #}
+{# Variables: asignado/puesto (puesto asignado o None), puestos (para el selector), sugerido, cambiar_a y cambiar_desde (cambio de puesto a confirmar), evaluable, filas, resumen, estados, grado (solo con comp_ve). Sin puntos ni ponderaciones. #}
 <div class="card">
   <div class="row between">
     <h2 style="margin:0">Competencias</h2>
@@ -18,10 +18,10 @@
   {# Cambio de puesto: paso 2 (confirmar). #}
   {% if cambiar_a %}
   <div class="alert warning" role="alert" style="margin-top:12px">
-    <p style="margin:0 0 8px"><b>¿Cambiar el puesto a «{{ cambiar_a.nombre }}»?</b> Las evaluaciones del puesto actual ({{ puesto.nombre }}) quedan guardadas, pero ya no se van a mostrar acá{% if evaluaciones_previas %}; las de otros puestos anteriores tampoco{% endif %}.</p>
+    <p style="margin:0 0 8px"><b>¿Cambiar el puesto a «{{ cambiar_a.nombre }}» desde el {{ cambiar_desde|date:"d/m/Y" }}?</b> Las evaluaciones del puesto actual ({{ puesto.nombre }}) quedan guardadas, pero ya no se van a mostrar acá{% if evaluaciones_previas %}; las de otros puestos anteriores tampoco{% endif %}.</p>
     <form method="post" action="{% url 'employee_competencias_guardar' employee.pk %}" class="row">
       {% csrf_token %}
-      <input type="hidden" name="accion" value="confirmar_cambio"><input type="hidden" name="puesto" value="{{ cambiar_a.pk }}">
+      <input type="hidden" name="accion" value="confirmar_cambio"><input type="hidden" name="puesto" value="{{ cambiar_a.pk }}"><input type="hidden" name="desde" value="{{ cambiar_desde|date:"Y-m-d" }}">
       <button class="btn" type="submit">Confirmar el cambio</button>
       <a class="btn ghost" href="{% url 'employee_section' employee.pk 'competencias' %}">Cancelar</a>
     </form>
@@ -39,6 +39,10 @@
         {% for p in puestos %}<option value="{{ p.pk }}"{% if sugerido and p.pk == sugerido.pk %} selected{% endif %}>{{ p.nombre }}{% if p.area %} · {{ p.area }}{% endif %}{% if p.estado == 'pendiente' %} (pendiente de descripción){% endif %}</option>{% endfor %}
       </select>
       {% if sugerido %}<div class="help">Sugerido por el puesto del legajo («{{ employee.position }}»).</div>{% endif %}
+    </div>
+    <div class="field comp-desde">
+      <label for="comp-desde">Desde</label>
+      <input id="comp-desde" type="date" name="desde"{% if puesto %} required{% endif %}>
     </div>
     <button class="btn{% if puesto %} ghost{% endif %}" type="submit">{% if puesto %}Cambiar{% else %}Asignar{% endif %}</button>
   </form>

@@ -156,6 +156,7 @@ class Employee(models.Model):
     state = models.CharField(max_length=100, verbose_name="Provincia / Estado", blank=True, null=True)
 
     # Laboral (área, sector, obra social y convenio salen de los catálogos de arriba; si se borra uno queda en blanco)
+    # Texto del puesto. Es una copia del nombre del puesto asignado (puestos.PuestoAsignado): la escribe puestos/asignacion.py.
     position = models.CharField(max_length=100, verbose_name="Posición", blank=True, default='')
     area_rel = models.ForeignKey(Area, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Área")
     sector_rel = models.ForeignKey(Sector, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Sector")
@@ -550,7 +551,8 @@ class EmployeeCertification(models.Model):
 
 
 class PositionHistory(models.Model):
-    """Cambio de puesto: desde qué fecha la persona ocupa ese puesto. Se lista del más nuevo al más viejo."""
+    """Cambio de puesto que vino del sistema anterior: desde qué fecha la persona ocupó ese puesto (texto). Los cambios nuevos se
+    registran en puestos.CambioPuesto."""
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='position_history', verbose_name="Legajo")
     since = models.DateField(verbose_name="Desde")
     position = models.CharField(max_length=100, verbose_name="Puesto")

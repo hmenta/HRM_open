@@ -20,6 +20,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
+from puestos.models import Puesto
+
 from . import importer
 from .models import (AbsenceCertificate, AbsenceCertificateDocument, Area, Employee, EmployeeDocument, ImportJob,
                      LeaveType, SocialWork, Sector, TerminationReasonCatalog)
@@ -42,6 +44,9 @@ class ImportadorTests(TestCase):
 
     Casi todas las pruebas arman un ImportJob con `job()` y llaman a planear() (revisión, no escribe) o aplicar() (escribe).
     """
+
+    def setUp(self):
+        self.puesto = Puesto.objects.create(nombre='Técnica')      # el puesto que traen las filas de ejemplo
 
     def job(self, texto, kind='employees', opciones=None, mapeo=None, delimiter=';'):
         """Crea un ImportJob con el texto dado; si no se pasa `mapeo`, asigna las columnas por nombre como la pantalla."""

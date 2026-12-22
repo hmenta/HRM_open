@@ -26,6 +26,8 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from puestos.models import Puesto
+
 from .models import (AttendanceDocument, AttendanceRecord, CaseEntry, EmployeeCase, Employee, EmployeeDocument,
                      EmploymentPeriod, ExpenseBatch, ExpenseReport, FamilyMember, LeaveType, PaySlip,
                      TerminationReasonCatalog)
@@ -603,7 +605,7 @@ class ListadosTests(Base):
 def datos_form(emp, **extra):
     """Datos de un POST válido del formulario de legajo (con la sección de documentos vacía); `extra` agrega o pisa campos."""
     datos = {'employee_leg': emp.employee_leg or '', 'dni': emp.dni or '', 'cuil': emp.cuil or '', 'first_name': emp.first_name,
-             'last_name': emp.last_name, 'email': emp.email or '', 'position': emp.position, 'hire_date': emp.hire_date.isoformat(),
+             'last_name': emp.last_name, 'email': emp.email or '', 'hire_date': emp.hire_date.isoformat(),
              'is_active': 'on', 'documents-TOTAL_FORMS': '0', 'documents-INITIAL_FORMS': '0', 'documents-MIN_NUM_FORMS': '0',
              'documents-MAX_NUM_FORMS': '1000'}
     datos.update(extra)
@@ -641,10 +643,10 @@ class FormularioTests(Base):
         self.assertNotIn('Datos reservados', html)
         self.assertNotIn('gross_salary', r.context['form'].fields)
         # aunque alguien arme una petición con esos campos, no se aceptan
-        r = c.post(self.url(), datos_form(self.eva, position='Compradora', gross_salary='1', cbu='9' * 22, medical_notes='pisado'))
+        r = c.post(self.url(), datos_form(self.eva, phone='11 5555-1111', gross_salary='1', cbu='9' * 22, medical_notes='pisado'))
         self.assertRedirects(r, reverse('employee_detail', args=[self.eva.pk]))
         self.eva.refresh_from_db()
-        self.assertEqual(self.eva.position, 'Compradora')
+        self.assertEqual(self.eva.phone, '11 5555-1111')
         self.assertEqual(self.eva.gross_salary, Decimal('777000.00'))
         self.assertEqual((self.eva.cbu, self.eva.bank_name, self.eva.medical_notes), ('0000003100012345678901', 'Banco Original', 'original'))
 
@@ -681,10 +683,10 @@ class FormularioTests(Base):
 
     def test_correo_y_puesto_opcionales_pero_el_ingreso_se_pide(self):
         c = cliente(self.lector)
-        r = c.post(self.url(), datos_form(self.eva, email='', position=''))
+        r = c.post(self.url(), datos_form(self.eva, email=''))
         self.assertRedirects(r, reverse('employee_detail', args=[self.eva.pk]))
         self.eva.refresh_from_db()
-        self.assertEqual((self.eva.email, self.eva.position), (None, ''))
+        self.assertEqual((self.eva.email, self.eva.position), (None, 'Técnica'))      # el puesto escrito de antes no se pierde
         r = c.post(self.url(), datos_form(self.eva, hire_date=''))
         self.assertEqual(r.status_code, 200)
         self.assertIn('hire_date', r.context['form'].errors)
@@ -706,7 +708,7 @@ class FormularioTests(Base):
         self.assertEqual(Employee.objects.filter(dni='30111222').count(), 1)
         self.assertIn('dni', r.context['form'].errors)
         # y editar un legajo con su propio DNI/CUIL no molesta
-        r = c.post(reverse('employee_update', args=[ana.pk]), datos_form(ana, position='Jefa'))
+        r = c.post(reverse('employee_update', args=[ana.pk]), datos_form(ana, phone='11 5555-2222'))
         self.assertRedirects(r, reverse('employee_detail', args=[ana.pk]))
 
     def test_cuil_sin_guiones_se_normaliza(self):
@@ -755,12 +757,14 @@ class ReingresoTests(Base):
         self.assertNotContains(cliente(self.todo).get(reverse('employee_section', args=[activo.pk, 'ingresos'])), 'Registrar reingreso')
 
     def test_registra_el_reingreso_y_deja_el_historial(self):
-        r = cliente(self.todo).post(self.url, {'hire_date': '2025-02-01', 'employee_leg': '400', 'position': 'Jefe de compras',
+        puesto = Puesto.objects.create(nombre='Jefe de compras')
+        r = cliente(self.todo).post(self.url, {'hire_date': '2025-02-01', 'employee_leg': '400', 'puesto': puesto.pk,
                                                 'notes': 'volvió por una mejor oferta'})
         self.assertRedirects(r, reverse('employee_detail', args=[self.baja.pk]))
         self.baja.refresh_from_db()
         self.assertTrue(self.baja.is_active)
         self.assertEqual((self.baja.employee_leg, self.baja.position, self.baja.hire_date), ('400', 'Jefe de compras', datetime.date(2025, 2, 1)))
+        self.assertEqual((self.baja.puesto_asignado.puesto, self.baja.puesto_asignado.desde), (puesto, datetime.date(2025, 2, 1)))
         self.assertIsNone(self.baja.termination_date)
         periodo = EmploymentPeriod.objects.get()
         self.assertEqual((periodo.employee_leg, periodo.position, periodo.termination_date, periodo.termination_notes),

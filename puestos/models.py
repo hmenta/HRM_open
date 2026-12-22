@@ -7,6 +7,7 @@ Qué es cada cosa:
   * Competencia: el diccionario (habilidades blandas por grupo y las de Calidad / Medio ambiente).
   * Puesto y sus hijos (funciones, factores marcados, competencias requeridas).
   * PuestoAsignado / EvaluacionCompetencia: qué puesto tiene cada colaborador y cómo cumple cada factor o competencia.
+  * CambioPuesto: el registro de cada cambio de puesto. Se asigna siempre con `puestos/asignacion.py`, que además lo anota.
 
 Los puntos NO se guardan en el puesto: se calculan al vuelo (ver puestos/valuacion.py) a partir de los niveles marcados, así que si
 Compensaciones cambia la matriz, todos los puestos quedan al día. La única excepción es `Puesto.puntos_referencia`, que es el dato del
@@ -17,6 +18,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 
 class Factor(models.Model):
@@ -123,6 +125,13 @@ class Puesto(models.Model):
     def __str__(self):
         return self.nombre
 
+    def save(self, *args, **kwargs):
+        """Al cambiar el nombre, actualiza el texto del puesto en los legajos que lo tienen (`Employee.position`)."""
+        super().save(*args, **kwargs)
+        from employees.models import Employee
+        texto = self.nombre[:Employee._meta.get_field('position').max_length]
+        Employee.objects.filter(puesto_asignado__puesto=self).exclude(position=texto).update(position=texto)
+
 
 class PuestoFuncion(models.Model):
     """Una función o responsabilidad del puesto (punto 3 de la descripción)."""
@@ -176,8 +185,9 @@ class PuestoCompetencia(models.Model):
 class PuestoAsignado(models.Model):
     """El puesto que ocupa un colaborador (uno solo por legajo).
 
+    No se crea ni se modifica a mano: `asignacion.asignar` lo cambia, lo registra en `CambioPuesto` y copia el nombre al legajo.
     El borrado de un puesto arrastra estas asignaciones (CASCADE): la pantalla de borrado muestra antes cuántos legajos tiene
-    asignados y pide confirmación.
+    asignados y pide confirmación (y `asignacion.borrar_puesto` deja registrado que quedaron sin puesto).
     """
     employee = models.OneToOneField('employees.Employee', verbose_name='Colaborador', on_delete=models.CASCADE, related_name='puesto_asignado')
     puesto = models.ForeignKey(Puesto, verbose_name='Puesto', on_delete=models.CASCADE, related_name='asignaciones')
@@ -193,6 +203,42 @@ class PuestoAsignado(models.Model):
 
     def __str__(self):
         return f'{self.employee} - {self.puesto}'
+
+
+class CambioPuesto(models.Model):
+    """Registro de los cambios de puesto de un colaborador: qué cambió, desde cuándo rige, quién lo cargó y cuándo.
+
+    Lo escribe solo `asignacion.asignar`; no se edita desde ninguna pantalla. Guarda también los nombres como texto, para que se siga
+    entendiendo si después se renombra o se borra el puesto (o el usuario).
+    """
+    class Tipo(models.TextChoices):
+        ALTA = 'alta', 'Puesto asignado'
+        CAMBIO = 'cambio', 'Cambio de puesto'
+        FECHA = 'fecha', 'Cambio de fecha'
+        QUITA = 'quita', 'Sin puesto'
+
+    employee = models.ForeignKey('employees.Employee', verbose_name='Colaborador', on_delete=models.CASCADE, related_name='cambios_puesto')
+    tipo = models.CharField('Qué cambió', max_length=10, choices=Tipo.choices)
+    anterior = models.ForeignKey(Puesto, verbose_name='Puesto anterior', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    anterior_nombre = models.CharField('Puesto anterior (texto)', max_length=200, blank=True)
+    desde_anterior = models.DateField('Desde (anterior)', null=True, blank=True)
+    nuevo = models.ForeignKey(Puesto, verbose_name='Puesto nuevo', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    nuevo_nombre = models.CharField('Puesto nuevo (texto)', max_length=200, blank=True)
+    desde = models.DateField('Desde', null=True, blank=True)
+    origen = models.CharField('Dónde se cargó', max_length=60, blank=True)
+    registrado = models.DateTimeField('Registrado', default=timezone.now)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, verbose_name='Usuario', on_delete=models.SET_NULL, null=True, blank=True,
+                                related_name='+')
+    usuario_nombre = models.CharField('Usuario (texto)', max_length=150, blank=True)
+
+    class Meta:
+        verbose_name = 'cambio de puesto registrado'
+        verbose_name_plural = 'cambios de puesto registrados'
+        ordering = ('-registrado', '-id')
+        default_permissions = ()
+
+    def __str__(self):
+        return f'{self.employee}: {self.anterior_nombre or "sin puesto"} → {self.nuevo_nombre or "sin puesto"}'
 
 
 class EvaluacionCompetencia(models.Model):

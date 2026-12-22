@@ -8,7 +8,8 @@ import re
 
 from django import forms
 
-from .models import EvaluacionCompetencia, Puesto
+from .asignacion import PuestoField
+from .models import EvaluacionCompetencia
 
 LARGO_OBSERVACION = 200      # la observación es una nota corta por fila
 _CAMPO = re.compile(r'^(estado|obs)_([fc])(\d+)$')
@@ -17,8 +18,8 @@ ESTADOS_VALIDOS = {valor for valor, _ in EvaluacionCompetencia.Estado.choices}
 
 class AsignarPuestoForm(forms.Form):
     """Elegir el puesto de un colaborador (asignarlo la primera vez o cambiarlo, esto último con confirmación)."""
-    puesto = forms.ModelChoiceField(queryset=Puesto.objects.all(), label='Puesto', error_messages={
-        'required': 'Elegí un puesto.', 'invalid_choice': 'Ese puesto no existe.'})
+    puesto = PuestoField()
+    desde = forms.DateField(required=False, error_messages={'invalid': 'La fecha «desde» no es válida.'})
 
 
 def leer_evaluaciones(post, claves_validas):

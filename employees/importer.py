@@ -36,12 +36,17 @@ import zipfile
 from decimal import Decimal
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import partial
 
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 
+from puestos.asignacion import asignar, error_de_fecha
+from puestos.models import Puesto, PuestoAsignado
+
 from . import certificados
+from .busqueda import sin_tildes
 from .models import (AbsenceCertificate, AttendanceRecord, LeaveType, Area, CollectiveAgreement, Employee, EmploymentPeriod,
                      Holiday, NoveltyReason, Sector, SocialWork, TerminationReasonCatalog)
 
@@ -364,7 +369,9 @@ CAMPOS_LEGAJO = [
     Campo('city', 'Localidad', ('ciudad', 'partido'), ejemplo='CABA'),
     Campo('state', 'Provincia', ('provinciaestado',), ejemplo='Buenos Aires'),
     Campo('position', 'Puesto / Posición', ('puesto', 'cargo', 'posicion', 'funcion', 'categoria', 'tarea'),
-          ejemplo='Técnica de laboratorio'),
+          ejemplo='Técnica de laboratorio', ayuda='Tiene que ser uno de los cargados en Puestos.'),
+    Campo('position_since', 'Ocupa el puesto desde', ('puestodesde', 'fechapuesto', 'fechadelpuesto', 'fechadepuesto', 'desdepuesto'),
+          ejemplo='01/03/2022', ayuda='Opcional.'),
     Campo('area', 'Área', ('departamento', 'gerencia'), ejemplo='Laboratorio',
           ayuda='Si no existe, se puede crear automáticamente.'),
     Campo('sector', 'Sector', ('seccion', 'subarea'), ejemplo='Reparaciones'),
@@ -438,7 +445,7 @@ TIPOS = {'employees': CAMPOS_LEGAJO, 'absences': CAMPOS_AUSENCIA, 'novelties': C
 
 # largos máximos de los campos de texto del legajo (los del modelo)
 _LARGOS = {'employee_leg': 50, 'phone': 50, 'street': 150, 'street_number': 20, 'floor': 10, 'apartment': 10,
-           'postal_code': 20, 'city': 100, 'state': 100, 'position': 100, 'first_name': 100, 'last_name': 100}
+           'postal_code': 20, 'city': 100, 'state': 100, 'first_name': 100, 'last_name': 100}
 _CATALOGOS = {  # clave del CSV -> (modelo, atributo del legajo, etiqueta)
     'area': (Area, 'area_rel', 'Área'),
     'sector': (Sector, 'sector_rel', 'Sector'),
@@ -661,7 +668,7 @@ def _lector(col, celdas):
 # =====================================================================================
 # Campos simples del legajo que se copian tal cual al guardar y que se comparan para detectar cambios.
 _CAMPOS_EMPLEADO = ['employee_leg', 'dni', 'cuil', 'first_name', 'last_name', 'email', 'phone', 'street', 'street_number',
-                    'floor', 'apartment', 'postal_code', 'city', 'state', 'position', 'hire_date', 'is_active',
+                    'floor', 'apartment', 'postal_code', 'city', 'state', 'hire_date', 'is_active',
                     'termination_date']
 _ROTULOS = {c.clave: c.etiqueta for c in CAMPOS_LEGAJO}
 
@@ -715,6 +722,9 @@ def planear_legajos(headers, filas, mapeo, opciones):
 
     existentes = {e['id']: e for e in Employee.objects.values()}
     por = _indices(existentes.values(), cuil=True)
+    puestos = {sin_tildes(p.nombre): p for p in Puesto.objects.order_by('-pk')}
+    nombres_puestos = dict(Puesto.objects.values_list('pk', 'nombre'))
+    asignados = {a.employee_id: a for a in PuestoAsignado.objects.select_related('puesto')}
     vistos = {}      # (campo, valor) -> nro de fila donde ya apareció dentro del archivo
     resultado = []
 
@@ -770,7 +780,7 @@ def planear_legajos(headers, filas, mapeo, opciones):
                 err.append(f'El correo «{v("email")}» no es válido.')
 
         # --- fechas y estado ---
-        for clave in ('hire_date', 'termination_date'):
+        for clave in ('hire_date', 'termination_date', 'position_since'):
             if v(clave):
                 try:
                     d[clave] = parsear_fecha(v(clave))
@@ -785,6 +795,15 @@ def planear_legajos(headers, filas, mapeo, opciones):
             d['is_active'] = False
         if d.get('is_active') is False and not d.get('termination_date') and 'termination_date' in col:
             avisos.append('Figura inactivo y no tiene fecha de egreso.')
+
+        # --- puesto: solo los del módulo Puestos (no se crean desde acá) ---
+        if v('position'):
+            puesto = puestos.get(sin_tildes(v('position')))
+            if puesto:
+                d['puesto_id'] = puesto.pk
+            else:
+                avisos.append(f'El puesto «{v("position")[:100]}» no está cargado en Puestos: no se asignó.')
+                d.pop('position_since', None)
 
         # --- catálogos (área, sector, obra social, convenio, motivo de baja) ---
         for clave, (modelo, _attr, etiqueta) in _CATALOGOS.items():
@@ -867,6 +886,20 @@ def planear_legajos(headers, filas, mapeo, opciones):
         egreso = d.get('termination_date') or base.get('termination_date')
         if ingreso and egreso and egreso < ingreso:
             err.append('La fecha de egreso es anterior a la de ingreso.')
+        # Puesto que queda: el del archivo o el que ya tenía. Sin fecha en el archivo se conserva la que tenía ese mismo puesto.
+        asignado = asignados.get(fila.id) if fila.id else None
+        if 'puesto_id' not in d and asignado and d.get('position_since'):
+            d['puesto_id'] = asignado.puesto_id
+        if 'puesto_id' in d:
+            if asignado and asignado.puesto_id == d['puesto_id']:
+                d.setdefault('position_since', asignado.desde)
+            elif asignado and not d.get('position_since'):
+                err.append('Cambia de puesto: completá «Ocupa el puesto desde».')
+            problema = error_de_fecha(d.get('position_since'), ingreso)
+            if problema:
+                err.append(f'«Ocupa el puesto desde»: {problema[0].lower()}{problema[1:]}')
+        elif d.pop('position_since', None) and not v('position'):
+            avisos.append('Trae la fecha del puesto pero no el puesto: no se cargó.')
         if err:
             fila.estado = 'error'
             continue
@@ -884,13 +917,20 @@ def planear_legajos(headers, filas, mapeo, opciones):
                 actual = cat.por_id[clave].get(base.get(attr + '_id'))
                 if norm(actual or '') != norm(d[clave]):
                     cambios.append((etiqueta, _mostrar(actual), d[clave]))
+        if 'puesto_id' in d:
+            nuevo = nombres_puestos[d['puesto_id']]
+            actual = asignado.puesto.nombre if asignado else base.get('position')
+            if not asignado or asignado.puesto_id != d['puesto_id']:
+                cambios.append((_ROTULOS['position'], _mostrar(actual), nuevo))
+            if d.get('position_since') != (asignado.desde if asignado else None):
+                cambios.append((_ROTULOS['position_since'], _mostrar(asignado.desde if asignado else None), _mostrar(d.get('position_since'))))
         fila.cambios = cambios
         fila.estado = 'actualiza' if cambios else 'igual'
 
     return Plan('employees', resultado, cat.resumen_nuevos())
 
 
-def _guardar_legajo(fila, cat):
+def _guardar_legajo(fila, cat, usuario=None):
     """Crea o actualiza el legajo de la fila. Los datos vacíos no pisan lo que ya estaba; los catálogos que faltan se crean
     ahora (`cat`). `full_clean` vuelve a validar con las reglas del modelo y puede lanzar ValidationError."""
     d = fila.datos
@@ -903,6 +943,8 @@ def _guardar_legajo(fila, cat):
             setattr(emp, attr, cat.obtener(clave, d[clave], area=d.get('area')))
     emp.full_clean()
     emp.save()
+    if d.get('puesto_id'):
+        asignar(emp, Puesto.objects.get(pk=d['puesto_id']), d.get('position_since'), usuario, 'Importación')
 
 
 # =====================================================================================
@@ -1469,7 +1511,7 @@ def aplicar(job):
     transacción: una fila con problemas no frena a las demás, salvo que se haya pedido detener todo si hay errores."""
     # Se vuelve a planear en este momento (no se reusa la revisión de la pantalla): la base pudo cambiar desde entonces.
     plan = planear(job)
-    guardar = {'employees': _guardar_legajo, 'absences': _guardar_ausencia, 'novelties': _guardar_novedad}[job.kind]
+    guardar = {'employees': partial(_guardar_legajo, usuario=job.created_by), 'absences': _guardar_ausencia, 'novelties': _guardar_novedad}[job.kind]
     detener = bool(job.options.get('detener_si_error'))
     abortado = False
     with transaction.atomic():

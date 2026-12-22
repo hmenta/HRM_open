@@ -1,4 +1,5 @@
 """Pruebas de la sección «Competencias» del legajo. Todo con datos inventados (el repo es público: nada de la empresa va acá)."""
+import datetime
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -147,16 +148,20 @@ class LegajoCompetenciasTests(TestCase):
     def test_cambiar_de_puesto_pide_confirmacion_y_conserva_evaluaciones(self):
         self._asignar()
         EvaluacionCompetencia.objects.create(employee=self.emp, puesto=self.puesto, factor=self.f1, estado='cumple')
-        r = self.client.post(self.post, {'accion': 'asignar', 'puesto': self.otro.pk})
+        r = self.client.post(self.post, {'accion': 'asignar', 'puesto': self.otro.pk}, follow=True)
+        self.assertContains(r, 'Indicá desde cuándo')
+        r = self.client.post(self.post, {'accion': 'asignar', 'puesto': self.otro.pk, 'desde': '2024-05-02'})
         self.assertEqual(self.emp.puesto_asignado.puesto, self.puesto)             # paso 1: todavía no cambia
         self.assertEqual(r.status_code, 302)
-        self.assertContains(self.client.get(r['Location']), 'Confirmar el cambio')
-        self.client.post(self.post, {'accion': 'confirmar_cambio', 'puesto': self.otro.pk})
+        aviso = self.client.get(r['Location'])
+        self.assertContains(aviso, 'Confirmar el cambio')
+        self.assertContains(aviso, 'desde el 02/05/2024')
+        self.client.post(self.post, {'accion': 'confirmar_cambio', 'puesto': self.otro.pk, 'desde': '2024-05-02'})
         self.emp.refresh_from_db()
-        self.assertEqual(self.emp.puesto_asignado.puesto, self.otro)
+        self.assertEqual((self.emp.puesto_asignado.puesto, self.emp.puesto_asignado.desde), (self.otro, datetime.date(2024, 5, 2)))
         self.assertEqual(EvaluacionCompetencia.objects.filter(puesto=self.puesto, estado='cumple').count(), 1)
         # Al volver al puesto anterior, la evaluación reaparece.
-        self.client.post(self.post, {'accion': 'confirmar_cambio', 'puesto': self.puesto.pk})
+        self.client.post(self.post, {'accion': 'confirmar_cambio', 'puesto': self.puesto.pk, 'desde': '2024-06-03'})
         self.assertContains(self.client.get(self.url), 'name="estado_f%d" value="cumple" checked' % self.f1.pk)
 
     def test_menu_muestra_la_entrada_con_su_cantidad(self):

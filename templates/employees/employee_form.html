@@ -67,7 +67,9 @@
 
   <h2 class="section-t">{% include "partials/icon.html" with name="briefcase" %}Datos laborales</h2>
   <div class="form-grid">
-    {% include "partials/field.html" with field=form.position %}
+    {# Se eligen de los puestos del módulo Puestos; cada cambio queda en «Historial de puestos». puesto-legajo.js vacía la fecha al cambiar de puesto. #}
+    {% include "partials/field.html" with field=form.puesto %}
+    {% include "partials/field.html" with field=form.puesto_desde %}
     {% include "partials/field.html" with field=form.area_rel %}
     {% include "partials/field.html" with field=form.sector_rel %}
     {% include "partials/field.html" with field=form.social_work_rel %}
@@ -183,6 +185,7 @@
   {% endfor %}
 
   <script src="{% static 'rrhh/js/familia.js' %}" defer></script>
+  <script src="{% static 'rrhh/js/puesto-legajo.js' %}" defer></script>
   <script src="{% static 'rrhh/js/encuadre.js' %}" defer></script>
 
   <div class="actionbar">

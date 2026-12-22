@@ -1,9 +1,14 @@
-{# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html (variable plantilla) y su contexto lo arma _sec_resumen. Variables: employee, edad, antiguedad, reingresos (cantidad de ingresos anteriores). #}
+{# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html (variable plantilla) y su contexto lo arma _sec_resumen. Variables: employee, asignado (PuestoAsignado o None), edad, antiguedad, reingresos (cantidad de ingresos anteriores). #}
 <div class="card">
   <h2>Datos laborales</h2>
   <dl class="dl">
     {% include "partials/dato.html" with label="Nº de legajo" valor=employee.employee_leg %}
+    {% if asignado %}
+    <div><dt>Puesto</dt><dd><a href="{% url 'puestos:detalle' asignado.puesto_id %}">{{ asignado.puesto.nombre }}</a></dd></div>
+    {% include "partials/dato.html" with label="Ocupa el puesto desde" valor=asignado.desde|date:"d/m/Y" %}
+    {% else %}
     {% include "partials/dato.html" with label="Puesto" valor=employee.position %}
+    {% endif %}
     {% include "partials/dato.html" with label="Área" valor=employee.area_rel %}
     {% include "partials/dato.html" with label="Sector" valor=employee.sector_rel %}
     {% include "partials/dato.html" with label="Fecha de ingreso" valor=employee.hire_date|date:"d/m/Y" %}

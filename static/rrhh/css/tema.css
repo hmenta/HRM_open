@@ -252,6 +252,7 @@ td.correo{overflow-wrap:anywhere;min-width:240px}
    a 800px se desplaza dentro de su tarjeta y no ensancha la página. */
 .comp-asignar{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
 .comp-asignar .field{flex:1 1 280px;min-width:0}
+.comp-asignar .comp-desde{flex:0 1 170px}
 .comp-resumen{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
 .comp-tabla{min-width:640px}
 .comp-tabla td{vertical-align:top}

@@ -5,23 +5,24 @@ La lógica vive acá y no en employees/views.py, que solo la engancha (`_sec_com
 Permisos: como el resto del legajo, alcanza con tener sesión (Flor no tiene permisos y asigna puesto y evalúa). Puntos, ponderaciones
 y grado NO se muestran salvo con `ver_compensaciones` (y entonces solo el grado del puesto). Todo lo que modifica es POST con CSRF.
 
-Cambiar de puesto lleva dos pasos: 1) POST «asignar» con el puesto nuevo, que vuelve a la ficha con un aviso para confirmar;
-2) POST «confirmar_cambio». Las evaluaciones del puesto anterior quedan guardadas (cada una guarda su puesto) pero no se muestran.
+Cambiar de puesto lleva dos pasos: 1) POST «asignar» con el puesto nuevo y la fecha, que vuelve a la ficha con un aviso para
+confirmar; 2) POST «confirmar_cambio». El puesto es el mismo que se elige en «Editar legajo» (asignacion.py). Las evaluaciones del puesto anterior quedan guardadas (cada una guarda su puesto) pero no se muestran.
 """
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
-from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 
 from compensaciones.permisos import puede_ver_compensaciones
 from employees.models import Employee
 
+from .asignacion import asignar, error_de_fecha, falta_la_fecha, puesto_asignado
 from .forms_legajo import AsignarPuestoForm, leer_evaluaciones
 from .importar_excel import normalizar
-from .models import Competencia, EvaluacionCompetencia, Puesto, PuestoAsignado
+from .models import Competencia, EvaluacionCompetencia, Puesto
 from .valuacion import puntos_y_grado
 
 ESTADOS = EvaluacionCompetencia.Estado
@@ -31,11 +32,6 @@ _NO_REQUIERE = ('no requiere', 'no corresponde')
 
 def url_seccion(employee):
     return reverse('employee_section', args=[employee.pk, 'competencias'])
-
-
-def puesto_asignado(employee):
-    """El PuestoAsignado del legajo o None."""
-    return PuestoAsignado.objects.select_related('puesto').filter(employee=employee).first()
 
 
 def tiene_descripcion(puesto):
@@ -96,7 +92,7 @@ def contexto(request, employee):
     ctx = {'asignado': asignado, 'puesto': puesto, 'estados': ESTADOS.choices, 'largo_obs': 200,
            'niveles_calidad': sorted(Competencia.NIVELES_CALIDAD.items())}
     # Puestos para el selector (sin puntos: solo nombre, área y si falta describirlos).
-    ctx['puestos'] = list(Puesto.objects.order_by('area', 'departamento', 'nombre'))
+    ctx['puestos'] = list(Puesto.objects.order_by('nombre'))
     sugerido = None
     buscado = normalizar(employee.position)
     if buscado:
@@ -105,6 +101,13 @@ def contexto(request, employee):
     # Paso 2 del cambio de puesto: el aviso de confirmación (solo se muestra, no cambia nada).
     cambiar = request.GET.get('cambiar', '')
     ctx['cambiar_a'] = next((p for p in ctx['puestos'] if str(p.pk) == cambiar and p != puesto), None) if cambiar else None
+    if ctx['cambiar_a']:
+        try:
+            ctx['cambiar_desde'] = parse_date(request.GET.get('desde', ''))
+        except ValueError:
+            ctx['cambiar_desde'] = None
+        if ctx['cambiar_desde'] is None:
+            ctx['cambiar_a'] = None
     ctx['evaluaciones_previas'] = (EvaluacionCompetencia.objects.filter(employee=employee).exclude(puesto=puesto)
                                    .exclude(estado='').count() if puesto else 0)
     ctx['evaluable'] = bool(puesto and tiene_descripcion(puesto))
@@ -122,26 +125,30 @@ def contexto(request, employee):
 @require_POST
 def guardar(request, pk):
     """Único POST de la sección. `accion`: «asignar» (asigna o pide confirmar el cambio), «confirmar_cambio» o «guardar» (evaluaciones)."""
-    employee = get_object_or_404(Employee.objects.only('pk', 'first_name', 'last_name'), pk=pk)
+    employee = get_object_or_404(Employee.objects.only('pk', 'first_name', 'last_name', 'hire_date', 'position'), pk=pk)
     accion = request.POST.get('accion', '')
     destino = url_seccion(employee)
     if accion in ('asignar', 'confirmar_cambio'):
         form = AsignarPuestoForm(request.POST)
         if not form.is_valid():
-            messages.error(request, form.errors['puesto'][0] if 'puesto' in form.errors else 'Elegí un puesto.')
+            messages.error(request, next(iter(form.errors.values()))[0])
             return redirect(destino)
-        nuevo = form.cleaned_data['puesto']
+        nuevo, desde = form.cleaned_data['puesto'], form.cleaned_data['desde']
         actual = puesto_asignado(employee)
-        if actual and actual.puesto_id == nuevo.pk:
+        mismo = bool(actual and actual.puesto_id == nuevo.pk)
+        error = error_de_fecha(desde, employee.hire_date)
+        if mismo and desde in (None, actual.desde):
             messages.info(request, 'Ese ya es el puesto asignado.')
-        elif actual and accion == 'asignar':
+        elif falta_la_fecha(actual, nuevo, desde):
+            messages.error(request, 'Indicá desde cuándo ocupa el puesto nuevo.')
+        elif error:
+            messages.error(request, f'Fecha desde la que ocupa el puesto: {error[0].lower()}{error[1:]}')
+        elif actual and not mismo and accion == 'asignar':
             # Paso 1 del cambio: vuelve a la ficha pidiendo confirmación.
-            return redirect(f'{destino}?cambiar={nuevo.pk}')
+            return redirect(f'{destino}?cambiar={nuevo.pk}&desde={desde:%Y-%m-%d}')
         else:
-            with transaction.atomic():
-                PuestoAsignado.objects.update_or_create(employee=employee, defaults={
-                    'puesto': nuevo, 'desde': timezone.localdate(), 'actualizado_por': request.user})
-            messages.success(request, f'Puesto asignado: {nuevo.nombre}.')
+            asignar(employee, nuevo, desde, request.user, 'Competencias')
+            messages.success(request, f'Fecha actualizada: {nuevo.nombre}.' if mismo else f'Puesto asignado: {nuevo.nombre}.')
         return redirect(destino)
     if accion == 'guardar':
         actual = puesto_asignado(employee)

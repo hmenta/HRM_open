@@ -509,6 +509,8 @@ class Importador:
                     else:
                         campos['photo'] = nombre
             campos['legacy_data'] = legacy
+            if not creado and hasattr(emp, 'puesto_asignado'):
+                campos.pop('position', None)      # ya se le eligió el puesto en el sistema nuevo
             if not congelado:
                 forzados = [c for c, pks in cambian.items() if not creado and emp.pk in pks]
                 cambios = list(forzados)

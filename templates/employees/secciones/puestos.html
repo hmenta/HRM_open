@@ -1,13 +1,35 @@
-{# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html (variable plantilla) y su contexto lo arma _sec_puestos. Variable: cambios (historial de puestos, "since" es la fecha desde la que rige). #}
+{# Sección de la ficha del legajo. employees.views.employee_detail_view la incluye en employee_detail.html (variable plantilla) y su contexto lo arma _sec_puestos. #}
+{# Variables: asignado (puesto actual o None), cambios (puestos.CambioPuesto: el registro, del más nuevo al más viejo) y anteriores (los del sistema anterior, "since" es la fecha desde la que rige). #}
 <div class="card">
-  <h2>Historial de puestos</h2>
-  <p class="muted small">Puesto actual: <b>{{ employee.position|default:"sin puesto cargado" }}</b></p>
+  <div class="row between">
+    <h2 style="margin:0">Historial de puestos</h2>
+    <a class="btn ghost sm" href="{% url 'employee_update' employee.pk %}#id_puesto">{% include "partials/icon.html" with name="edit" %}Cambiar puesto</a>
+  </div>
+  <p class="muted small" style="margin-top:8px">Puesto actual: <b>{{ employee.position|default:"sin puesto cargado" }}</b>{% if asignado.desde %}, desde el {{ asignado.desde|date:"d/m/Y" }}{% endif %}</p>
   {% if cambios %}
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Desde</th><th>Puesto</th></tr></thead>
-      <tbody>{% for c in cambios %}<tr><td class="nowrap">{{ c.since|date:"d/m/Y" }}</td><td>{{ c.position }}</td></tr>{% endfor %}</tbody>
+      <thead><tr><th>Puesto</th><th>Desde</th><th>Antes</th><th>Registrado</th></tr></thead>
+      <tbody>
+      {% for c in cambios %}
+        <tr>
+          <td>{% if c.nuevo_nombre %}{{ c.nuevo_nombre }}{% else %}<span class="muted">Sin puesto</span>{% endif %}<small>{{ c.get_tipo_display }}</small></td>
+          <td class="nowrap">{{ c.desde|date:"d/m/Y"|default:"—" }}</td>
+          <td>{{ c.anterior_nombre|default:"—" }}{% if c.desde_anterior %}<small>desde {{ c.desde_anterior|date:"d/m/Y" }}</small>{% endif %}</td>
+          <td><span class="nowrap">{{ c.registrado|date:"d/m/Y H:i" }}</span><small>{{ c.usuario_nombre|default:"Sistema" }}{% if c.origen %} · {{ c.origen }}{% endif %}</small></td>
+        </tr>
+      {% endfor %}
+      </tbody>
     </table>
   </div>
-  {% else %}<p class="muted sp">No hay cambios de puesto registrados.</p>{% endif %}
+  {% elif not anteriores %}<p class="muted sp">No hay cambios de puesto registrados.</p>{% endif %}
+  {% if anteriores %}
+  <h3 class="grupo">Del sistema anterior</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Desde</th><th>Puesto</th></tr></thead>
+      <tbody>{% for c in anteriores %}<tr><td class="nowrap">{{ c.since|date:"d/m/Y" }}</td><td>{{ c.position }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% endif %}
 </div>

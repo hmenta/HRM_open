@@ -39,6 +39,7 @@ from django.utils import timezone
 from django.utils._os import safe_join
 from django.utils.dateparse import parse_date
 
+from puestos.asignacion import asignar, puesto_asignado
 from recruitment.permissions import get_user_role
 
 from . import certificados, exportar, novedades_excel
@@ -377,7 +378,10 @@ def employee_update_view(request, pk):
         formset = EmployeeDocumentFormSet(request.POST, request.FILES, instance=employee)
         familia = Familia(request.POST, instance=employee)
         if _guardar_legajo(request, form, formset, familia if _familia_enviada(request) else None):
-            messages.success(request, 'Cambios guardados.')
+            aviso = 'Cambios guardados.'
+            if form.cambio_puesto:
+                aviso += ' El cambio de puesto quedó en el historial.'
+            messages.success(request, aviso)
             return redirect('employee_detail', pk=employee.pk)
     else:
         form = EmployeeForm(instance=employee, usuario=request.user)
@@ -406,7 +410,11 @@ def employee_rehire_view(request, pk):
                 with transaction.atomic():          # si algo falla no queda archivado un ingreso a medias
                     employee.registrar_reingreso(
                         form.cleaned_data['hire_date'], employee_leg=form.cleaned_data['employee_leg'].strip() or None,
-                        position=form.cleaned_data['position'].strip() or None, notes=form.cleaned_data['notes'].strip())
+                        notes=form.cleaned_data['notes'].strip())
+                    anterior = puesto_asignado(employee)
+                    puesto = form.cleaned_data['puesto'] or (anterior.puesto if anterior else None)
+                    if puesto:
+                        asignar(employee, puesto, employee.hire_date, request.user, 'Reingreso')
             except ValidationError as error:
                 for mensaje in error.messages:
                     form.add_error(None, mensaje)
@@ -432,7 +440,7 @@ _MENU = [
     ('licencias', 'Licencias y ausencias', 'doc', ('absence_certificates',)),
     ('viaticos', 'Viáticos', 'wallet', ('expense_reports',)),
     ('casos', 'Casos', 'flag', ('cases',)),
-    ('puestos', 'Historial de puestos', 'briefcase', ('position_history',)),
+    ('puestos', 'Historial de puestos', 'briefcase', ('cambios_puesto', 'position_history')),
     ('competencias', 'Competencias', 'ok', ()),          # puesto asignado y evaluación de sus factores y competencias (puestos/views_legajo.py)
     ('ingresos', 'Historial de ingresos', 'calendar', ('employment_history',)),
     ('reservado', 'Datos reservados', 'lock', ()),
@@ -540,6 +548,7 @@ def _texto_meses(meses):
 def _sec_resumen(request, employee, filas_legacy):
     hoy = timezone.localdate()
     return {
+        'asignado': puesto_asignado(employee),
         'edad': _edad(employee.birth_date, hoy),
         'antiguedad': _antiguedad(employee.hire_date, employee.termination_date or hoy),
         'reingresos': employee.employment_history.count(),
@@ -768,7 +777,9 @@ def _sec_casos(request, employee, filas_legacy):
 
 
 def _sec_puestos(request, employee, filas_legacy):
-    return {'cambios': list(employee.position_history.all())}
+    """Puesto actual, el registro de cambios (CambioPuesto) y los que vinieron del sistema anterior (PositionHistory)."""
+    return {'asignado': puesto_asignado(employee), 'cambios': list(employee.cambios_puesto.select_related('anterior', 'nuevo')),
+            'anteriores': list(employee.position_history.all())}
 
 
 def _cantidad_competencias(employee):

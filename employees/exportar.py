@@ -26,6 +26,8 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from puestos.models import CambioPuesto
+
 from .forms import CAMPOS_SENSIBLES
 from .models import (AbsenceCertificate, AttendanceRecord, CaseEntry, Employee, EmployeeCase, EmployeeCertification,
                      EmployeeDegree, EmployeeDocument, EmployeeLanguage, EmploymentPeriod, ExpenseReport, FamilyMember,
@@ -98,6 +100,11 @@ def _nombre(objeto):
     return objeto.name if objeto else ''
 
 
+def _puesto_desde(employee):
+    asignado = getattr(employee, 'puesto_asignado', None)
+    return asignado.desde if asignado else None
+
+
 # ------------------------------------------------------------------------------------------------
 # Las hojas
 # ------------------------------------------------------------------------------------------------
@@ -127,7 +134,7 @@ def _hojas(empleados, ve_reservados, ve_recibos, patron_reservado):
     ids = empleados.order_by().values('pk')
     de_la_persona = ('employee__last_name', 'employee__first_name')
 
-    legajos = empleados.select_related('area_rel', 'sector_rel', 'social_work_rel', 'agreement_rel', 'termination_reason_rel')
+    legajos = empleados.select_related('puesto_asignado', 'area_rel', 'sector_rel', 'social_work_rel', 'agreement_rel', 'termination_reason_rel')
     if not ve_reservados:
         # defer: ni siquiera se leen de la base los campos sensibles.
         legajos = legajos.defer(*CAMPOS_SENSIBLES)
@@ -141,7 +148,7 @@ def _hojas(empleados, ve_reservados, ve_recibos, patron_reservado):
         ('Calle', 26, attrgetter('street')), ('Número (domicilio)', 10, attrgetter('street_number')),
         ('Piso', 7, attrgetter('floor')), ('Dpto.', 7, attrgetter('apartment')), ('Código postal', 10, attrgetter('postal_code')),
         ('Localidad', 18, attrgetter('city')), ('Provincia', 18, attrgetter('state')),
-        ('Puesto / Posición', 26, attrgetter('position')), ('Área', 20, lambda e: _nombre(e.area_rel)),
+        ('Puesto / Posición', 26, attrgetter('position')), ('Ocupa el puesto desde', 14, _puesto_desde), ('Área', 20, lambda e: _nombre(e.area_rel)),
         ('Sector', 20, lambda e: _nombre(e.sector_rel)), ('Obra social', 20, lambda e: _nombre(e.social_work_rel)),
         ('Convenio colectivo', 20, lambda e: _nombre(e.agreement_rel)), ('Tipo de contratación', 18, attrgetter('hiring_type')),
         ('Fecha de ingreso', 14, attrgetter('hire_date')), ('Activo (Sí / No)', 10, attrgetter('is_active')),
@@ -170,6 +177,13 @@ def _hojas(empleados, ve_reservados, ve_recibos, patron_reservado):
                                  ('Motivo de baja', 22, lambda o: _nombre(o.termination_reason_rel)),
                                  ('Detalle de la baja', 26, attrgetter('termination_notes')),
                                  ('Puesto', 24, attrgetter('position')), ('Observaciones', 30, attrgetter('notes'))]))
+    hojas.append(Hoja('Cambios de puesto',
+                      CambioPuesto.objects.filter(employee__in=ids).select_related('employee').order_by(*de_la_persona, '-registrado', '-id'),
+                      persona + [('Qué cambió', 18, lambda o: o.get_tipo_display()), ('Puesto anterior', 28, attrgetter('anterior_nombre')),
+                                 ('Desde (anterior)', 14, attrgetter('desde_anterior')), ('Puesto nuevo', 28, attrgetter('nuevo_nombre')),
+                                 ('Desde', 14, attrgetter('desde')), ('Registrado', 18, attrgetter('registrado')),
+                                 ('Usuario', 20, attrgetter('usuario_nombre')), ('Dónde se cargó', 18, attrgetter('origen'))]))
+    # Los que vinieron del sistema anterior.
     hojas.append(Hoja('Historial de puestos',
                       PositionHistory.objects.filter(employee__in=ids).select_related('employee').order_by(*de_la_persona, '-since'),
                       persona + [('Desde', 14, attrgetter('since')), ('Puesto', 28, attrgetter('position'))]))

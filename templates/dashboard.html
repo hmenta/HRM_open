@@ -100,7 +100,7 @@
     <h2>Novedades de {{ mes_nombre }} por tipo</h2>
     {% if por_tipo %}
     <ul class="barras">
-      {% for t in por_tipo %}<li><span class="etq">{% if t.color %}<span class="dot" style="background:{{ t.color }}"></span>{% endif %}{{ t.nombre }}</span><span class="barra"><i style="width:{{ t.ancho }}%"></i></span><b>{{ t.n }}</b></li>{% endfor %}
+      {% for t in por_tipo %}<li><span class="etq" title="{{ t.nombre }}">{% if t.color %}<span class="dot" style="background:{{ t.color }}"></span>{% endif %}{{ t.nombre }}</span><span class="barra"><i style="width:{{ t.ancho }}%"></i></span><b>{{ t.n }}</b></li>{% endfor %}
     </ul>
     {% else %}<p class="muted">No hay novedades cargadas en {{ mes_nombre }}.</p>{% endif %}
   </div>

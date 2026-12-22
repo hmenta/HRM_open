@@ -3,6 +3,7 @@
 {% extends "base.html" %}
 {% load archivos %}
 {% block title %}Certificados de ausencia{% endblock %}
+{% block wrap_class %} ancho{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
@@ -10,39 +11,44 @@
     <p class="lead">Todas las ausencias, totales y parciales, con o sin comprobante. Cada certificado deja sus novedades en el legajo. «Pendiente»: el motivo lleva comprobante y todavía no tiene archivo.</p>
   </div>
   <div class="row">
-    {# Acceso directo a los pendientes: es lo que más se busca y el desplegable «Estado» de abajo queda al final de la fila. #}
+    {# Acceso directo a los pendientes: es lo que más se busca (también está en el desplegable «Estado» de abajo). #}
     <a class="btn{% if ver != 'pendientes' %} ghost{% endif %}" href="{% url 'absence_list' %}?ver=pendientes"{% if ver == 'pendientes' %} aria-current="page"{% endif %}>{% include "partials/icon.html" with name="alert" %}Pendientes de certificado <span class="badge warn">{{ n_pendientes }}</span></a>
     <a class="btn ghost" href="{% url 'attendance_load' %}">{% include "partials/icon.html" with name="clock" %}Carga rápida</a>
     <a class="btn" href="{% url 'absence_create' %}">{% include "partials/icon.html" with name="plus" %}Cargar certificado</a>
   </div>
 </div>
 
-<form class="search card" method="get" role="search">
-  <div class="grow">
-    {% include "partials/icon.html" with name="search" %}
-    <label class="sr" for="q">Buscar</label>
-    <input id="q" type="search" name="q" value="{{ query }}" placeholder="Nº de legajo, nombre, apellido o DNI">
+{# Misma grilla de filtros que Novedades (.filtros): cada rótulo arriba de su campo. #}
+<form class="filtros card" method="get" role="search">
+  <div class="f-persona">
+    <label for="q">Persona</label>
+    <div class="grow">{% include "partials/icon.html" with name="search" %}<input id="q" type="search" name="q" value="{{ query }}" placeholder="Nº de legajo, nombre, apellido o DNI"></div>
   </div>
-  <button class="btn" type="submit">Buscar</button>
-  {% if filtrado %}<a class="btn ghost" href="{% url 'absence_list' %}">Limpiar</a>{% endif %}
-  <div class="row" style="flex-wrap:wrap;gap:8px;width:100%">
-    <label class="sr" for="f-tipo">Tipo</label>
-    <select id="f-tipo" name="tipo" class="form-select" style="width:auto"><option value="">Todos los tipos</option>
+  <div>
+    <label for="f-tipo">Tipo</label>
+    <select id="f-tipo" name="tipo"><option value="">Todos los tipos</option>
       {% for t in tipos %}<option value="{{ t.pk }}"{% if f.tipo == t.pk %} selected{% endif %}>{{ t.name }}{% if not t.active %} (fuera de uso){% endif %}</option>{% endfor %}</select>
-    <label class="sr" for="f-motivo">Motivo</label>
-    <select id="f-motivo" name="motivo" class="form-select" style="width:auto"><option value="">Todos los motivos</option>
+  </div>
+  <div>
+    <label for="f-motivo">Motivo</label>
+    <select id="f-motivo" name="motivo"><option value="">Todos los motivos</option>
       {% for m in motivos %}<option value="{{ m.pk }}"{% if f.motivo == m.pk %} selected{% endif %}>{{ m.name }}</option>{% endfor %}</select>
-    <label class="sr" for="f-clase">Ausencia</label>
-    <select id="f-clase" name="clase" class="form-select" style="width:auto"><option value="">Total y parcial</option>
+  </div>
+  <div>
+    <label for="f-clase">Ausencia</label>
+    <select id="f-clase" name="clase"><option value="">Total y parcial</option>
       <option value="TOTAL"{% if f.clase == 'TOTAL' %} selected{% endif %}>Solo totales</option>
       <option value="PARCIAL"{% if f.clase == 'PARCIAL' %} selected{% endif %}>Solo parciales</option></select>
-    <label class="row small" style="gap:6px">Desde <input type="date" name="desde" value="{{ f.desde }}" class="form-control" style="width:auto"></label>
-    <label class="row small" style="gap:6px">Hasta <input type="date" name="hasta" value="{{ f.hasta }}" class="form-control" style="width:auto"></label>
-    <label class="row small" style="gap:6px">Estado
-    <select id="f-ver" name="ver" class="form-select" style="width:auto"><option value="">Todos los estados</option>
-      <option value="pendientes"{% if ver == 'pendientes' %} selected{% endif %}>Pendientes de certificado</option>
-      <option value="sin_archivos"{% if ver == 'sin_archivos' %} selected{% endif %}>Sin archivo</option></select></label>
   </div>
+  <div>
+    <label for="f-ver">Estado</label>
+    <select id="f-ver" name="ver"><option value="">Todos los estados</option>
+      <option value="pendientes"{% if ver == 'pendientes' %} selected{% endif %}>Pendientes de certificado</option>
+      <option value="sin_archivos"{% if ver == 'sin_archivos' %} selected{% endif %}>Sin archivo</option></select>
+  </div>
+  <div><label for="f-desde">Desde</label><input id="f-desde" type="date" name="desde" value="{{ f.desde }}"></div>
+  <div><label for="f-hasta">Hasta</label><input id="f-hasta" type="date" name="hasta" value="{{ f.hasta }}"></div>
+  <div class="f-botones"><button class="btn" type="submit">Buscar</button>{% if filtrado %}<a class="btn ghost" href="{% url 'absence_list' %}">Limpiar</a>{% endif %}</div>
 </form>
 
 <div class="card flush sp">
@@ -58,8 +64,9 @@
           <td><span class="badge info">{% if cert.leave_type %}{{ cert.leave_type.name }}{% else %}{{ cert.get_reason_display }}{% endif %}</span>{% if cert.observations %}<small>{{ cert.observations|truncatechars:70 }}</small>{% endif %}</td>
           <td>{{ cert.motivo_texto|default:"—" }}</td>
           <td>{% for doc in cert.documents.all %}{% if forloop.first %}<div class="archivos">{% endif %}<a class="btn ghost sm" href="{{ doc.file.url }}" target="_blank" rel="noopener" title="{{ doc.filename }}">{% include "partials/icon.html" with name="file" %}<span class="t">{{ doc.filename|nombre_corto }}</span></a>{% if forloop.last %}</div>{% endif %}{% empty %}{% if cert.pendiente %}<span class="badge warn">Pendiente</span>{% else %}<span class="muted small">Sin archivos</span>{% endif %}{% endfor %}</td>
-          <td class="nowrap"><a class="btn ghost sm" href="{% url 'absence_update' cert.pk %}">{% include "partials/icon.html" with name="edit" %}Editar</a>
-            <a class="btn ghost sm" href="{% url 'absence_delete' cert.pk %}">Borrar</a></td>
+          {# Igual que en Legajos: el texto "bl" se oculta en pantallas angostas (queda solo el ícono; ver tema.css). #}
+          <td class="r nowrap"><a class="btn ghost sm" href="{% url 'absence_update' cert.pk %}" title="Editar certificado">{% include "partials/icon.html" with name="edit" %}<span class="bl">Editar</span></a>
+            <a class="btn ghost sm" href="{% url 'absence_delete' cert.pk %}" title="Borrar certificado">{% include "partials/icon.html" with name="trash" %}<span class="bl">Borrar</span></a></td>
         </tr>
       {% empty %}
         <tr><td colspan="7"><div class="empty"><b>No hay certificados para mostrar</b>{% if filtrado %}Probá con otra búsqueda.{% else %}Cargá el primero o importalos desde un CSV.{% endif %}</div></td></tr>

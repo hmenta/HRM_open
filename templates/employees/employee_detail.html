@@ -2,6 +2,7 @@
 {# Variables: employee, menu (secciones con url, etiqueta, icono, n y activa), seccion y plantilla (la sección que se incluye abajo). Cada sección es una pantalla aparte para que cargue rápido. #}
 {% extends "base.html" %}
 {% block title %}{{ employee.last_name }}, {{ employee.first_name }}{% endblock %}
+{% block wrap_class %} ancho{% endblock %}
 {% block content %}
 <a class="crumb" href="{% url 'employee_list' %}">{% include "partials/icon.html" with name="left" %}Volver a Legajos</a>
 <div class="page-head">

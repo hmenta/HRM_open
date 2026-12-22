@@ -233,7 +233,10 @@ EmployeeDocumentFormSet = inlineformset_factory(
         'title': TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: DNI frente y dorso, Título secundario'}),
         'document': ClearableFileInput(attrs={'class': 'form-control'}),
         'document_date': forms.DateInput(attrs={'type': 'date', 'class': 'form-control'}, format='%Y-%m-%d'),
-    }
+    },
+    # El ejemplo va como ayuda, debajo del campo: en el rótulo ocupaba dos renglones y corría el campo respecto de los de al lado.
+    labels={'title': 'Título'},
+    help_texts={'title': 'Ej: DNI, Examen Médico, Certificado, etc.'},
 )
 
 # =========================================================================

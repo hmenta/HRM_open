@@ -164,19 +164,21 @@
     });
   }
 
-  // Bucle de animación. Se corta solo cuando corre pasa a false (pestaña oculta). dt tiene un tope de 0,1 s para que no haya saltos después de una pausa.
+  // Bucle de animación. pedido es el cuadro ya encargado al navegador: al ocultar la pestaña se cancela, porque si quedara en espera se sumaría al bucle
+  // nuevo cada vez que se vuelve (y el fondo iría cada vez más rápido). dt tiene un tope de 0,1 s para que no haya saltos después de una pausa.
+  var pedido = 0;
   function cuadro(ahora) {
     if (!corre) { return; }
     var dt = Math.min((ahora - ultimo) / 1000, .1);
     ultimo = ahora;
     dibujar(ahora, dt);
-    requestAnimationFrame(cuadro);
+    pedido = requestAnimationFrame(cuadro);
   }
 
   // Con "reducir movimiento" se dibuja un solo cuadro quieto; si no, arranca el bucle.
   function arrancar() {
     if (quieto) { dibujar(0, 0); return; }
-    if (!corre) { corre = true; ultimo = performance.now(); requestAnimationFrame(cuadro); }
+    if (!corre) { corre = true; ultimo = performance.now(); cancelAnimationFrame(pedido); pedido = requestAnimationFrame(cuadro); }
   }
 
   window.addEventListener('mousemove', function (e) { mouse.x = e.clientX; mouse.y = e.clientY; mouse.on = true; });
@@ -187,7 +189,7 @@
     espera = setTimeout(function () { armar(); if (quieto) { dibujar(0, 0); } }, 200);
   });
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { corre = false; } else { arrancar(); }
+    if (document.hidden) { corre = false; cancelAnimationFrame(pedido); } else { arrancar(); }
   });
 
   armar();

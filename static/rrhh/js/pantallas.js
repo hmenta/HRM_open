@@ -1,5 +1,5 @@
 /* Recursos Humanos: ayudantes de las pantallas de legajos, novedades y viáticos (sin librerías). */
-// Se carga en todas las pantallas (base.html). Reconoce: select[data-autosubmit], form[data-vivo] con su botón [data-limpiar], el contador [data-total] y la región #estado-busqueda (listado de legajos), [data-abrir-todo] y [data-cerrar-todo] (recibos), y .sidenav (ficha del legajo).
+// Se carga en todas las pantallas (base.html). Reconoce: select[data-autosubmit], form[data-vivo] con su botón [data-limpiar], el contador [data-total] y la región #estado-busqueda (listado de legajos), [data-abrir-todo] y [data-cerrar-todo] (recibos), .topbar (deja su alto en --barra) y .sidenav (ficha del legajo).
 (function () {
   'use strict';
 
@@ -77,10 +77,27 @@
     });
   });
 
-  // En el celular el índice de la ficha es una fila que se desplaza: deja a la vista la sección activa.
+  // Alto real del encabezado fijo (uno o dos renglones de menú según el ancho) en la variable --barra: la usan el índice de la
+  // ficha y los enlaces a una parte de la página para no quedar tapados (ver rrhh.css y pantallas.css).
+  var barra = document.querySelector('.topbar');
+  if (barra) {
+    var medirBarra = function () { document.documentElement.style.setProperty('--barra', barra.offsetHeight + 'px'); };
+    medirBarra();
+    if (window.ResizeObserver) { new ResizeObserver(medirBarra).observe(barra); } else { window.addEventListener('resize', medirBarra); }
+  }
+
+  // El índice de la ficha deja a la vista la sección activa: en el celular es una fila que se desplaza y en ventanas bajas, una columna que se desplaza por dentro.
   var activa = document.querySelector('.sidenav a.act');
-  if (activa && window.matchMedia && window.matchMedia('(max-width:980px)').matches) {
-    var fila = activa.parentNode;
-    fila.scrollLeft = Math.max(0, activa.offsetLeft - 16);
+  var mostrarActiva = function () {
+    var indice = activa.parentNode;
+    if (window.matchMedia && window.matchMedia('(max-width:980px)').matches) {
+      indice.scrollLeft = Math.max(0, activa.offsetLeft - 16);
+    } else if (activa.offsetTop + activa.offsetHeight > indice.clientHeight) {
+      indice.scrollTop = activa.offsetTop + activa.offsetHeight - indice.clientHeight + 8;
+    }
+  };
+  if (activa) {
+    mostrarActiva();
+    if (document.fonts && document.fonts.ready) { document.fonts.ready.then(mostrarActiva); }   // al llegar la letra cambian las medidas (primera visita)
   }
 })();

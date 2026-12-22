@@ -4,7 +4,7 @@
 .rep-barra i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#1c8bdc,#63b8ff)}
 .rep-barra.warn i{background:linear-gradient(90deg,#d9822b,#ffc069)}
 /* Gráfico SVG de ingresos y egresos por mes: .col-i son las barras de ingresos (azul), .col-e las de egresos (naranja) y .eje la línea base. Las medidas de cada barra las calcula core.reportes. */
-.rep-grafico{width:100%;max-width:100%;height:auto;max-height:260px}
+.rep-grafico{display:block;width:100%;min-width:600px;height:auto;max-height:260px}
 .rep-grafico .eje{stroke:#3a3586;stroke-width:1}
 .rep-grafico .col-i{fill:#46b6ff}
 .rep-grafico .col-e{fill:#ff8a5c}
@@ -16,5 +16,6 @@
 .rep-leyenda .i{background:#46b6ff}
 .rep-leyenda .e{background:#ff8a5c}
 .rep-nota{font-size:13px;color:var(--mut);margin:10px 0 0}
-/* Desplaza el gráfico en horizontal cuando hay muchos meses. */
-.rep-scroll{overflow-x:auto}
+/* En el celular el gráfico no se achica hasta dejar los meses ilegibles: se desplaza de costado. */
+.rep-scroll{overflow-x:auto;scrollbar-width:thin}
+@media (max-width:760px){.rep-scroll{padding-bottom:8px}}

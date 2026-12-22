@@ -2,6 +2,7 @@
 {# Variables: positions (filas de la página), page, q, sel_status, statuses, sort y columnas (cada encabezado trae su enlace de orden, la flecha y aria-sort). #}
 {% extends "base.html" %}
 {% block title %}Búsquedas{% endblock %}
+{% block wrap_class %} ancho{% endblock %}
 {% block content %}
 <div class="page-head">
   <div><h1>Reclutamiento</h1><p class="lead">Búsquedas laborales abiertas y su flujo de selección.</p></div>
@@ -26,7 +27,7 @@
 </form>
 <div class="card flush sp">
   <div class="table-wrap">
-    <table>
+    <table class="tabla-justa">
       <thead><tr>
         {# Encabezados ordenables: c.query ya trae la búsqueda actual y el orden siguiente (el primer clic ordena ascendente, el segundo descendente). #}
         {% for c in columnas %}<th{% if c.aria != "none" %} aria-sort="{{ c.aria }}"{% endif %}><a href="?{{ c.query }}">{{ c.label }}{% if c.flecha %} {{ c.flecha }}{% endif %}</a></th>{% endfor %}
@@ -45,8 +46,8 @@
           <td>{{ position.closing_date|date:"d/m/Y"|default:"—" }}</td>
           <td>{{ position.n_apps }}</td>
           <td>{% if position.owner %}{{ position.owner.get_full_name|default:position.owner.username }}{% else %}—{% endif %}</td>
-          <td class="nowrap"><a class="btn ghost sm" href="{% url 'recruitment:position_detail' position.pk %}">Ver</a>
-            {% if rec_edita %}<a class="btn ghost sm" href="{% url 'recruitment:position_edit' position.pk %}">{% include "partials/icon.html" with name="edit" %}Editar</a>{% endif %}</td>
+          <td class="r nowrap"><a class="btn ghost sm" href="{% url 'recruitment:position_detail' position.pk %}" title="Ver búsqueda">{% include "partials/icon.html" with name="eye" %}<span class="bl">Ver</span></a>
+            {% if rec_edita %}<a class="btn ghost sm" href="{% url 'recruitment:position_edit' position.pk %}" title="Editar búsqueda">{% include "partials/icon.html" with name="edit" %}<span class="bl">Editar</span></a>{% endif %}</td>
         </tr>
       {% empty %}
         <tr><td colspan="9"><div class="empty"><b>{% if q or sel_status %}No hay búsquedas que coincidan{% else %}Todavía no hay búsquedas cargadas{% endif %}</b></div></td></tr>

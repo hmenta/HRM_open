@@ -24,6 +24,8 @@
 }
 *,*::before,*::after{box-sizing:border-box}
 html{color-scheme:dark;-webkit-text-size-adjust:100%}
+/* El encabezado queda fijo arriba y mide uno o dos renglones de menú según el ancho: pantallas.js deja su alto real en --barra. Los enlaces a una parte de la página (#familia, #documentos) paran debajo de él. */
+html:has(.topbar){scroll-padding-top:calc(var(--barra,125px) + 14px)}
 body{margin:0;min-height:100vh;font:400 15px/1.6 var(--font);letter-spacing:.005em;color:var(--tx);background-color:var(--bg);
   position:relative}
 /* Fondo animado (fondo.js): placa de circuito con pulsos de luz. Detrás de todo el contenido. */
@@ -64,7 +66,7 @@ p{margin:0 0 1em}
 
 /* ---------------- Estructura ---------------- */
 .wrap{max-width:1180px;margin:0 auto;padding:30px 24px 72px}
-/* .wrap.ancho: pantallas de planilla (carga rápida) que necesitan todo el ancho en monitores grandes. */
+/* .wrap.ancho: pantallas con tablas de muchas columnas (legajos y su ficha, novedades, carga rápida, certificados, reclutamiento, compensaciones): con 1180px la última columna quedaba cortada aunque sobrara monitor. */
 .wrap.ancho{max-width:1600px}
 .page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;flex-wrap:wrap;margin-bottom:24px}
 .page-head h1{font-size:clamp(26px,3.4vw,38px);margin:0 0 4px}
@@ -75,6 +77,7 @@ p{margin:0 0 1em}
 /* Tarjeta: contenedor básico de casi todas las pantallas. Dos seguidas se separan 20px; .flush le saca el relleno (para tablas que llegan al borde); .sp agrega aire arriba. */
 .card{background:linear-gradient(180deg,var(--card-2),var(--card));border:1px solid var(--line);border-radius:var(--r);padding:24px;box-shadow:0 22px 40px -30px #000}
 .card+.card{margin-top:20px}
+.grid>.card{margin-top:0}               /* dentro de una grilla ya separa el gap: sin esto, la segunda tarjeta de la fila queda 20px más abajo */
 .card h2{font-size:19px}
 .card h3{font-size:16px}
 .card.flush{padding:0;overflow:hidden}
@@ -105,11 +108,16 @@ p{margin:0 0 1em}
 .field{margin:0}
 /* «Actualmente: legajos/…/archivo.pdf» de los campos de archivo de Django: una ruta larga sin espacios se parte en vez de ensanchar la página. */
 .field a{overflow-wrap:anywhere}
+/* La casilla «Eliminar» de esos campos va en el mismo renglón que su texto. */
+.field:not(.check)>input[type=checkbox]{margin-left:10px;vertical-align:-4px}
+.field:not(.check)>input[type=checkbox]+label{display:inline;margin:0 0 0 5px}
+.field>a~input[type=file]{margin-top:6px}
+@media (max-width:800px){.field>a:has(+input[type=checkbox]){display:block}.field:not(.check)>input[type=checkbox]{margin-left:0}}      /* en pantallas angostas, el archivo en un renglón y la casilla con su texto en el siguiente */
 .field label,.lbl{display:block;font-size:13px;font-weight:600;color:#cfd4ff;margin-bottom:6px}
 .req{color:var(--acc);font-weight:700}
 .form-control,.form-select,input[type=text],input[type=email],input[type=search],input[type=date],input[type=password],textarea,select{
   width:100%;padding:11px 14px;border-radius:var(--r-sm);border:1px solid var(--field-line);background:var(--field);color:var(--tx);font:400 14.5px var(--font)}
-select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none' stroke='%239ba3d3' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E");
+select,select.form-select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none' stroke='%239ba3d3' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:right 14px center;padding-right:38px}
 textarea{resize:vertical;min-height:96px}
 input::placeholder,textarea::placeholder{color:var(--mut-2)}
@@ -122,6 +130,13 @@ input[type=checkbox],.form-check-input{width:19px;height:19px;accent-color:var(-
 /* Casilla de verificación: la etiqueta va a la derecha del control; el padding superior la alinea con los demás campos de la grilla. */
 .field.check{display:flex;align-items:center;gap:10px;padding-top:28px}
 .field.check label{margin:0}
+/* La ayuda y el error de una casilla van debajo de ella, no como otra columna al lado. */
+.field.check{flex-wrap:wrap}
+.field.check>input+label{flex:1;min-width:0}
+.field.check>.help,.field.check>.errs{flex:1 0 100%;margin-top:0}
+/* «Quitar este familiar» y «Quitar este documento»: en su propio renglón, sin el hueco de arriba y con la casilla (que va dentro del rótulo) a la altura del texto. */
+.subform .form-grid>.field.check{grid-column:1/-1;padding-top:0}
+.subform .field.check>label{display:flex;align-items:center;gap:10px}
 /* Grilla de formularios: se acomoda sola en las columnas que entren; .wide ocupa la fila entera. */
 .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px 20px}
 .form-grid .wide{grid-column:1/-1}
@@ -134,13 +149,15 @@ input[type=checkbox],.form-check-input{width:19px;height:19px;accent-color:var(-
 .search .grow svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:18px;height:18px;color:var(--mut-2);pointer-events:none}
 .search .grow input{padding-left:42px}
 .search select{width:auto;min-width:170px}
+/* .par: un rótulo con su campo, que nunca se separan al cambiar de renglón. */
+.search .par{display:flex;align-items:center;gap:10px}
 [hidden]{display:none!important}               /* los botones (.btn) tienen display propio y pisaban al atributo hidden */
 #resultados[aria-busy=true]{opacity:.55}       /* la lista mientras el buscador en vivo trae los resultados nuevos */
 
 /* ---------------- Tablas ---------------- */
 /* .table-wrap permite desplazar en horizontal las tablas anchas. .r alinea a la derecha (números y acciones); td small es un renglón secundario dentro de la celda. */
 .table-wrap{overflow-x:auto}
-.table-wrap.desborda{box-shadow:inset -22px 0 18px -16px rgba(99,184,255,.55)}   /* queda contenido a la derecha (rrhh.js) */
+.desborda{box-shadow:inset -22px 0 18px -16px rgba(99,184,255,.55)}   /* queda contenido a la derecha (rrhh.js) */
 table{width:100%;border-collapse:collapse;font-size:14px}
 th{text-align:left;font-size:12.5px;font-weight:600;color:var(--mut);padding:13px 16px;background:#15124c;border-bottom:1px solid #2e2a80;white-space:nowrap}
 td{padding:13px 16px;border-bottom:1px solid var(--line-2);vertical-align:top}
@@ -170,6 +187,8 @@ td.r,th.r{text-align:right}
 .alert.info{background:var(--info-bg);border-color:#1f4a85;color:#cfe8ff}
 .alert.warning{background:var(--warn-bg);border-color:#7a4a1c;color:#ffe0c2}
 .alert ul{margin:4px 0 0 18px;padding:0}
+.alert.sp{margin-top:20px}
+.form-grid+.small{margin-top:12px}       /* nota debajo de una grilla de campos: sin esto queda pegada */
 
 /* ---------------- Panel: tarjetas de módulos ---------------- */
 /* Tarjetas de módulos del inicio. Las variantes .b (violeta) y .c (verde) solo cambian el color; .bg es el ícono grande decorativo del fondo. */
@@ -218,6 +237,8 @@ td.r,th.r{text-align:right}
 .steps li.done i{background:var(--ok-bg);color:var(--ok)}
 /* Opciones tipo radio mostradas como tarjetas; la elegida se resalta con :has(input:checked). */
 .choice{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+/* De a dos por renglón, la tercera opción ocupa el renglón entero (entre 841 y 980px entran las tres juntas). */
+@media (max-width:840px),(min-width:981px){.choice>:last-child:nth-child(odd){grid-column:1/-1}}
 .choice label{display:flex;gap:14px;align-items:flex-start;padding:16px 18px;border:1px solid var(--field-line);border-radius:14px;background:var(--field);cursor:pointer;margin:0}
 .choice label:hover{border-color:var(--blue)}
 .choice input{margin-top:3px;width:18px;height:18px;accent-color:var(--blue)}
@@ -232,6 +253,14 @@ td.r,th.r{text-align:right}
 .drop b{font-size:15px}
 /* Cifras (.tile): las que son enlaces (a.tile) filtran la pantalla; .on marca el filtro activo. Los colores ok, err e info cambian el color del número. */
 .tiles{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:20px}
+/* Ocho cifras (Inicio) van de a cuatro, con las mismas columnas que las tarjetas de abajo, y siete (Reportes) en un renglón: así no queda una o dos sueltas. */
+@media (min-width:700px){.tiles:has(>:nth-child(7):last-child),.tiles:has(>:nth-child(8):last-child){grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (min-width:1180px){
+  .tiles:has(>:nth-child(8):last-child){gap:20px}
+  .tiles:has(>:nth-child(7):last-child){grid-template-columns:repeat(7,minmax(0,1fr))}
+  .tiles:has(>:nth-child(7):last-child) .tile b{font-size:27px}
+}
+.tiles>.doble{grid-column:span 2}           /* cifra larga (total de Viáticos): con el ancho de las demás, el signo $ quedaba solo en un renglón */
 .tile{display:block;padding:16px 18px;border-radius:14px;border:1px solid var(--line);background:var(--card);text-decoration:none;color:var(--tx)}
 .tile b{display:block;font-size:30px;line-height:1.1;font-weight:700;letter-spacing:-.02em}
 .tile span{font-size:13px;color:var(--mut);font-weight:500}
@@ -250,6 +279,7 @@ a.tile:hover{border-color:var(--blue)}
 .opt span{display:block;font-size:13px;color:var(--mut)}
 /* Mensajes por fila en la revisión: .e error, .w aviso, .c cambio (valor anterior y nuevo). */
 .msgs{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:13.5px}
+td>.msgs{min-width:220px}      /* en el celular la columna de avisos quedaba de una palabra por renglón */
 .msgs .e{color:var(--err)} .msgs .w{color:var(--warn)} .msgs .c{color:var(--mut)}
 .msgs .c b{color:var(--tx);font-weight:600}
 /* Barra de acciones al pie de los formularios: separa los botones a los costados y se parte en renglones en pantallas angostas. */
@@ -283,6 +313,12 @@ a.tile:hover{border-color:var(--blue)}
   .page-head{align-items:flex-start}
   .btn{padding:11px 18px}
   .who .name{display:none}
+  /* Barra de búsqueda: el texto y cada desplegable ocupan el renglón entero; las fechas y los botones se reparten el suyo. */
+  .search .grow,.search select,.search .par{flex:1 1 100%;min-width:0}
+  .search .par label{flex:0 0 52px}
+  .search .par input{flex:1}
+  .search>input[type=date]{flex:1 1 130px;min-width:0}
+  .search>.btn{flex:1 1 auto}
 }
 /* Respeta la preferencia del sistema de reducir movimiento. */
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.mod:hover{transform:none}}

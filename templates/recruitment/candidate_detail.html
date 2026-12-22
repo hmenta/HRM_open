@@ -71,7 +71,7 @@
       <form method="post" action="{% url 'recruitment:assign_candidate_position' candidate.pk %}" class="row" data-once>
         {% csrf_token %}
         <label class="sr" for="position_id">Búsqueda</label>
-        <select id="position_id" name="position_id" class="form-select" style="flex:1" required>
+        <select id="position_id" name="position_id" class="form-select" style="flex:1 1 230px;min-width:0" required>
           <option value="">Seleccionar búsqueda…</option>
           {% for pos in positions_open %}<option value="{{ pos.pk }}">{{ pos.title }}</option>{% endfor %}
         </select>

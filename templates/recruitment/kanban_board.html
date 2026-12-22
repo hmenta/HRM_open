@@ -2,6 +2,7 @@
 {# Variables: columns (tuplas clave, título y postulaciones de cada etapa), positions y sel_position (filtro por búsqueda). rec_edita (context processor) indica si el usuario puede mover postulaciones. #}
 {% extends "base.html" %}
 {% block title %}Tablero de reclutamiento{% endblock %}
+{% block wrap_class %} ancho{% endblock %}
 {% block content %}
 <div class="page-head">
   <div><h1>Reclutamiento</h1><p class="lead">Tablero de selección: {% if rec_edita %}arrastrá cada postulación a la etapa que corresponda.{% else %}etapa de cada postulación.{% endif %}</p></div>
@@ -36,7 +37,8 @@
 {# Estilos del tablero, solo de esta pantalla. #}
 <style>
 .kanban{display:flex;gap:14px;overflow-x:auto;padding-bottom:12px;align-items:flex-start}
-.kcol,.kcol+.kcol{flex:0 0 210px;padding:14px;margin-top:0}
+.kanban.desborda{box-shadow:none;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 56px),#0002);mask-image:linear-gradient(90deg,#000 calc(100% - 56px),#0002)}   /* hay más columnas a la derecha (rrhh.js) */
+.kcol,.kcol+.kcol{flex:0 0 200px;padding:14px;margin-top:0}
 .kcol h2{font-size:14px;display:flex;justify-content:space-between;gap:8px}
 .kdrop{min-height:120px;display:grid;gap:8px;align-content:start;border-radius:10px;padding:2px}
 .kdrop.over{outline:2px dashed #63b8ff99}

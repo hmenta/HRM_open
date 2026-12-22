@@ -245,14 +245,14 @@ def armar_reportes(desde, hasta):
 
 def _geometria_movimientos(meses, maximo):
     """Coordenadas enteras del gráfico de columnas (ingresos y egresos por mes): el SVG se arma en la plantilla con estos números."""
-    ranura, alto, base = 46, 130, 150
+    ranura, alto, base = 52, 130, 150                           # con menos de 52 los meses del eje quedan pegados
     paso = max(1, -(-len(meses) // 12))                         # cada cuántos meses se escribe la etiqueta
     columnas = []
     for i, m in enumerate(meses):
         x = 8 + i * ranura
         h_i = max(2, round(alto * m['ingresos'] / maximo)) if m['ingresos'] else 0
         h_e = max(2, round(alto * m['egresos'] / maximo)) if m['egresos'] else 0
-        columnas.append({'etq': m['etq'], 'mostrar': i % paso == 0, 'x_i': x + 4, 'x_e': x + 22, 'xt': x + 20,
+        columnas.append({'etq': m['etq'], 'mostrar': i % paso == 0, 'x_i': x + 8, 'x_e': x + 26, 'xt': x + 25,
                          'h_i': h_i, 'y_i': base - h_i, 'h_e': h_e, 'y_e': base - h_e,
                          'ingresos': m['ingresos'], 'egresos': m['egresos']})
     return {'columnas': columnas, 'ancho': 16 + len(meses) * ranura, 'base': base, 'alto_total': base + 22}

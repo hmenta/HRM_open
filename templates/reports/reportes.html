@@ -14,8 +14,8 @@
 </div>
 
 <form class="search card" method="get" role="search">
-  <label for="desde">Desde</label><input id="desde" type="date" name="desde" value="{{ desde }}" style="width:auto">
-  <label for="hasta">Hasta</label><input id="hasta" type="date" name="hasta" value="{{ hasta }}" style="width:auto">
+  <div class="par"><label for="desde">Desde</label><input id="desde" type="date" name="desde" value="{{ desde }}" style="width:auto"></div>
+  <div class="par"><label for="hasta">Hasta</label><input id="hasta" type="date" name="hasta" value="{{ hasta }}" style="width:auto"></div>
   <button class="btn" type="submit">Ver reporte</button>
   <a class="btn ghost" href="{% url 'reports' %}">Últimos 12 meses</a>
   <a class="btn ghost" href="{% url 'reports_export' %}?{{ consulta }}">{% include "partials/icon.html" with name="download" %}Descargar Excel</a>

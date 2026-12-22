@@ -57,12 +57,12 @@
     });
   }
 
-  // Tablas anchas: si a la derecha queda algo oculto, .table-wrap recibe .desborda (sombra en el borde, ver rrhh.css)
+  // Tablas anchas, el gráfico de Reportes (.rep-scroll) y el tablero de Reclutamiento (.kanban): si a la derecha queda algo oculto, reciben .desborda (sombra en el borde, ver rrhh.css)
   // para que se note que se puede desplazar. Se recalcula al desplazar, al cambiar el tamaño de la ventana y si la tabla cambia.
   var marcarDesborde = function (w) {
     w.classList.toggle('desborda', w.scrollLeft + w.clientWidth < w.scrollWidth - 2);
   };
-  document.querySelectorAll('.table-wrap').forEach(function (w) {
+  document.querySelectorAll('.table-wrap,.rep-scroll,.kanban').forEach(function (w) {
     marcarDesborde(w);
     w.addEventListener('scroll', function () { marcarDesborde(w); }, { passive: true });
     if (window.ResizeObserver) {

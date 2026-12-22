@@ -14,7 +14,7 @@
           <td><span class="badge info">{% if a.leave_type %}{{ a.leave_type.name }}{% else %}{{ a.get_reason_display }}{% endif %}</span>{% if a.observations %}<small>{{ a.observations|truncatechars:120 }}</small>{% endif %}</td>
           <td>{{ a.motivo_texto|default:"—" }}</td>
           <td>{% for d in a.documents.all %}{% if forloop.first %}<div class="archivos">{% endif %}<a class="btn ghost sm" href="{{ d.file.url }}" target="_blank" rel="noopener" title="{{ d.filename }}">{% include "partials/icon.html" with name="file" %}<span class="t">{{ d.filename|nombre_corto }}</span></a>{% if forloop.last %}</div>{% endif %}{% empty %}{% if a.pendiente %}<span class="badge warn">Pendiente</span>{% else %}<span class="muted small">Sin archivos</span>{% endif %}{% endfor %}</td>
-          <td class="nowrap"><a class="btn ghost sm" href="{% url 'absence_update' a.pk %}">{% include "partials/icon.html" with name="edit" %}Editar</a></td>
+          <td class="r nowrap"><a class="btn ghost sm" href="{% url 'absence_update' a.pk %}" title="Editar certificado">{% include "partials/icon.html" with name="edit" %}<span class="bl">Editar</span></a></td>
         </tr>
       {% endfor %}
       </tbody>

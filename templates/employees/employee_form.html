@@ -116,13 +116,14 @@
   <h2 class="section-t">{% include "partials/icon.html" with name="camera" %}Fotografía</h2>
   {# Con foto: editor de encuadre (encuadre.js). Sin JavaScript queda la miniatura actual y los campos ocultos no cambian. #}
   <div class="form-grid">
+    {% if employee and employee.photo %}
     <div>
-      {% if employee and employee.photo and form.is_bound and "photo" in form.changed_data %}
+      {% if form.is_bound and "photo" in form.changed_data %}
       {# El envío trajo una foto nueva y volvió con errores: la foto original ya no es la del legajo (y el archivo nuevo no se guardó), así que no hay editor. #}
       <div class="encuadre">
         <p class="help">La foto nueva se encuadra sola al guardar; después la podés ajustar acá.</p>
       </div>
-      {% elif employee and employee.photo %}
+      {% else %}
       {# data-x/y/lado: el encuadre GUARDADO. Si los campos ocultos traen otro (el formulario volvió con errores), encuadre.js avisa «Ajuste sin guardar.» #}
       <div class="encuadre" data-encuadre data-src="{{ employee.photo.url }}"{% if employee.photo_frame %} data-x="{{ employee.photo_frame.x|unlocalize }}" data-y="{{ employee.photo_frame.y|unlocalize }}" data-lado="{{ employee.photo_frame.lado|unlocalize }}"{% endif %}>
         {{ form.encuadre_x }}{{ form.encuadre_y }}{{ form.encuadre_lado }}{{ form.encuadre_auto }}
@@ -144,6 +145,7 @@
       </div>
       {% endif %}
     </div>
+    {% endif %}
     {% include "partials/field.html" with field=form.photo %}
   </div>
 

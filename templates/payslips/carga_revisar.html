@@ -71,7 +71,7 @@
                 {% for m in f.avisos %}<li class="w">! {{ m }}</li>{% endfor %}
               </ul>
             </td>
-            <td><label class="nowrap"><input type="checkbox" name="excluir_{{ f.n }}" value="1"{% if f.excluido %} checked{% endif %}> Excluir</label></td>
+            <td><label class="row nowrap" style="gap:8px;flex-wrap:nowrap"><input type="checkbox" name="excluir_{{ f.n }}" value="1"{% if f.excluido %} checked{% endif %}> Excluir</label></td>
           </tr>
         {% empty %}
           <tr><td colspan="6"><div class="empty"><b>No hay archivos para mostrar</b></div></td></tr>

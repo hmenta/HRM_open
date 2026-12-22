@@ -38,5 +38,5 @@
   </div>
 </form>
 {# Quien tiene sesión (por ejemplo, RRHH probando el portal) ve el enlace para volver a Reclutamiento. #}
-{% if user.is_authenticated %}<p class="small"><a href="{% url 'recruitment:position_list' %}">Volver a Reclutamiento</a></p>{% endif %}
+{% if user.is_authenticated %}<p class="small sp"><a href="{% url 'recruitment:position_list' %}">Volver a Reclutamiento</a></p>{% endif %}
 {% endblock %}

@@ -2,6 +2,7 @@
 {# Variables: query, estado (activos o bajas), orden, page. La tabla está en _resultados.html: el buscador en vivo (pantallas.js) pide esta misma URL con parcial=1 y la vista devuelve solo esa tabla. #}
 {% extends "base.html" %}
 {% block title %}Legajos{% endblock %}
+{% block wrap_class %} ancho{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>

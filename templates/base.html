@@ -25,9 +25,8 @@
     {% with ruta=request.path %}
     <a href="{% url 'dashboard' %}"{% if request.resolver_match.url_name == 'dashboard' %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="home" %}Inicio</a>
     <a href="{% url 'employee_list' %}"{% if '/employees/' in ruta or '/employee/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="users" %}Legajos</a>
-    <a href="{% url 'attendance_list' %}"{% if '/novedades/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="clock" %}Novedades</a>
+    <a href="{% url 'attendance_list' %}"{% if '/novedades/' in ruta or '/absences/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="clock" %}Novedades y certificados</a>
     <a href="{% url 'expense_list' %}"{% if '/viaticos/' in ruta and '/employee/' not in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="wallet" %}Viáticos</a>
-    <a href="{% url 'absence_list' %}"{% if '/absences/' in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="doc" %}Certificados</a>
     {# Puestos: descripción y diccionario de competencias, para todos con sesión (sin puntos ni grados salvo con comp_ve). #}
     <a href="{% url 'puestos:lista' %}"{% if '/puestos/' in ruta and '/employee/' not in ruta %} class="act" aria-current="page"{% endif %}>{% include "partials/icon.html" with name="briefcase" %}Puestos</a>
     {# Compensaciones (confidencial): comp_ve lo agrega compensaciones.context_processors; solo con compensaciones.ver_compensaciones. #}

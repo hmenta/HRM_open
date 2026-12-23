@@ -3,7 +3,7 @@
 {% extends "base.html" %}
 {% block title %}Borrar certificado{% endblock %}
 {% block content %}
-<a class="crumb" href="{% url 'absence_list' %}">{% include "partials/icon.html" with name="left" %}Volver a Certificados</a>
+<a class="crumb" href="{{ volver.0 }}">{% include "partials/icon.html" with name="left" %}{{ volver.1 }}</a>
 <div class="page-head"><div><h1>Borrar certificado</h1></div></div>
 
 <form method="post" class="card" data-once>
@@ -18,7 +18,7 @@
     {% if not generadas and not enlazadas and not archivos %}<li>No tiene novedades ni archivos asociados.</li>{% endif %}
   </ul>
   <div class="actionbar">
-    <a class="btn ghost" href="{% url 'absence_list' %}">Cancelar</a>
+    <a class="btn ghost" href="{{ volver.0 }}">Cancelar</a>
     <button class="btn danger" type="submit">Borrar certificado</button>
   </div>
 </form>

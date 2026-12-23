@@ -629,14 +629,14 @@ class LeaveType(models.Model):
     active = models.BooleanField(default=True, verbose_name="En uso")
     certificate_reason = models.CharField(
         max_length=50, blank=True, default='', choices=MOTIVOS_AUSENCIA, verbose_name="Es una licencia con certificado (motivo)",
-        help_text="Si lo completás, este tipo se carga desde «Certificados de ausencia» (con sus archivos): el certificado "
+        help_text="Si lo completás, este tipo se carga como una ausencia con certificado (con sus archivos): el certificado "
                   "genera una novedad por cada día hábil y el legajo la muestra agrupada por período.")
     marks_absence = models.BooleanField(default=False, verbose_name="Cuenta como ausencia")
     marks_late = models.BooleanField(default=False, verbose_name="Marca llegada tarde")
     marks_early = models.BooleanField(default=False, verbose_name="Marca retiro antes de hora")
     absence_kind = models.CharField(
         max_length=8, blank=True, default='', choices=CLASES_AUSENTISMO, verbose_name="Ausentismo",
-        help_text="Total o parcial: cada novedad de este tipo queda como certificado en «Certificados de ausencia» (con o sin "
+        help_text="Total o parcial: cada novedad de este tipo queda con su certificado en «Novedades y certificados» (con o sin "
                   "comprobante). Las totales de días seguidos se agrupan en un solo certificado; las parciales van una por día.")
     # Unificación de tipos: un tipo heredado (o repetido) se carga como el tipo vigente, con este motivo si la fila no trae otro.
     replaced_by = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
@@ -903,10 +903,13 @@ class AbsenceCertificate(models.Model):
         return self.get_reason_display() if self.reason else ''
 
     def pendiente(self):
-        """True si le falta el comprobante: no tiene archivos y su motivo lo lleva (sin motivo: si es una ausencia total).
+        """True si le falta el comprobante: no tiene archivos (ni propios ni en sus novedades) y su motivo lo lleva.
         Usa `documents.all()` (conviene traerlo con prefetch_related)."""
-        if self.documents.all():
-            return False
+        return (not self.documents.all() and self.lleva_comprobante()
+                and not AttendanceDocument.objects.filter(record__certificate=self).exists())
+
+    def lleva_comprobante(self):
+        """True si el motivo lleva comprobante (sin motivo: si es una ausencia total)."""
         if self.motivo_id:
             return self.motivo.requires_document
         return bool(self.leave_type_id and self.leave_type.clase_ausentismo == 'TOTAL')

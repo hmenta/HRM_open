@@ -290,20 +290,163 @@ class ListadoTests(Base):
         certificados.registrar(self.ana, self.dia, LUN, motivo=self.m_enf)              # pendiente
         certificados.registrar(self.ana, self.tarde, MIE, motivo=self.m_sin)            # no lleva comprobante
         certificados.registrar(self.ana, self.dia, VIE, motivo=self.m_enf, archivos=[pdf()])
-        url = reverse('absence_list')
+        url = reverse('attendance_list')
         self.assertEqual(self.c.get(url).context['page'].paginator.count, 3)
-        r = self.c.get(url, {'ver': 'pendientes'})
-        self.assertEqual([c.start_date for c in r.context['page']], [LUN])
+        r = self.c.get(url, {'cond': 'pendientes'})
+        self.assertEqual([f['desde'] for f in r.context['page']], [LUN])
         self.assertContains(r, 'Pendiente')
-        self.assertEqual(self.c.get(url, {'clase': 'PARCIAL'}).context['page'].paginator.count, 1)
+        self.assertEqual(self.c.get(url, {'cond': 'parcial'}).context['page'].paginator.count, 1)
         self.assertEqual(self.c.get(url, {'motivo': self.m_enf.pk}).context['page'].paginator.count, 2)
         self.assertEqual(self.c.get(url, {'tipo': self.tarde.pk}).context['page'].paginator.count, 1)
         self.assertEqual(self.c.get(url, {'desde': '2026-03-04', 'hasta': '2026-03-05'}).context['page'].paginator.count, 1)
         # El acceso directo a pendientes está siempre a la vista, con el total, aunque haya otros filtros.
-        r = self.c.get(url, {'clase': 'PARCIAL'})
+        r = self.c.get(url, {'cond': 'parcial'})
         self.assertEqual(r.context['n_pendientes'], 1)
-        self.assertContains(r, '?ver=pendientes')
-        self.assertContains(r, 'Todos los estados')
+        self.assertContains(r, '?cond=pendientes')
+        self.assertContains(r, 'Pendientes de certificado')
+
+
+class UnSoloListadoTests(Base):
+    """Novedades y Certificados son un solo módulo: cada ausencia aparece una vez, junto con las novedades sin certificado."""
+
+    def lista(self, **filtros):
+        return self.c.get(reverse('attendance_list'), filtros)
+
+    def test_cada_ausencia_es_un_renglon_con_su_periodo_y_sus_archivos(self):
+        certificados.registrar(self.ana, self.dia, LUN, VIE, motivo=self.m_enf, comentario='Reposo', archivos=[pdf()])
+        certificados.registrar(self.ana, self.tarde, VIE + datetime.timedelta(days=3), motivo=self.m_sin)
+        vacas = LeaveType.objects.create(name='Vacaciones prueba', marks_absence=True)
+        certificados.registrar(self.ana, vacas, VIE + datetime.timedelta(days=4))
+        r = self.lista()
+        filas = list(r.context['page'])
+        self.assertEqual([(f['n_dias'], bool(f['cert']), len(f['comprobantes'])) for f in filas], [(1, False, 0), (1, True, 0), (5, True, 1)])
+        self.assertEqual((filas[2]['desde'], filas[2]['hasta'], filas[2]['motivo'], filas[2]['comentario']), (LUN, VIE, 'Enfermedad', 'Reposo'))
+        self.assertEqual((r.context['page'].paginator.count, r.context['n_dias']), (3, 7))
+        self.assertContains(r, '3 novedades · 7 días')
+        self.assertContains(r, reverse('absence_update', args=[filas[2]['cert'].pk]) + '?volver=lista')
+        # los totales por tipo cuentan renglones: lo mismo que lista cada tipo al tocarlo
+        for total in r.context['totales']:
+            self.assertEqual(self.lista(tipo=total['id']).context['page'].paginator.count, total['n'], total['nombre'])
+
+    def test_las_fechas_encuentran_una_ausencia_que_empezo_antes(self):
+        certificados.registrar(self.ana, self.dia, LUN, VIE, motivo=self.m_enf)
+        r = self.lista(desde=MIE.isoformat(), hasta=MIE.isoformat())
+        self.assertEqual([(f['desde'], f['hasta']) for f in r.context['page']], [(LUN, VIE)])
+
+    def test_todas_las_opciones_de_mostrar_filtran_igual_el_listado_y_la_exportacion(self):
+        certificados.registrar(self.ana, self.dia, LUN, MIE, motivo=self.m_enf)
+        certificados.registrar(self.ana, self.tarde, VIE, motivo=self.m_sin, archivos=[pdf()])
+        esperado = {'': (2, 4), 'pendientes': (1, 3), 'ausencias': (1, 3), 'total': (1, 3), 'parcial': (1, 1), 'tarde': (1, 1),
+                    'temprano': (0, 0), 'comprobante': (1, 1), 'sin_archivos': (1, 3), 'cualquiera': (2, 4)}
+        for cond, (renglones, dias) in esperado.items():
+            with self.subTest(cond):
+                self.assertEqual(self.lista(cond=cond).context['page'].paginator.count, renglones)
+                csv = b''.join(self.lista(cond=cond, formato='csv').streaming_content).decode('utf-8-sig')
+                self.assertEqual(len(csv.splitlines()) - 1, dias)          # exporta una fila por día
+
+    def test_la_direccion_vieja_de_certificados_lleva_al_listado_con_los_mismos_filtros(self):
+        url = reverse('attendance_list')
+        for viejos, nuevos in (({}, ''), ({'ver': 'pendientes', 'q': 'pérez ana'}, '?q=p%C3%A9rez+ana&cond=pendientes'),
+                               ({'clase': 'TOTAL', 'desde': '2026-03-01'}, '?desde=2026-03-01&cond=total'),
+                               ({'clase': 'PARCIAL'}, '?cond=parcial'), ({'ver': 'pendientes', 'clase': 'PARCIAL'}, '?cond=pendientes_parcial'), ({'ver': 'sin_archivos', 'motivo': '3'}, '?motivo=3&cond=sin_archivos')):
+            self.assertRedirects(self.c.get(reverse('absence_list'), viejos), url + nuevos)
+
+    def test_despues_de_editar_o_borrar_vuelve_a_los_filtros_que_habia(self):
+        certificados.registrar(self.ana, self.dia, LUN, motivo=self.m_enf)
+        cert = AbsenceCertificate.objects.get()
+        self.lista(cond='pendientes')
+        volver = reverse('attendance_list') + '?cond=pendientes'
+        self.assertEqual(self.c.get(reverse('absence_update', args=[cert.pk]) + '?volver=lista').context['volver'][0], volver)
+        # desde el legajo vuelve al legajo, no a los filtros de otra búsqueda
+        legajo = reverse('employee_section', args=[self.ana.pk, 'licencias'])
+        self.assertEqual(self.c.get(reverse('absence_update', args=[cert.pk])).context['volver'][0], legajo)
+        self.assertEqual(self.c.get(reverse('absence_delete', args=[cert.pk])).context['volver'][0], legajo)
+        self.assertRedirects(self.c.post(reverse('absence_delete', args=[cert.pk]) + '?volver=lista'), volver)
+
+    def certificado(self, tipo, *dias, hasta=None, **extra):
+        """Un certificado armado a mano con sus novedades: `dias` son diccionarios con `date` y lo que haga falta."""
+        cert = AbsenceCertificate.objects.create(employee=self.ana, leave_type=tipo, start_date=dias[0]['date'] if dias else LUN,
+                                                 end_date=hasta or (dias[-1]['date'] if dias else LUN), **extra)
+        for d in dias:
+            AttendanceRecord.objects.create(employee=self.ana, leave_type=tipo, certificate=cert, **d)
+        return cert
+
+    def cuentas(self, **filtros):
+        """(renglones del listado, filas de la exportación) con esos filtros."""
+        csv = b''.join(self.lista(formato='csv', **filtros).streaming_content).decode('utf-8-sig')
+        return self.lista(**filtros).context['page'].paginator.count, len(csv.splitlines()) - 1
+
+    def test_se_ven_las_marcas_que_no_dice_el_tipo_y_los_horarios(self):
+        self.certificado(self.parcial, {'date': LUN, 'late_arrival': True, 'time_in': datetime.time(9, 40)},
+                         {'date': MAR, 'time_in': datetime.time(9, 5)})
+        self.certificado(self.tarde, {'date': JUE, 'late_arrival': True})
+        r = self.lista()
+        tarde, parcial = r.context['page']
+        self.assertTrue(parcial['marcas']['late_arrival'])
+        self.assertFalse(tarde['marcas']['late_arrival'])          # el tipo ya dice «Llegada Tarde»
+        self.assertEqual((parcial['horario'].time_in, parcial['mas_horarios']), (datetime.time(9, 40), 1))
+        self.assertContains(r, 'y 1 día más')
+
+    def test_sin_motivo_no_muestra_el_de_la_lista_vieja_como_motivo(self):
+        self.certificado(self.dia, {'date': LUN}, reason='ENFERMEDAD')
+        fila = self.lista(motivo='sin').context['page'][0]
+        self.assertEqual((fila['motivo'], bool(fila['detalle'])), ('', True))
+
+    def test_pendiente_es_lo_mismo_en_el_contador_el_filtro_y_el_renglon(self):
+        cert = self.certificado(self.dia, {'date': LUN, 'reason': self.m_enf}, motivo=self.m_enf)
+        self.assertEqual(self.cuentas(cond='pendientes'), (1, 1))
+        self.assertTrue(self.lista().context['page'][0]['pendiente'])
+        AttendanceDocument.objects.create(employee=self.ana, record=cert.records.get(), date=LUN, file=pdf())          # el archivo está en la novedad
+        r = self.lista()
+        self.assertEqual((r.context['n_pendientes'], r.context['page'][0]['pendiente'], cert.pendiente()), (0, False, False))
+        for cond in ('pendientes', 'pendientes_total', 'sin_archivos'):
+            self.assertEqual(self.cuentas(cond=cond), (0, 0), cond)
+
+    def test_pendientes_se_puede_separar_en_dia_completo_y_parciales(self):
+        self.certificado(self.dia, {'date': LUN}, motivo=self.m_enf)
+        self.certificado(self.tarde, {'date': MIE}, motivo=self.m_cita)
+        for cond, n in (('pendientes', 2), ('pendientes_total', 1), ('pendientes_parcial', 1)):
+            self.assertEqual(self.cuentas(cond=cond), (n, n), cond)
+
+    def test_el_comentario_no_se_repite_y_se_puede_leer_entero(self):
+        largo = 'Avisó por teléfono ' * 9
+        self.certificado(self.dia, {'date': LUN, 'comments': 'Fiebre'}, {'date': MAR, 'comments': largo.strip()},
+                         observations=f'Fiebre; {largo.strip()}')
+        r = self.lista()
+        self.assertEqual(r.context['page'][0]['comentario'], f'Fiebre; {largo.strip()}')
+        self.assertContains(r, f'title="Fiebre; {largo.strip()}"')
+
+    def test_marca_motivo_y_fechas_se_cumplen_en_un_mismo_dia(self):
+        self.certificado(self.dia, {'date': LUN, 'late_arrival': True, 'reason': self.m_enf}, {'date': MAR}, {'date': VIE})
+        self.assertEqual(self.cuentas(cond='tarde'), (1, 1))
+        self.assertEqual(self.cuentas(cond='tarde', desde=JUE.isoformat()), (0, 0))
+        self.assertEqual(self.cuentas(motivo='sin'), (1, 2))
+        self.assertEqual(self.cuentas(motivo=self.m_enf.pk), (1, 1))
+        self.assertEqual(self.cuentas(motivo=self.m_enf.pk, desde=MAR.isoformat()), (0, 0))
+
+    def test_un_certificado_sin_dias_tambien_se_encuentra(self):
+        self.certificado(self.dia, motivo=self.m_enf)
+        self.assertEqual([self.cuentas(**f)[0] for f in ({}, {'motivo': self.m_enf.pk}, {'motivo': 'sin'}, {'cond': 'tarde'})], [1, 1, 0, 0])
+
+    def test_un_solo_modulo_en_el_menu_y_en_el_inicio(self):
+        certificados.registrar(self.ana, self.dia, LUN, motivo=self.m_enf)
+        r = self.c.get(reverse('dashboard'))
+        self.assertContains(r, 'Novedades y certificados')
+        self.assertNotContains(r, reverse('absence_list') + '"')
+        self.assertEqual(r.context['n_pendientes'], 1)
+
+    def test_la_cantidad_de_consultas_no_crece_con_los_certificados(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        certificados.registrar(self.ana, self.tarde, LUN, motivo=self.m_sin, archivos=[pdf()])
+        self.lista()
+        with CaptureQueriesContext(connection) as pocas:
+            self.lista()
+        for i in (1, 2, 3, 4, 7, 8, 9):
+            certificados.registrar(self.ana, self.tarde, LUN + datetime.timedelta(days=i), motivo=self.m_sin, archivos=[pdf(f'c{i}.pdf')])
+        with CaptureQueriesContext(connection) as muchas:
+            self.lista()
+        self.assertEqual(len(pocas), len(muchas))
 
 
 class NombreCortoTest(TestCase):

@@ -391,7 +391,7 @@ class TextoConNul(TestCase):
 
     def test_ningun_buscador_falla_con_nul(self):
         c = cliente(usuario('lector_nul'))
-        for nombre in ('employee_list', 'absence_list', 'attendance_list', 'expense_list'):
+        for nombre in ('employee_list', 'attendance_list', 'expense_list'):
             for parametros in ({'q': '\x00'}, {'q': 'a\x00b', 'tipo': '\x00', 'motivo': '\x00', 'estado': '\x00', 'ver': '\x00'}):
                 with self.subTest(nombre=nombre, parametros=parametros):
                     self.assertEqual(c.get(reverse(nombre), parametros).status_code, 200)

@@ -276,3 +276,6 @@ th.rowh small{display:block;font-weight:400;color:var(--mut);font-size:12.5px}
 .encuadre-estado{margin:8px 0 0;font-size:12.5px;color:var(--mut)}
 .encuadre-estado:empty{display:none}
 .encuadre .help{max-width:42ch;margin:6px 0 0;font-size:12.5px;color:var(--mut-2)}
+
+/* Listado de novedades: botones de solo ícono (editar y borrar), más angostos para que la tabla entre a 1280 px. */
+td.acciones .btn.sm { padding-left: 9px; padding-right: 9px; }

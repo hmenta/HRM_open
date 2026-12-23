@@ -27,7 +27,7 @@
   <div>Certificados de ausencia: {{ resumen.certificados.certificados_creados|default:0 }} nuevos,
     {{ resumen.certificados.certificados_corregidos|default:0 }} corregidos o agrandados y
     {{ resumen.certificados.certificados_unidos|default:0 }} unidos (los días completos seguidos quedan en un solo certificado).
-    <a href="{% url 'absence_list' %}?ver=pendientes">Ver los pendientes de certificado</a></div>
+    <a href="{% url 'attendance_list' %}?cond=pendientes">Ver los pendientes de certificado</a></div>
 </div>
 {% endif %}
 
@@ -68,6 +68,6 @@
 <div class="actionbar">
   <a class="btn ghost" href="{% url 'import_home' %}">Importar otro archivo</a>
   {# El botón final lleva al listado de lo que se importó, según el tipo de datos. #}
-  <a class="btn" href="{% if job.kind == 'employees' %}{% url 'employee_list' %}{% elif job.kind == 'novelties' %}{% url 'attendance_list' %}{% else %}{% url 'absence_list' %}{% endif %}">Ver {{ tipo_nombre }} {% include "partials/icon.html" with name="right" %}</a>
+  <a class="btn" href="{% if job.kind == 'employees' %}{% url 'employee_list' %}{% else %}{% url 'attendance_list' %}{% endif %}">Ver {{ tipo_nombre }} {% include "partials/icon.html" with name="right" %}</a>
 </div>
 {% endblock %}

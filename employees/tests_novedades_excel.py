@@ -583,7 +583,7 @@ class ResultadoVuelveANovedadesTests(TestCase):
         from .models import ImportJob
         root = User.objects.create_superuser('root2', 'r@x.com', 'x')
         self.client.force_login(root)
-        for kind, url in (('novelties', 'attendance_list'), ('absences', 'absence_list'), ('employees', 'employee_list')):
+        for kind, url in (('novelties', 'attendance_list'), ('absences', 'attendance_list'), ('employees', 'employee_list')):
             job = ImportJob.objects.create(kind=kind, filename='x.xlsx', status='applied', applied_at=timezone.now(),
                                            summary={'conteo': {}, 'filas_error': [], 'errores_total': 0}, created_by=root)
             r = self.client.get(reverse('import_result', args=[job.pk]))

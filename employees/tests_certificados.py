@@ -343,7 +343,7 @@ class PantallasTests(Base):
 
     def test_cargar_un_certificado_genera_las_novedades(self):
         r = self.c.post(reverse('absence_create'), {**self.form(), 'archivos': [pdf('a.pdf'), pdf('b.pdf')]}, follow=True)
-        self.assertRedirects(r, reverse('absence_list'))
+        self.assertRedirects(r, reverse('attendance_list'))
         self.assertContains(r, '3 novedades nuevas')
         cert = AbsenceCertificate.objects.get()
         self.assertEqual((cert.reason, cert.leave_type, cert.documents.count()), ('ENFERMEDAD', self.enf, 2))
@@ -380,7 +380,7 @@ class PantallasTests(Base):
         self.assertContains(r, 'Llegada Tarde')
         self.assertEqual(AbsenceCertificate.objects.count(), 0)
         r = self.c.post(reverse('absence_create'), self.form(reemplazar='on'))
-        self.assertRedirects(r, reverse('absence_list'))
+        self.assertRedirects(r, reverse('attendance_list'))
         self.assertEqual(AttendanceRecord.objects.get(date=D(2025, 3, 4)).leave_type, self.enf)
 
     def test_editar_corrige_las_novedades(self):
@@ -435,11 +435,11 @@ class PantallasTests(Base):
         c1 = self.cert()
         c2 = self.cert(desde=D(2025, 4, 1), hasta=D(2025, 4, 1))
         AbsenceCertificateDocument.objects.create(certificate=c1, file='legajos/101/licencias/a.pdf')
-        r = self.c.get(reverse('absence_list'))
+        r = self.c.get(reverse('attendance_list'))
         self.assertContains(r, 'Licencia por Enfermedad')
-        self.assertEqual([c.pk for c in r.context['page']], [c2.pk, c1.pk])          # lo más reciente arriba
-        r = self.c.get(reverse('absence_list') + '?ver=sin_archivos')
-        self.assertEqual([c.pk for c in r.context['page']], [c2.pk])
+        self.assertEqual([f['cert'].pk for f in r.context['page']], [c2.pk, c1.pk])          # lo más reciente arriba
+        r = self.c.get(reverse('attendance_list') + '?cond=sin_archivos')
+        self.assertEqual([f['cert'].pk for f in r.context['page']], [c2.pk])
 
     def test_la_ficha_muestra_la_licencia_agrupada_con_su_certificado(self):
         c = self.cert(desde=D(2025, 3, 3), hasta=D(2025, 3, 7))
@@ -474,7 +474,7 @@ class PantallasTests(Base):
         AbsenceCertificateDocument.objects.create(certificate=c, file='legajos/101/licencias/x.pdf')
         AttendanceRecord.objects.create(employee=self.luis, date=D(2025, 3, 4), leave_type=self.tarde)
         r = self.c.get(reverse('attendance_list') + '?cond=comprobante')
-        self.assertEqual(r.context['page'].paginator.count, 3)
+        self.assertEqual((r.context['page'].paginator.count, r.context['n_dias']), (1, 3))      # una ausencia de 3 días
         self.assertContains(r, 'x.pdf')
         csv = b''.join(self.c.get(reverse('attendance_list') + '?formato=csv').streaming_content).decode('utf-8-sig')
         self.assertEqual(csv.count('\n'), 5)       # encabezado + 4 novedades

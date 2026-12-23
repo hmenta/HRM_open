@@ -3,7 +3,7 @@
 {% extends "base.html" %}
 {% block title %}{{ accion }} certificado{% endblock %}
 {% block content %}
-<a class="crumb" href="{% url 'absence_list' %}">{% include "partials/icon.html" with name="left" %}Volver a Certificados</a>
+<a class="crumb" href="{{ volver.0 }}">{% include "partials/icon.html" with name="left" %}{{ volver.1 }}</a>
 <div class="page-head">
   <div>
     <h1>{% if certificado %}Editar certificado de ausencia{% else %}Cargar certificado de ausencia{% endif %}</h1>
@@ -49,7 +49,7 @@
   {% endif %}
 
   <div class="actionbar">
-    <a class="btn ghost" href="{% url 'absence_list' %}">Cancelar</a>
+    <a class="btn ghost" href="{{ volver.0 }}">Cancelar</a>
     {# "Guardar y cargar otro" (name=otro) solo existe en el alta. #}
     {% if not certificado %}<button class="btn ghost" type="submit" name="otro" value="1">{% include "partials/icon.html" with name="plus" %}Guardar y cargar otro</button>{% endif %}
     <button class="btn good" type="submit">{% include "partials/icon.html" with name="check" %}Guardar certificado</button>

@@ -480,13 +480,13 @@ class ListadosTests(Base):
 
     def textos(self, respuesta):
         """Los comentarios de las novedades de la página: sirven para identificar qué filas devolvió el filtro."""
-        return {c.comments for c in respuesta.context['page']}
+        return {f['comentario'] for f in respuesta.context['page']}
 
     def test_novedades_filtros(self):
         self._novedades()
         todas = self.lista('attendance_list')
         self.assertEqual(todas.context['page'].paginator.count, 5)
-        self.assertContains(todas, 'Novedades de asistencia')
+        self.assertContains(todas, 'Novedades y certificados')
         self.assertEqual(self.textos(self.lista('attendance_list', q='gómez')), {'nota-luis-vac', '=CMD|calc'})
         self.assertEqual(self.textos(self.lista('attendance_list', q='101')), {'nota-ana-vac', 'nota-ana-enf', 'nota-ana-tarde'})
         self.assertEqual(self.textos(self.lista('attendance_list', tipo=self.vacaciones.pk)), {'nota-ana-vac', 'nota-luis-vac'})
@@ -589,7 +589,7 @@ class ListadosTests(Base):
         self.assertEqual((c['activos'], c['bajas'], c['total']), (2, 1, 3))
         self.assertEqual((c['novedades_mes'], c['faltas_mes'], c['tardes_mes']), (2, 1, 1))
         self.assertEqual(c['por_tipo'][0]['n'], 1)
-        for texto in ('Novedades', 'Viáticos', 'Certificados'):
+        for texto in ('Novedades y certificados', 'Viáticos'):
             self.assertContains(r, texto)
 
     def test_menu_con_las_pantallas_nuevas(self):

@@ -278,7 +278,7 @@ class CertificadosYFeriadosTests(BaseFeriados):
         # ver las pantallas tampoco recalcula nada
         for seccion in ('asistencia', 'licencias'):
             self.c.get(reverse('employee_section', args=[self.ana.pk, seccion]) + '?anio=2025')
-        self.c.get(reverse('absence_list'))
+        self.c.get(reverse('attendance_list'))
         self.assertEqual(self.huella(), antes)
         # repetir el armado del historial tampoco cambia nada
         certificados.armar_desde_novedades(aplicar=True)

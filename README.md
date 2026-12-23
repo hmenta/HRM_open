@@ -7,7 +7,7 @@ Reúne en un solo lugar el legajo de cada persona y todo lo que depende de él:
 - **Legajos**: datos personales y laborales, familia, formación, idiomas, documentación, puesto (elegido del módulo Puestos, con su fecha y registro de cambios), historial de ingresos
   (reingresos), datos reservados (sueldo, banco, salud) y lo que traía el sistema anterior sin campo propio.
 - **Asistencia**: novedades diarias (tipo, motivo, comentario, marcas de entrada y salida, comprobantes), certificados de ausencia
-  que generan una novedad por día hábil, feriados y una carga rápida tipo planilla.
+  que generan una novedad por día hábil, feriados y una carga rápida tipo planilla. Todo se ve en un solo listado, «Novedades y certificados».
 - **Recibos de sueldo**: carga masiva de los PDF del estudio contable (o un ZIP) con asignación automática por legajo.
 - **Reclutamiento**: búsquedas, postulantes, tablero por etapas y un portal público de postulación.
 - **Reportes**: dotación, ingresos y egresos, rotación, ausentismo, llegadas tarde y embudo de selección.

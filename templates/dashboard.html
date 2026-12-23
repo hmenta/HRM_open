@@ -1,5 +1,5 @@
 {# Pantalla de inicio (panel). Viene de employees.views.dashboard_view (URL dashboard, raíz del sitio). #}
-{# Variables: activos, bajas, total, ingresos_anio, egresos_anio, anio, novedades_mes, faltas_mes, tardes_mes, ausencias_mes, mes_nombre, rango_mes (query string de fechas), ultima_novedad, viaticos_lotes, por_tipo (nombre, color, n, ancho en %), cumples (personal activo que cumple años este mes), rec_acceso. #}
+{# Variables: activos, bajas, total, ingresos_anio, egresos_anio, anio, novedades_mes, faltas_mes, tardes_mes, n_pendientes (ausencias a las que les falta el certificado), mes_nombre, rango_mes (query string de fechas), ultima_novedad, viaticos_lotes, por_tipo (nombre, color, n, ancho en %), cumples (personal activo que cumple años este mes), rec_acceso. #}
 {% extends "base.html" %}
 {% block title %}Inicio{% endblock %}
 {% block content %}
@@ -16,10 +16,10 @@
   <a class="tile" href="{% url 'employee_list' %}?estado=bajas"><b>{{ bajas }}</b><span>bajas · {{ total }} en total</span></a>
   <div class="tile info"><b>{{ ingresos_anio }}</b><span>ingresos en {{ anio }}</span></div>
   <div class="tile"><b>{{ egresos_anio }}</b><span>egresos en {{ anio }}</span></div>
-  <a class="tile info" href="{% url 'attendance_list' %}?{{ rango_mes }}"><b>{{ novedades_mes }}</b><span>novedades de {{ mes_nombre }}</span></a>
-  <a class="tile err" href="{% url 'attendance_list' %}?{{ rango_mes }}&amp;cond=ausencias"><b>{{ faltas_mes }}</b><span>ausencias en {{ mes_nombre }}</span></a>
+  <a class="tile info" href="{% url 'attendance_list' %}?{{ rango_mes }}"><b>{{ novedades_mes }}</b><span>días con novedades en {{ mes_nombre }}</span></a>
+  <a class="tile err" href="{% url 'attendance_list' %}?{{ rango_mes }}&amp;cond=ausencias"><b>{{ faltas_mes }}</b><span>días de ausencia en {{ mes_nombre }}</span></a>
   <a class="tile" href="{% url 'attendance_list' %}?{{ rango_mes }}&amp;cond=tarde"><b>{{ tardes_mes }}</b><span>llegadas tarde en {{ mes_nombre }}</span></a>
-  <div class="tile"><b>{{ ausencias_mes }}</b><span>certificados de ausencia este mes</span></div>
+  <a class="tile" href="{% url 'attendance_list' %}?cond=pendientes"><b>{{ n_pendientes }}</b><span>pendientes de certificado</span></a>
 </div>
 {% if ultima_novedad %}<p class="muted small" style="margin-top:-4px">Última novedad de asistencia cargada: {{ ultima_novedad|date:"d/m/Y" }}.</p>{% endif %}
 
@@ -34,9 +34,9 @@
   </a>
   <a class="mod b" href="{% url 'attendance_list' %}">
     <svg class="bg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-    <h2>Novedades de asistencia</h2>
-    <p>Llegadas tarde, vacaciones, enfermedad y más, con sus comprobantes.</p>
-    <div class="big">{{ novedades_mes }}<small>en {{ mes_nombre }}</small></div>
+    <h2>Novedades y certificados</h2>
+    <p>Ausencias, llegadas tarde, vacaciones y más, con sus certificados.</p>
+    <div class="big">{{ novedades_mes }}<small>días en {{ mes_nombre }}</small></div>
     <span class="go">Ver novedades {% include "partials/icon.html" with name="right" %}</span>
   </a>
   <a class="mod c" href="{% url 'expense_list' %}">
@@ -46,21 +46,14 @@
     <div class="big">{{ viaticos_lotes }}<small>lotes en {{ anio }}</small></div>
     <span class="go">Ver viáticos {% include "partials/icon.html" with name="right" %}</span>
   </a>
-  <a class="mod b" href="{% url 'absence_list' %}">
-    <svg class="bg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>
-    <h2>Certificados de ausencia</h2>
-    <p>Justificativos de licencias y ausencias, con sus archivos.</p>
-    <div class="big">{{ ausencias_mes }}<small>este mes</small></div>
-    <span class="go">Ver certificados {% include "partials/icon.html" with name="right" %}</span>
-  </a>
-  <a class="mod c" href="{% url 'puestos:lista' %}">
+  <a class="mod" href="{% url 'puestos:lista' %}">
     <svg class="bg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
     <h2>Puestos</h2>
     <p>Descripción de cada puesto, sus requisitos y el diccionario de competencias.</p>
     <span class="go">Ver puestos {% include "partials/icon.html" with name="right" %}</span>
   </a>
   {% if rec_acceso %}
-  <a class="mod" href="{% url 'recruitment:position_list' %}">
+  <a class="mod b" href="{% url 'recruitment:position_list' %}">
     <svg class="bg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
     <h2>Reclutamiento</h2>
     <p>Búsquedas laborales, postulantes y tablero de selección.</p>
@@ -68,7 +61,7 @@
   </a>
   {% endif %}
   {% if perms.core.view_reports %}
-  <a class="mod b" href="{% url 'reports' %}">
+  <a class="mod c" href="{% url 'reports' %}">
     <svg class="bg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 16V9M12 16V5M17 16v-6"/></svg>
     <h2>Reportes</h2>
     <p>Dotación, rotación, ausentismo y selección, con descarga en Excel.</p>
@@ -76,7 +69,7 @@
   </a>
   {% endif %}
   {% if perms.employees.add_employee %}
-  <a class="mod c" href="{% url 'import_home' %}">
+  <a class="mod" href="{% url 'import_home' %}">
     <svg class="bg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
     <h2>Importar datos</h2>
     <p>Migrá legajos y ausencias desde un archivo CSV del sistema anterior.</p>

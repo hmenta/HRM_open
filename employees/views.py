@@ -23,6 +23,7 @@ import mimetypes
 import os
 import re
 from itertools import groupby
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import messages
@@ -30,7 +31,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, SuspiciousFileOperation, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, OperationalError, transaction
-from django.db.models import Count, Exists, F, Max, OuterRef, Prefetch, Q, Sum
+from django.db.models import Count, Exists, F, Max, OuterRef, Prefetch, Q, Sum, Value
 from django.db.models.functions import Length
 from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -225,7 +226,7 @@ def dashboard_view(request):
         'por_tipo': por_tipo, 'mes_nombre': MESES[hoy.month - 1], 'anio': hoy.year,
         'viaticos_lotes': viaticos['lotes'], 'viaticos_total': viaticos['total'],
         'cumples': cumples,
-        'ausencias_mes': AbsenceCertificate.objects.filter(start_date__year=hoy.year, start_date__month=hoy.month).count(),
+        'n_pendientes': AbsenceCertificate.objects.filter(_PENDIENTE).count(),
         'rango_mes': f'desde={ini_mes:%Y-%m-%d}&hasta={(fin_mes - datetime.timedelta(days=1)):%Y-%m-%d}',
     })
 
@@ -815,7 +816,8 @@ _SECCION_VISTAS = {
 # 5. CERTIFICADOS DE AUSENCIA
 # ==========================================
 # Un certificado «pendiente»: sin archivos y con un motivo que lleva comprobante (sin motivo: si es una ausencia total).
-_PENDIENTE = Q(documents__isnull=True) & (
+_SIN_ARCHIVOS = Q(documents__isnull=True) & ~Q(Exists(AttendanceDocument.objects.filter(record__certificate=OuterRef('pk'))))
+_PENDIENTE = _SIN_ARCHIVOS & (
     Q(motivo__requires_document=True)
     | Q(motivo__isnull=True, leave_type__absence_kind='TOTAL')
     | Q(motivo__isnull=True, leave_type__absence_kind='', leave_type__certificate_reason__gt=''))
@@ -823,52 +825,24 @@ _PENDIENTE = Q(documents__isnull=True) & (
 
 @login_required
 def absence_list_view(request):
-    """Historial de ausencias (certificados) con búsqueda por persona y filtros por tipo, motivo, clase de ausencia
-    (total / parcial), fechas y estado (pendientes de certificado o sin archivo)."""
+    """La dirección del listado de certificados que había antes: ahora está todo en Novedades. Lleva ahí con los mismos filtros,
+    para que sigan andando los enlaces guardados."""
     g = request.GET
-    query = g.get('q', '').replace('\x00', '').strip()
-    solo = g.get('ver', '')
-    certificados_qs = (AbsenceCertificate.objects.select_related('employee', 'leave_type', 'motivo').prefetch_related('documents')
-                       .order_by('-start_date', '-created_at'))
-    if query:
-        certificados_qs = certificados_qs.filter(_q_persona(query, 'employee__'))
-    filtros = {'tipo': '', 'motivo': '', 'clase': '', 'desde': '', 'hasta': ''}
-    if _es_id(g.get('tipo', '')):
-        filtros['tipo'] = int(g['tipo'])
-        certificados_qs = certificados_qs.filter(leave_type_id=filtros['tipo'])
-    if _es_id(g.get('motivo', '')):
-        filtros['motivo'] = int(g['motivo'])
-        certificados_qs = certificados_qs.filter(motivo_id=filtros['motivo'])
-    if g.get('clase') == 'TOTAL':
-        filtros['clase'] = 'TOTAL'
-        certificados_qs = certificados_qs.filter(Q(leave_type__absence_kind='TOTAL') |
-                                                 Q(leave_type__absence_kind='', leave_type__certificate_reason__gt=''))
-    elif g.get('clase') == 'PARCIAL':
-        filtros['clase'] = 'PARCIAL'
-        certificados_qs = certificados_qs.filter(leave_type__absence_kind='PARCIAL')
-    for clave, campo in (('desde', 'end_date__gte'), ('hasta', 'start_date__lte')):
-        try:
-            fecha = parsear_fecha(g.get(clave, '').strip()) if g.get(clave, '').strip() else None
-        except ValueError:
-            fecha = None
-        if fecha:
-            filtros[clave] = fecha.isoformat()
-            certificados_qs = certificados_qs.filter(**{campo: fecha})
-    if solo == 'pendientes':
-        certificados_qs = certificados_qs.filter(_PENDIENTE)
-    elif solo == 'sin_archivos':
-        certificados_qs = certificados_qs.filter(documents__isnull=True)
-    else:
-        solo = ''
-    usados_tipo = AbsenceCertificate.objects.values('leave_type_id')
-    usados_motivo = AbsenceCertificate.objects.values('motivo_id')
-    return render(request, 'absences/absence_list.html', {
-        'page': _pagina(request, certificados_qs), 'query': query, 'sin_p': _sin_p(request), 'ver': solo, 'f': filtros,
-        'tipos': LeaveType.objects.filter(Q(pk__in=usados_tipo) | Q(absence_kind__in=['TOTAL', 'PARCIAL'], active=True)).order_by('name'),
-        'motivos': NoveltyReason.objects.filter(Q(pk__in=usados_motivo) | Q(active=True)).order_by('name'),
-        'filtrado': bool(query or solo or any(filtros.values())),
-        'n_pendientes': AbsenceCertificate.objects.filter(_PENDIENTE).distinct().count(),
-    })
+    parametros = {k: g[k] for k in ('q', 'tipo', 'motivo', 'desde', 'hasta') if g.get(k)}
+    clase = {'TOTAL': 'total', 'PARCIAL': 'parcial'}.get(g.get('clase', ''), '')
+    cond = {'pendientes': 'pendientes' + (f'_{clase}' if clase else ''), 'sin_archivos': 'sin_archivos'}.get(g.get('ver', ''), clase)
+    if cond:
+        parametros['cond'] = cond
+    return redirect(reverse('attendance_list') + (f'?{urlencode(parametros)}' if parametros else ''))
+
+
+def _volver(request, cert):
+    """A dónde vuelve quien edita o borra un certificado, como (dirección, texto del enlace): al listado con los filtros que
+    tenía (los guarda `attendance_list_view`) si entró desde ahí (`?volver=lista`); si no, al legajo de la persona."""
+    if request.GET.get('volver') != 'lista':
+        return reverse('employee_section', args=[cert.employee_id, 'licencias']), 'Volver al legajo'
+    filtros = request.session.get('novedades_filtros', '')
+    return reverse('attendance_list') + (f'?{filtros}' if filtros else ''), 'Volver a Novedades'
 
 
 def _guardar_certificado(request, form, certificado=None):
@@ -928,10 +902,10 @@ def absence_create_view(request):
                 messages.success(request, _mensaje_certificado(cert, 'guardado'))
                 if 'otro' in request.POST:       # «Guardar y cargar otro»: queda la misma persona y el mismo tipo
                     return redirect(f'{reverse("absence_create")}?employee_id={cert.employee_id}&tipo={cert.leave_type_id}')
-                return redirect('absence_list')
+                return redirect('attendance_list')
     else:
         form = AbsenceCertificateForm(initial=initial)
-    return render(request, 'absences/absence_form.html', {'form': form, 'accion': 'Cargar'})
+    return render(request, 'absences/absence_form.html', {'form': form, 'accion': 'Cargar', 'volver': (reverse('attendance_list'), 'Volver a Novedades')})
 
 
 @login_required
@@ -944,10 +918,11 @@ def absence_update_view(request, pk):
             guardado = _guardar_certificado(request, form)
             if guardado:
                 messages.success(request, _mensaje_certificado(guardado, 'actualizado'))
-                return redirect('absence_list')
+                return redirect(_volver(request, guardado)[0])
     else:
         form = AbsenceCertificateForm(instance=cert)
-    return render(request, 'absences/absence_form.html', {'form': form, 'accion': 'Editar', 'certificado': cert})
+    return render(request, 'absences/absence_form.html', {'form': form, 'accion': 'Editar', 'certificado': cert,
+                                                          'volver': _volver(request, cert)})
 
 
 @login_required
@@ -956,12 +931,13 @@ def absence_delete_view(request, pk):
     cert = get_object_or_404(AbsenceCertificate.objects.select_related('employee', 'leave_type'), pk=pk)
     if request.method == 'POST':
         generadas = cert.records.filter(auto_generated=True).count()
+        volver = _volver(request, cert)[0]
         cert.delete()
         messages.success(request, 'Certificado borrado' + (f' junto con {generadas} novedad{"es" if generadas != 1 else ""} '
                                                             'que había generado.' if generadas else '.'))
-        return redirect('absence_list')
+        return redirect(volver)
     return render(request, 'absences/absence_confirm_delete.html', {
-        'certificado': cert, 'generadas': cert.records.filter(auto_generated=True).count(),
+        'volver': _volver(request, cert), 'certificado': cert, 'generadas': cert.records.filter(auto_generated=True).count(),
         'enlazadas': cert.records.filter(auto_generated=False).count(), 'archivos': cert.documents.count()})
 
 
@@ -969,58 +945,151 @@ def absence_delete_view(request, pk):
 # 6. NOVEDADES DE ASISTENCIA (todas las personas)
 # ==========================================
 _CONDICIONES = [
-    ('', 'Todas'), ('ausencias', 'Ausencias'), ('tarde', 'Llegadas tarde'), ('temprano', 'Retiros antes de hora'),
-    ('comprobante', 'Con comprobante'),
+    ('', 'Todas'), ('pendientes', 'Pendientes de certificado'), ('pendientes_total', 'Pendientes: día completo'),
+    ('pendientes_parcial', 'Pendientes: parciales'), ('ausencias', 'Ausencias'), ('total', 'Ausencias de día completo'),
+    ('parcial', 'Ausencias parciales'), ('tarde', 'Llegadas tarde'), ('temprano', 'Retiros antes de hora'),
+    ('comprobante', 'Con comprobante'), ('sin_archivos', 'Ausencias sin archivo'),
 ]
+_MARCAS = {'ausencias': 'absence', 'tarde': 'late_arrival', 'temprano': 'early_departure'}      # condiciones que son de cada día
+_ES_TOTAL = Q(leave_type__absence_kind='TOTAL') | Q(leave_type__absence_kind='', leave_type__certificate_reason__gt='')
+
+
+_ES_PARCIAL = Q(leave_type__absence_kind='PARCIAL')
+
+
+def _por_condicion(cond):
+    """La opción elegida en «Mostrar», como (condición sobre novedades, condición sobre certificados). None si no es válida o si
+    es una marca de cada día (`_MARCAS`), que se resuelve aparte."""
+    del_certificado = {'pendientes': _PENDIENTE, 'pendientes_total': _PENDIENTE & _ES_TOTAL,
+                       'pendientes_parcial': _PENDIENTE & _ES_PARCIAL, 'sin_archivos': _SIN_ARCHIVOS}.get(cond)
+    if del_certificado is not None:
+        return Q(certificate__in=AbsenceCertificate.objects.filter(del_certificado)), del_certificado
+    if cond == 'comprobante':
+        return (Exists(AttendanceDocument.objects.filter(record=OuterRef('pk'))) |
+                Exists(AbsenceCertificateDocument.objects.filter(certificate=OuterRef('certificate_id'))),
+                Exists(AbsenceCertificateDocument.objects.filter(certificate=OuterRef('pk'))) |
+                Exists(AttendanceDocument.objects.filter(record__certificate=OuterRef('pk'))))
+    if cond == 'total':
+        return _ES_TOTAL, _ES_TOTAL
+    if cond == 'parcial':
+        return _ES_PARCIAL, _ES_PARCIAL
+    return None
 
 
 def _novedades_filtradas(request):
-    """Aplica los filtros de la pantalla de novedades. Devuelve (consulta sin el filtro de tipo, consulta final, filtros, avisos).
-    La consulta «sin el filtro de tipo» sirve para los totales por tipo (si no, al elegir un tipo los otros quedarían en cero).
-    `filtros` trae los valores ya limpios (un valor inválido se vacía) y `avisos` los mensajes de fechas mal escritas."""
+    """Aplica los filtros de la pantalla de novedades a los días (`AttendanceRecord`) y a los certificados.
+    Devuelve {'dias', 'certs', 'dias_sin_tipo', 'certs_sin_tipo', 'filtros', 'avisos'}. Lo que está «sin el filtro de tipo»
+    sirve para los totales por tipo (si no, al elegir un tipo los otros quedarían en cero). `filtros` trae los valores ya
+    limpios (un valor inválido se vacía) y `avisos` los mensajes de fechas mal escritas."""
     filtros = {k: request.GET.get(k, '').replace('\x00', '').strip() for k in ('q', 'tipo', 'motivo', 'desde', 'hasta', 'cond', 'estado')}
     avisos = []
-    consulta = AttendanceRecord.objects.all()
+    dias, certs = AttendanceRecord.objects.all(), AbsenceCertificate.objects.all()
     if filtros['q']:
-        consulta = consulta.filter(_q_persona(filtros['q'], 'employee__'))
-    if filtros['estado'] == 'activos':
-        consulta = consulta.filter(employee__is_active=True)
-    elif filtros['estado'] == 'bajas':
-        consulta = consulta.filter(employee__is_active=False)
-    for clave, operador, nombre in (('desde', 'date__gte', 'Desde'), ('hasta', 'date__lte', 'Hasta')):
+        persona = _q_persona(filtros['q'], 'employee__')
+        dias, certs = dias.filter(persona), certs.filter(persona)
+    if filtros['estado'] in ('activos', 'bajas'):
+        activo = filtros['estado'] == 'activos'
+        dias, certs = dias.filter(employee__is_active=activo), certs.filter(employee__is_active=activo)
+    # De un certificado interesa que su período toque el rango pedido, aunque empiece antes o termine después.
+    en_rango = Q()
+    for clave, en_dias, en_certs, nombre in (('desde', 'date__gte', 'end_date__gte', 'Desde'),
+                                             ('hasta', 'date__lte', 'start_date__lte', 'Hasta')):
         if filtros[clave]:
             fecha = _fecha(filtros[clave])
             if fecha:
-                consulta = consulta.filter(**{operador: fecha})
+                dias, certs = dias.filter(**{en_dias: fecha}), certs.filter(**{en_certs: fecha})
+                en_rango &= Q(**{en_dias: fecha})
             else:
                 avisos.append(f'«{nombre}» no es una fecha válida (usá aaaa-mm-dd): se ignoró ese filtro.')
                 filtros[clave] = ''
-    cond = filtros['cond']
-    if cond == 'ausencias':
-        consulta = consulta.filter(absence=True)
-    elif cond == 'tarde':
-        consulta = consulta.filter(late_arrival=True)
-    elif cond == 'temprano':
-        consulta = consulta.filter(early_departure=True)
-    elif cond == 'comprobante':
-        consulta = consulta.filter(Exists(AttendanceDocument.objects.filter(record=OuterRef('pk'))) |
-                                   Exists(AbsenceCertificateDocument.objects.filter(certificate=OuterRef('certificate_id'))))
-    else:
+    condicion = _por_condicion(filtros['cond'])
+    marca = _MARCAS.get(filtros['cond'])
+    if condicion:
+        dias, certs = dias.filter(condicion[0]), certs.filter(condicion[1])
+    elif not marca:
         filtros['cond'] = ''
+    # La marca y el motivo son de cada día: un certificado entra si algún día suyo cumple todo a la vez (también las fechas),
+    # así el listado y la exportación dicen lo mismo. Uno sin días (cae en feriados) se busca por su propio motivo.
+    del_dia, del_certificado = Q(**{marca: True}) if marca else Q(), None
     if filtros['motivo'] == 'sin':
-        consulta = consulta.filter(reason__isnull=True)
+        del_dia, del_certificado = del_dia & Q(reason__isnull=True), Q(motivo__isnull=True)
     elif _es_id(filtros['motivo']):
-        consulta = consulta.filter(reason_id=int(filtros['motivo']))
+        motivo = int(filtros['motivo'])
+        del_dia, del_certificado = del_dia & Q(reason_id=motivo), Q(motivo_id=motivo)
     else:
         filtros['motivo'] = ''
-    sin_tipo = consulta
+    if del_dia:
+        dias = dias.filter(del_dia)
+        entra = Q(pk__in=AttendanceRecord.objects.filter(del_dia, en_rango, certificate__isnull=False).values('certificate'))
+        if del_certificado and not marca:
+            entra |= del_certificado & ~Q(Exists(AttendanceRecord.objects.filter(certificate=OuterRef('pk'))))
+        certs = certs.filter(entra)
+    dias_sin_tipo, certs_sin_tipo = dias, certs
     if filtros['tipo'] == 'sin':
-        consulta = consulta.filter(leave_type__isnull=True)
+        dias, certs = dias.filter(leave_type__isnull=True), certs.filter(leave_type__isnull=True)
     elif _es_id(filtros['tipo']):
-        consulta = consulta.filter(leave_type_id=int(filtros['tipo']))
+        dias, certs = dias.filter(leave_type_id=int(filtros['tipo'])), certs.filter(leave_type_id=int(filtros['tipo']))
     else:
         filtros['tipo'] = ''
-    return sin_tipo, consulta, filtros, avisos
+    return {'dias': dias, 'certs': certs, 'dias_sin_tipo': dias_sin_tipo, 'certs_sin_tipo': certs_sin_tipo,
+            'filtros': filtros, 'avisos': avisos}
+
+
+def _renglones(dias, certs):
+    """El listado: un renglón por certificado (la ausencia entera, con su período) y uno por cada novedad que no tiene
+    certificado. Es una sola consulta de (clase, pk) ordenada por fecha, para poder paginarla; los datos los trae `_armar_renglones`."""
+    def columnas(consulta, clase, fecha):
+        return (consulta.order_by().annotate(clase=Value(clase), fecha=F(fecha), apellido=F('employee__last_name'),
+                                             nombre=F('employee__first_name'))
+                .values_list('pk', 'clase', 'fecha', 'apellido', 'nombre'))
+    return (columnas(dias.filter(certificate__isnull=True), 0, 'date').union(columnas(certs, 1, 'start_date'), all=True)
+            .order_by('-fecha', 'apellido', 'nombre', '-pk'))
+
+
+def _sin_repetir(textos):
+    return list(dict.fromkeys(t for t in textos if t))
+
+
+def _armar_renglones(claves):
+    """Convierte la página de `_renglones` en lo que muestra la plantilla (un dict por renglón, en el mismo orden)."""
+    pks = [[pk for pk, clase, *_ in claves if clase == c] for c in (0, 1)]
+    sueltas = (AttendanceRecord.objects.select_related('employee', 'leave_type', 'reason').prefetch_related('documents').in_bulk(pks[0]))
+    certs = (AbsenceCertificate.objects.select_related('employee', 'leave_type', 'motivo')
+             .prefetch_related('documents', Prefetch('records', queryset=AttendanceRecord.objects.order_by('date')
+                                                     .select_related('reason').prefetch_related('documents'))).in_bulk(pks[1]))
+    salida = []
+    for pk, clase, *_ in claves:
+        cert = certs.get(pk) if clase else None
+        uno = cert or sueltas.get(pk)
+        if uno is None:          # se borró justo entre las dos consultas
+            continue
+        dias = list(cert.records.all()) if cert else [uno]
+        archivos = []
+        for doc in (list(cert.documents.all()) if cert else []) + [doc for d in dias for doc in d.documents.all()]:
+            if doc.file.name not in [a['ruta'] for a in archivos]:
+                archivos.append({'ruta': doc.file.name, 'url': doc.file.url, 'nombre': doc.filename(),
+                                 'en_pantalla': _en_pantalla(doc.file.name)})
+        motivos = [cert.motivo.name] if cert and cert.motivo_id else _sin_repetir(d.reason.name for d in dias if d.reason_id)
+        detalles = _sin_repetir(d.reason_detail for d in dias)
+        if cert and not motivos and cert.reason:          # historial: solo tiene el motivo de la lista vieja (cuenta como «sin motivo»)
+            detalles = detalles or [cert.get_reason_display()]
+        observaciones = (cert.observations or '').strip() if cert else ''
+        clase = uno.leave_type.clase_ausentismo if cert and uno.leave_type else ''
+        implicita = {'absence': clase == 'TOTAL', 'late_arrival': clase and uno.leave_type.marks_late,
+                     'early_departure': clase and uno.leave_type.marks_early}      # lo que ya dice el tipo no se repite
+        con_horario = [d for d in dias if d.time_in or d.time_out]
+        salida.append({
+            'pk': pk, 'cert': cert, 'employee': uno.employee, 'tipo': uno.leave_type,
+            'color': _color(uno.leave_type.color) if uno.leave_type else '',
+            'desde': cert.start_date if cert else uno.date, 'hasta': cert.end_date if cert else uno.date, 'n_dias': len(dias),
+            'motivo': ', '.join(motivos), 'detalle': ' · '.join(detalles),
+            'horario': con_horario[0] if con_horario else None, 'mas_horarios': len(con_horario) - 1,
+            'marcas': {m: not implicita[m] and any(getattr(d, m) for d in dias) for m in implicita},
+            # las observaciones de un certificado agrupado ya traen los comentarios de sus días
+            'comentario': ' · '.join(_sin_repetir([observaciones] + [d.comments for d in dias if d.comments not in observaciones])),
+            'comprobantes': archivos, 'pendiente': bool(cert and not archivos and cert.lleva_comprobante()),
+        })
+    return salida
 
 
 def _exportar_novedades(consulta):
@@ -1046,21 +1115,22 @@ def _exportar_novedades(consulta):
 
 @login_required
 def attendance_list_view(request):
-    """Novedades de asistencia de todo el personal: búsqueda por persona, tipo, fechas y condición; paginado y exportable."""
-    sin_tipo, consulta, filtros, avisos = _novedades_filtradas(request)
+    """Novedades y certificados de todo el personal en un solo listado: cada ausencia con su período, su comprobante y si está
+    pendiente, junto con las novedades que no llevan certificado. Búsqueda por persona, tipo, motivo, fechas y condición;
+    paginado y exportable (la exportación sale con una fila por día, como la planilla que se importa)."""
+    f = _novedades_filtradas(request)
+    filtros = f['filtros']
     # La misma pantalla exporta lo que se está viendo: `?formato=csv` o `?formato=xlsx` (sin paginar).
     if request.GET.get('formato') == 'csv':
-        return _exportar_novedades(consulta)
+        return _exportar_novedades(f['dias'])
     if request.GET.get('formato') == 'xlsx':
-        return novedades_excel.exportar_xlsx(consulta)
+        return novedades_excel.exportar_xlsx(f['dias'])
     hoy = timezone.localdate()
     ini_mes = hoy.replace(day=1)
     ini_anio = datetime.date(hoy.year, 1, 1)
     atajos = [('Este mes', f'desde={ini_mes:%Y-%m-%d}&hasta={hoy:%Y-%m-%d}'),
               ('Este año', f'desde={ini_anio:%Y-%m-%d}&hasta={hoy:%Y-%m-%d}'),
               ('Año pasado', f'desde={hoy.year - 1}-01-01&hasta={hoy.year - 1}-12-31')]
-    por_tipo = list(sin_tipo.values('leave_type_id', 'leave_type__name', 'leave_type__color').annotate(n=Count('id'))
-                    .order_by('-n', 'leave_type__name'))
     # Se arman dos juegos de parámetros para los enlaces: uno para los botones de exportar (sin `formato`) y otro
     # para los de cada tipo (sin página, tipo ni formato).
     sin_formato = request.GET.copy()
@@ -1070,22 +1140,25 @@ def attendance_list_view(request):
     for k in ('p', 'tipo', 'formato'):
         otros.pop(k, None)
     base_qs = otros.urlencode()
-    totales = []
-    for fila in por_tipo:
-        ident = fila['leave_type_id'] if fila['leave_type_id'] is not None else 'sin'
-        totales.append({'id': ident, 'nombre': fila['leave_type__name'] or 'Sin tipo', 'color': _color(fila['leave_type__color']),
-                        'n': fila['n'], 'activo': str(ident) == filtros['tipo'],
-                        'url': f'?{base_qs + "&" if base_qs else ""}tipo={ident}'})
-    page = _pagina(request, consulta.select_related('employee', 'leave_type', 'certificate', 'reason')
-                   .prefetch_related('documents', 'certificate__documents')
-                   .order_by('-date', 'employee__last_name', 'employee__first_name'), 50)
-    for r in page:
-        r.color = _color(r.leave_type.color) if r.leave_type else ''
-        r.comprobantes = _comprobantes(r)
+    # Totales por tipo, contando renglones (una ausencia de cinco días es una): coinciden con lo que lista cada tipo al tocarlo.
+    por_tipo = {}
+    for consulta in (f['dias_sin_tipo'].filter(certificate__isnull=True), f['certs_sin_tipo']):
+        for fila in consulta.order_by().values('leave_type_id', 'leave_type__name', 'leave_type__color').annotate(n=Count('pk')):
+            ident = fila['leave_type_id'] if fila['leave_type_id'] is not None else 'sin'
+            total = por_tipo.setdefault(ident, {
+                'id': ident, 'nombre': fila['leave_type__name'] or 'Sin tipo', 'color': _color(fila['leave_type__color']), 'n': 0,
+                'activo': str(ident) == filtros['tipo'], 'url': f'?{base_qs + "&" if base_qs else ""}tipo={ident}'})
+            total['n'] += fila['n']
+    totales = sorted(por_tipo.values(), key=lambda t: (-t['n'], t['nombre']))
+    page = _pagina(request, _renglones(f['dias'], f['certs']), 50)
+    page.object_list = _armar_renglones(list(page.object_list))
+    if request.session.get('novedades_filtros', '') != base_formato:
+        request.session['novedades_filtros'] = base_formato          # para volver acá después de editar o borrar
     return render(request, 'attendance/attendance_list.html', {
-        'page': page, 'filtros': filtros, 'avisos': avisos, 'sin_p': _sin_p(request), 'tipos': LeaveType.objects.all(),
-        'motivos': NoveltyReason.objects.order_by('-active', 'name'), 'condiciones': _CONDICIONES, 'atajos': atajos, 'totales': totales[:12], 'hay_mas_tipos': len(totales) > 12,
-        'total_sin_tipo': sum(t['n'] for t in totales), 'base_qs': base_qs,
+        'page': page, 'filtros': filtros, 'avisos': f['avisos'], 'sin_p': _sin_p(request), 'tipos': LeaveType.objects.all(),
+        'motivos': NoveltyReason.objects.order_by('-active', 'name'), 'condiciones': _CONDICIONES, 'atajos': atajos,
+        'totales': totales[:12], 'hay_mas_tipos': len(totales) > 12, 'total_sin_tipo': sum(t['n'] for t in totales),
+        'n_dias': f['dias'].count(), 'n_pendientes': AbsenceCertificate.objects.filter(_PENDIENTE).count(), 'base_qs': base_qs,
         'csv_qs': f'{base_formato}&formato=csv' if base_formato else 'formato=csv',
         'xlsx_qs': f'{base_formato}&formato=xlsx' if base_formato else 'formato=xlsx',
         'hay_filtros': any(filtros.values()),

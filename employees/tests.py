@@ -490,7 +490,7 @@ class PantallasTests(TestCase):
         self.assertEqual(AbsenceCertificate.objects.count(), 0)    # antes quedaba un certificado sin archivo
         bueno = SimpleUploadedFile('cert.pdf', b'%PDF-1.4 contenido')
         r = self.c.post(reverse('absence_create'), self._form_ausencia(emp, archivos=bueno))
-        self.assertRedirects(r, reverse('absence_list'))
+        self.assertRedirects(r, reverse('attendance_list'))
         self.assertEqual(AbsenceCertificate.objects.count(), 1)
         self.assertEqual(AbsenceCertificateDocument.objects.count(), 1)
 
@@ -503,8 +503,8 @@ class PantallasTests(TestCase):
     def test_busqueda_de_certificados_por_legajo(self):
         emp = self._empleado()
         AbsenceCertificate.objects.create(employee=emp, reason='OTRO', start_date=datetime.date(2025, 1, 1), end_date=datetime.date(2025, 1, 1))
-        self.assertContains(self.c.get(reverse('absence_list') + '?q=101'), 'Pérez, Ana')
-        self.assertNotContains(self.c.get(reverse('absence_list') + '?q=zzz'), 'Pérez, Ana')
+        self.assertContains(self.c.get(reverse('attendance_list') + '?q=101'), 'Pérez, Ana')
+        self.assertNotContains(self.c.get(reverse('attendance_list') + '?q=zzz'), 'Pérez, Ana')
 
     # ---- legajos ----
     def _form_legajo(self, **extra):

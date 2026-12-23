@@ -345,14 +345,15 @@ CAMPOS_LEGAJO = [
     Campo('employee_leg', 'Nº de legajo', ('legajo', 'nrolegajo', 'numerolegajo', 'nlegajo', 'nolegajo', 'leg', 'nrodelegajo',
                                            'numerodelegajo', 'nodelegajo', 'ndelegajo', 'codigo', 'nroempleado',
                                            'codigoempleado'), ejemplo='1025',
-          ayuda='Sirve para reconocer a la persona si el legajo ya existe.'),
+          ayuda='Para reconocer a la persona alcanza con uno: legajo, DNI o CUIL.'),
     Campo('dni', 'DNI', ('documento', 'nrodocumento', 'numerodocumento', 'nrodni', 'nrodedocumento', 'documentodeidentidad'),
-          ejemplo='30111222', ayuda='Se guardan solo los números (sin puntos).'),
-    Campo('cuil', 'CUIL / NIF', ('cuit', 'cuilcuit', 'nif', 'cuilnif'), ejemplo='20-30111222-4'),
+          ejemplo='30111222', ayuda='También sirve para reconocer a la persona. Se guardan solo los números (sin puntos).'),
+    Campo('cuil', 'CUIL / NIF', ('cuit', 'cuilcuit', 'nif', 'cuilnif'), ejemplo='20-30111222-4',
+          ayuda='También sirve para reconocer a la persona.'),
     Campo('first_name', 'Nombre', ('nombres', 'primernombre', 'name', 'firstname'), ejemplo='Ana',
-          ayuda='Obligatorio (junto con el apellido), salvo que uses «Apellido y nombre» en una sola columna.'),
+          ayuda='Solo hace falta para dar de alta a alguien nuevo.'),
     Campo('last_name', 'Apellido', ('apellidos', 'lastname', 'surname'), ejemplo='Pérez',
-          ayuda='Obligatorio (junto con el nombre), salvo que uses «Apellido y nombre» en una sola columna.'),
+          ayuda='Solo hace falta para dar de alta a alguien nuevo.'),
     Campo('nombre_completo', 'Apellido y nombre (en una sola columna)',
           ('apellidoynombre', 'apellidoynombres', 'apellidonombre', 'nombrecompleto', 'apynom', 'empleado', 'colaborador', 'personal'),
           ayuda='Solo si el archivo no trae apellido y nombre por separado. Formato: «Apellido, Nombre».'),
@@ -371,15 +372,15 @@ CAMPOS_LEGAJO = [
     Campo('position', 'Puesto / Posición', ('puesto', 'cargo', 'posicion', 'funcion', 'categoria', 'tarea'),
           ejemplo='Técnica de laboratorio', ayuda='Tiene que ser uno de los cargados en Puestos.'),
     Campo('position_since', 'Ocupa el puesto desde', ('puestodesde', 'fechapuesto', 'fechadelpuesto', 'fechadepuesto', 'desdepuesto'),
-          ejemplo='01/03/2022', ayuda='Opcional.'),
+          ejemplo='01/03/2022', ayuda='Hace falta si la persona cambia de puesto.'),
     Campo('area', 'Área', ('departamento', 'gerencia'), ejemplo='Laboratorio',
           ayuda='Si no existe, se puede crear automáticamente.'),
     Campo('sector', 'Sector', ('seccion', 'subarea'), ejemplo='Reparaciones'),
     Campo('social_work', 'Obra social', ('os', 'prepaga', 'cobertura', 'obrasocialprepaga'), ejemplo='OSDE'),
     Campo('agreement', 'Convenio colectivo', ('convenio', 'convenios', 'cct', 'convenioncolectivo'), ejemplo='Comercio 130/75'),
     Campo('hire_date', 'Fecha de ingreso', ('ingreso', 'fechadeingreso', 'fechaingreso', 'fechaalta', 'fechadealta', 'fingreso',
-                                            'fecingreso', 'fechainicio'), requerido=True, ejemplo='01/03/2022',
-          ayuda='Formato día/mes/año (también se entiende año-mes-día).'),
+                                            'fecingreso', 'fechainicio'), ejemplo='01/03/2022',
+          ayuda='Solo hace falta para dar de alta a alguien nuevo. Formato día/mes/año (también se entiende año-mes-día).'),
     Campo('is_active', 'Activo (Sí / No)', ('activo', 'estado', 'situacion', 'vigente', 'habilitado', 'estadoempleado',
                                             'estadodelempleado'), ejemplo='Sí',
           ayuda='Acepta Sí/No, Activo/Baja, 1/0. Si falta, se toma como activo (o inactivo si hay fecha de egreso).'),
@@ -484,10 +485,9 @@ def validar_mapeo(kind, mapeo, headers):
     if repetidas:
         problemas.append('La columna «%s» está asignada a más de un campo.' % '», «'.join(repetidas))
     if kind == 'employees':
-        if 'nombre_completo' not in mapeo and not ('first_name' in mapeo and 'last_name' in mapeo):
-            problemas.append('Falta el nombre y el apellido (o la columna «Apellido y nombre»).')
-        if not any(k in mapeo for k in ('employee_leg', 'dni', 'email')):
-            problemas.append('Asigná al menos el legajo, el DNI o el correo: sirven para reconocer a cada persona y no duplicarla.')
+        # El nombre no se pide: solo hace falta para dar de alta, y eso lo revisa `planear_legajos` fila por fila.
+        if not any(k in mapeo for k in ('employee_leg', 'dni', 'cuil', 'email')):
+            problemas.append('Asigná al menos el legajo, el DNI o el CUIL: sirven para reconocer a cada persona y no duplicarla.')
     elif kind == 'novelties':
         if not any(k in mapeo for k in ('employee_leg', 'dni', 'email', 'nombre_completo')):
             problemas.append('Asigná el legajo (o el DNI, el correo o el nombre) para saber de quién es cada novedad.')
@@ -501,6 +501,13 @@ def validar_mapeo(kind, mapeo, headers):
         if 'start_date' not in mapeo:
             problemas.append('Falta la fecha de inicio de la ausencia.')
     return problemas
+
+
+def trae_nombres(mapeo, headers, filas):
+    """True si alguna fila trae nombre o apellido en las columnas asignadas. Sin eso el archivo no puede dar altas:
+    solo sirve para completar legajos que ya existen."""
+    columnas = [headers.index(mapeo[k]) for k in ('first_name', 'last_name', 'nombre_completo') if mapeo.get(k) in headers]
+    return any(i < len(celdas) and celdas[i].strip() for _nro, celdas in filas for i in columnas)
 
 
 # =====================================================================================
@@ -638,6 +645,14 @@ class _Catalogos:
         self.creados.setdefault(_CATALOGOS[clave][2], []).append(obj.name)
         return obj
 
+    def foto(self):
+        """Copia de lo conocido hasta ahora, para `volver_a` si la fila que se está guardando falla."""
+        return {k: dict(m) for k, m in self.mapas.items()}, {k: list(n) for k, n in self.creados.items()}
+
+    def volver_a(self, foto):
+        """Olvida lo creado desde `foto`: la base ya lo deshizo junto con la fila, y la próxima que lo use lo tiene que crear."""
+        self.mapas, self.creados = foto
+
     def resumen_nuevos(self):
         return {_CATALOGOS[k][2]: sorted(v.values()) for k, v in self.nuevos.items() if v}
 
@@ -743,7 +758,7 @@ def planear_legajos(headers, filas, mapeo, opciones):
                 err.append(f'«{_ROTULOS[clave]}» supera los {maximo} caracteres.')
             else:
                 d[clave] = valor
-        nc = v('nombre_completo')
+        nc, nombre_ilegible = v('nombre_completo'), ''
         if nc and not (d.get('first_name') and d.get('last_name')):
             if ',' in nc:
                 ap, no = [p.strip() for p in nc.split(',', 1)]
@@ -751,7 +766,7 @@ def planear_legajos(headers, filas, mapeo, opciones):
                     d.setdefault('last_name', ap[:100])
                     d.setdefault('first_name', no[:100])
             if not (d.get('first_name') and d.get('last_name')):
-                err.append(f'No pude separar el apellido y el nombre de «{nc}». Usá el formato «Apellido, Nombre».')
+                nombre_ilegible = f'No pude separar el apellido y el nombre de «{nc}». Usá el formato «Apellido, Nombre».'
         fila.etiqueta = ', '.join(x for x in (d.get('last_name'), d.get('first_name')) if x) or f'Fila {nro}'
         if d.get('employee_leg'):
             fila.etiqueta += f' · legajo {d["employee_leg"]}'
@@ -850,6 +865,15 @@ def planear_legajos(headers, filas, mapeo, opciones):
                 err.append(f'Esa persona ya está cargada con el legajo {existente["employee_leg"] or "sin número"}. Si volvió a '
                            'ingresar, registrá el reingreso desde su ficha (queda el historial de ingresos).')
 
+        if nombre_ilegible:
+            # A quien ya está cargado se lo reconoce por el legajo, el DNI o el CUIL: el nombre no hace falta y queda como estaba.
+            if fila.id:
+                d.pop('first_name', None)
+                d.pop('last_name', None)
+                avisos.append(nombre_ilegible + ' El nombre quedó como estaba.')
+            else:
+                err.append(nombre_ilegible)
+
         # --- repetidos dentro del mismo archivo ---
         for c, valor in claves.items():
             if not valor:
@@ -870,7 +894,13 @@ def planear_legajos(headers, filas, mapeo, opciones):
             continue
 
         # --- datos obligatorios de un legajo nuevo ---
-        if not fila.id:
+        if not fila.id and not any(claves.values()) and not (d.get('first_name') or d.get('last_name')):
+            err.append('La fila no trae legajo, DNI ni CUIL: no se puede saber de quién es.')
+        elif not fila.id and not (d.get('first_name') or d.get('last_name')):
+            datos = [f'{rotulo} {d[k]}' for k, rotulo in (('employee_leg', 'legajo'), ('dni', 'DNI'), ('cuil', 'CUIL'), ('email', 'correo')) if d.get(k)]
+            err.append(f'No hay nadie cargado con {", ".join(datos)}. Revisá el dato; para dar de alta a alguien nuevo completá '
+                       'nombre, apellido y fecha de ingreso.')
+        elif not fila.id:
             for clave, texto in (('first_name', 'el nombre'), ('last_name', 'el apellido'), ('hire_date', 'la fecha de ingreso')):
                 if not d.get(clave):
                     err.append(f'Falta {texto}.')
@@ -1519,12 +1549,15 @@ def aplicar(job):
         for fila in plan.filas:
             if fila.estado not in ('nuevo', 'actualiza'):
                 continue
+            foto = cat.foto()
             try:
                 with transaction.atomic():
                     guardar(fila, cat)
             except ValidationError as e:
+                cat.volver_a(foto)
                 fila.estado, fila.errores = 'error', [_mensaje_validacion(e)]
             except IntegrityError:
+                cat.volver_a(foto)
                 fila.estado, fila.errores = 'error', ['Ya existe otro registro con esos datos (legajo, DNI, CUIL o correo repetido).']
         # Con «no importar nada si hay errores» se deshace todo, incluso lo que ya se había guardado.
         if detener and any(f.estado == 'error' for f in plan.filas):

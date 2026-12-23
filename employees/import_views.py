@@ -164,11 +164,13 @@ def importar_subir(request):
         return redirect('import_home')
     if lectura.encoding == 'xlsx' and lectura.hojas > 1:
         messages.info(request, f'Se leyó la hoja «{lectura.hoja}» (el libro tiene {lectura.hojas} hojas).')
+    mapeo, opciones = importer.sugerir_mapeo(importer.TIPOS[kind], lectura.headers), _opciones_iniciales(kind)
+    if kind == 'employees' and not importer.trae_nombres(mapeo, lectura.headers, lectura.filas):
+        opciones['actualizar'] = True          # sin nombres no puede haber altas: es para completar legajos
     job = ImportJob.objects.create(
         kind=kind, filename=os.path.basename(archivo.name)[:255], encoding=lectura.encoding, delimiter=lectura.delimiter,
         content=texto, headers=lectura.headers, row_count=len(lectura.filas),
-        mapping=importer.sugerir_mapeo(importer.TIPOS[kind], lectura.headers),
-        options=_opciones_iniciales(kind), created_by=request.user,
+        mapping=mapeo, options=opciones, created_by=request.user,
     )
     log.info('Importación %s: %s subió %s (%s filas)', job.pk, request.user, job.filename, job.row_count)
     return redirect('import_columns', pk=job.pk)
@@ -184,6 +186,8 @@ def importar_columnas(request, pk):
         return r
     campos = importer.TIPOS[job.kind]
     mapeo, opciones = dict(job.mapping), dict(job.options)
+    # Las primeras filas sirven de muestra para que se entienda qué trae cada columna (el tope enorme es para no cortar el archivo).
+    _headers, filas = importer.leer_csv(job.content, job.delimiter, 10 ** 9)
 
     if request.method == 'POST':
         # Una opción tildada llega como «1»; las que no llegan quedan en falso.
@@ -198,12 +202,13 @@ def importar_columnas(request, pk):
             for p in problemas:
                 messages.error(request, p)
         else:
+            if job.kind == 'employees' and not opciones['actualizar'] and not importer.trae_nombres(mapeo, job.headers, filas):
+                opciones['actualizar'] = True
+                messages.info(request, 'Como el archivo no trae nombres, se usa para actualizar los legajos que ya existen.')
             job.mapping, job.options = mapeo, opciones
             job.save(update_fields=['mapping', 'options'])
             return redirect('import_review', pk=job.pk)
 
-    # Las primeras filas sirven de muestra para que se entienda qué trae cada columna (el tope enorme es para no cortar el archivo).
-    _headers, filas = importer.leer_csv(job.content, job.delimiter, 10 ** 9)
     muestras = {h: [f[1][i] for f in filas[:3] if i < len(f[1]) and f[1][i]] for i, h in enumerate(job.headers)}
     return render(request, 'import/columns.html', {
         'job': job,

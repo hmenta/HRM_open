@@ -206,6 +206,60 @@ class ImportadorTests(TestCase):
         self.assertEqual(Employee.objects.count(), 3)       # solo se importaron las correctas
         self.assertIsNone(Employee.objects.get(employee_leg='203').email)
 
+    def test_alcanza_con_legajo_dni_o_cuil_para_completar(self):
+        # Para completar legajos no se pide el nombre: cada fila se reconoce por cualquiera de los tres datos.
+        importer.aplicar(self.job(CABECERA + FILAS_OK))
+        for columna, ana, luis in (('Legajo', '101', '102'), ('DNI', '30.111.222', '28333444'), ('CUIL', '27301112224', '20-28333444-1')):
+            with self.subTest(columna):
+                sector = f'Sector {columna}'
+                job = self.job(f'{columna};Puesto;Ocupa el puesto desde;Área;Sector\r\n{ana};Técnica;01/03/2023;Planta;{sector}\r\n'
+                               f'{luis};Técnica;01/03/2023;Planta;{sector}\r\n', opciones={'actualizar': True})
+                self.assertEqual(importer.validar_mapeo('employees', job.mapping, job.headers), [])
+                plan, _a, _c = importer.aplicar(job)
+                self.assertEqual([f.estado for f in plan.filas], ['actualiza', 'actualiza'])
+                self.assertEqual(set(Employee.objects.values_list('area_rel__name', 'sector_rel__name', 'position')),
+                                 {('Planta', sector, 'Técnica')})
+        self.assertEqual(set(Employee.objects.values_list('last_name', 'first_name', 'dni')),
+                         {('Pérez', 'Ana', '30111222'), ('Gómez', 'Luis', '28333444')})          # lo demás no se toca
+
+    def test_sin_nombre_no_se_dan_altas(self):
+        # Un dato mal escrito o vacío no crea un legajo sin nombre: la fila queda con error y dice qué revisar.
+        importer.aplicar(self.job(CABECERA + FILAS_OK))
+        plan, _a, _c = importer.aplicar(self.job('Legajo;DNI;Área\r\n999;;Planta\r\n;30999888;Planta\r\n;;Planta\r\n101;28333444;Planta\r\n',
+                                                 opciones={'actualizar': True}))
+        self.assertEqual([f.estado for f in plan.filas], ['error'] * 4)
+        errores = [' '.join(f.errores) for f in plan.filas]
+        self.assertIn('No hay nadie cargado con legajo 999', errores[0])
+        self.assertIn('No hay nadie cargado con DNI 30999888', errores[1])
+        self.assertIn('no se puede saber de quién es', errores[2])
+        self.assertIn('personas distintas', errores[3])
+        self.assertEqual(Employee.objects.count(), 2)
+
+    def test_un_error_al_guardar_no_arrastra_a_las_filas_siguientes(self):
+        # La primera fila crea el área pero falla al guardar (correo viejo mal escrito): el área se deshace con ella
+        # y la segunda fila la tiene que volver a crear.
+        importer.aplicar(self.job(CABECERA + FILAS_OK))
+        Employee.objects.filter(employee_leg='101').update(email='mal escrito')
+        texto = 'Legajo;Área;Sector\r\n101;Planta;{}\r\n102;Planta;Línea 1\r\n'
+        plan, _a, creados = importer.aplicar(self.job(texto.format('Línea 1'), opciones={'actualizar': True}))
+        self.assertEqual([f.estado for f in plan.filas], ['error', 'actualiza'])
+        luis = Employee.objects.get(employee_leg='102')
+        self.assertEqual((luis.area_rel.name, luis.sector_rel.name, luis.sector_rel.area_rel.name), ('Planta', 'Línea 1', 'Planta'))
+        self.assertEqual(creados, {'Área': ['Planta'], 'Sector': ['Línea 1']})
+        # lo que solo pedía la fila que falló no figura como creado
+        plan, _a, creados = importer.aplicar(self.job(texto.format('Línea 2'), opciones={'actualizar': True}))
+        self.assertEqual(creados, {})
+
+    def test_nombre_en_una_columna_sin_coma(self):
+        # «Pérez Ana» no se puede separar: si la persona ya está, se avisa y se carga lo demás; si es nueva, es un error.
+        importer.aplicar(self.job(CABECERA + FILAS_OK))
+        plan, _a, _c = importer.aplicar(self.job('Legajo;Apellido y nombre;Área\r\n101;Perez Ana;Planta\r\n999;Ruiz Eva;Planta\r\n',
+                                                 opciones={'actualizar': True}))
+        self.assertEqual([f.estado for f in plan.filas], ['actualiza', 'error'])
+        self.assertIn('quedó como estaba', ' '.join(plan.filas[0].avisos))
+        ana = Employee.objects.get(employee_leg='101')
+        self.assertEqual((ana.last_name, ana.first_name, ana.area_rel.name), ('Pérez', 'Ana', 'Planta'))
+
     def test_reingreso_queda_en_el_historial_de_la_misma_persona(self):
         # Una persona = un legajo: volver a entrar archiva el período anterior en vez de crear otro legajo (ver Employee.registrar_reingreso).
         importer.aplicar(self.job(CABECERA + '101;Pérez;Ana;30111222;27-30111222-4;ana@x.com;Técnica;;;;01/02/2015;No;01/03/2018;Renuncia\r\n'))
@@ -369,6 +423,25 @@ class PantallasTests(TestCase):
         self.assertContains(r, 'Pérez, Ana')
         self.assertContains(r, 'Laboratorio')
         self.assertContains(r, 'Renuncia')
+
+    def test_archivo_sin_nombres_completa_los_que_ya_estan(self):
+        # Como la plantilla con solo el legajo y el área completos: queda activado «Actualizar», también si se lo destilda.
+        Employee.objects.create(employee_leg='101', last_name='Pérez', first_name='Ana', hire_date=datetime.date(2022, 3, 1))
+        for texto in ('Legajo;Área\r\n101;Planta\r\n', 'Legajo;Nombre;Apellido;Área\r\n101;;;Planta\r\n'):
+            self.c.post(reverse('import_upload'), {'kind': 'employees', 'archivo': SimpleUploadedFile('a.csv', csv_bytes(texto))})
+            job = ImportJob.objects.latest('created_at')
+            self.assertTrue(job.options['actualizar'])
+            r = self.c.post(reverse('import_columns', args=[job.pk]), {'col_employee_leg': 'Legajo', 'col_area': 'Área', 'op_crear_catalogos': '1'}, follow=True)
+            self.assertRedirects(r, reverse('import_review', args=[job.pk]))
+            self.assertContains(r, 'se usa para actualizar los legajos que ya existen')
+            self.assertEqual(r.context['conteo']['actualiza'], 1)
+        # con nombres en el archivo se respeta lo que elija la persona
+        self.c.post(reverse('import_upload'), {'kind': 'employees', 'archivo': SimpleUploadedFile('a.csv', csv_bytes(CABECERA, FILAS_OK))})
+        job = ImportJob.objects.latest('created_at')
+        self.assertFalse(job.options['actualizar'])
+        # sin ningún dato para reconocer a la persona no se puede seguir
+        r = self.c.post(reverse('import_columns', args=[job.pk]), {'col_area': 'Área'})
+        self.assertContains(r, 'Asigná al menos el legajo, el DNI o el CUIL')
 
     def test_archivos_invalidos(self):
         for nombre, contenido in (('x.xlsx', b'PK\x03\x04...'), ('x.csv', b'PK\x03\x04...'), ('x.csv', b'solo una columna\r\n1\r\n')):
